@@ -1,8 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type PaymentDocumentKind = "invoice" | "receipt";
+// "quote" renders an order before it is invoiced (app/api/quotes/[orderId]/document).
+export type PaymentDocumentKind = "invoice" | "receipt" | "quote";
 
-type PaymentRecord = {
+export type PaymentRecord = {
   id: string;
   order_id: string;
   user_id?: string | null;
@@ -109,7 +110,7 @@ export function renderPaymentDocumentHtml(payment: PaymentRecord, kind: PaymentD
   const sender = asRecord(billingContact.sender);
   const customer = asRecord(billingContact.customer);
   const lines = asArray(payment.line_items);
-  const title = kind === "receipt" ? "Receipt" : "Invoice";
+  const title = kind === "receipt" ? "Receipt" : kind === "quote" ? "Quote" : "Invoice";
   const orderNumber = order?.order_number || payment.order_id.slice(0, 8);
   const invoiceNumber = payment.invoice_number || `${kind.toUpperCase()}-${payment.id.slice(0, 8)}`;
   const senderLogo = text(sender.logo_url, "https://controlp.io/logos/ctrl-p-logo-dark.svg");
@@ -185,12 +186,12 @@ export function renderPaymentDocumentHtml(payment: PaymentRecord, kind: PaymentD
         <h1>${html(title)}</h1>
         <div class="meta">#${html(invoiceNumber)}</div>
         <div class="meta">Order ${html(orderNumber)}</div>
-        ${kind === "receipt" ? `<div class="badge" style="margin-top: 12px;">Paid${paidAt ? ` ${html(paidAt)}` : ""}</div>` : `<div class="meta">Due ${html(formatDate(payment.invoice_due_at) || "on receipt")}</div>`}
+        ${kind === "receipt" ? `<div class="badge" style="margin-top: 12px;">Paid${paidAt ? ` ${html(paidAt)}` : ""}</div>` : kind === "quote" ? (payment.invoice_due_at ? `<div class="meta">Valid until ${html(formatDate(payment.invoice_due_at))}</div>` : "") : `<div class="meta">Due ${html(formatDate(payment.invoice_due_at) || "on receipt")}</div>`}
       </div>
     </section>
     <section class="grid">
       <div>
-        <h2>Bill To</h2>
+        <h2>${kind === "quote" ? "Prepared For" : "Bill To"}</h2>
         <div class="meta">
           <strong>${html(customerName)}</strong><br />
           ${customerCompany ? `${html(customerCompany)}<br />` : ""}
@@ -201,10 +202,12 @@ export function renderPaymentDocumentHtml(payment: PaymentRecord, kind: PaymentD
       <div>
         <h2>Details</h2>
         <div class="meta">
-          Status: ${html(payment.status)}<br />
+          ${kind === "quote" ? `Prepared ${html(formatDate(payment.created_at))}<br />
+          ${payment.invoice_terms ? `Terms: ${html(payment.invoice_terms)}<br />` : ""}
+          ${payment.notes ? html(payment.notes) : ""}` : `Status: ${html(payment.status)}<br />
           Processor: ${html(payment.provider || "manual")}<br />
           Method: ${html(payment.method || "invoice")}<br />
-          Terms: ${html(payment.invoice_terms || "Due on receipt")}
+          Terms: ${html(payment.invoice_terms || "Due on receipt")}`}
         </div>
       </div>
     </section>

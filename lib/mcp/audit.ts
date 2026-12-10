@@ -55,7 +55,10 @@ export function defineTool<S extends z.ZodObject>(
   const inputSchema: z.ZodObject = config.inputSchema;
   const invoke = async (args: Record<string, unknown>) => {
     try {
-      const out = await run(args as z.infer<S>);
+      // Validate and apply defaults here too, whoever calls the handler.
+      const parsed = inputSchema.safeParse(args ?? {});
+      if (!parsed.success) throw new ToolError(`Invalid input: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}`);
+      const out = await run(parsed.data as z.infer<S>);
       await audit(ctx, { tool: name, ok: true, table: out.table, targetId: out.targetId });
       return text(out.data);
     } catch (e) {

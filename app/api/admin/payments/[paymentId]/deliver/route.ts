@@ -1,19 +1,9 @@
 import { NextResponse } from "next/server";
-import nodemailer from "nodemailer";
-import twilio from "twilio";
-
 import { buildPaymentMessage, getPaymentDocumentUrl, loadPaymentDocument, type PaymentDocumentKind } from "@/lib/admin/payment-documents";
+import { normalizePhone, sendDocumentEmail as sendEmail, sendDocumentSms as sendSms } from "@/lib/admin/document-delivery";
 import { jsonError, serverEnv, verifyAdminRequest } from "@/lib/admin/server-auth";
 
 type DeliveryChannel = "email" | "sms" | "both";
-
-function asBoolean(value: string) {
-  return value.toLowerCase() === "true" || value === "1";
-}
-
-function normalizePhone(value: string | null | undefined) {
-  return String(value || "").replace(/[^\d+]/g, "");
-}
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -21,35 +11,6 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function text(value: unknown) {
   return String(value || "").trim();
-}
-
-async function sendEmail(to: string, subject: string, body: string) {
-  if (!serverEnv("SMTP_HOST") || !serverEnv("SMTP_PORT") || !serverEnv("SMTP_USER") || !serverEnv("SMTP_PASSWORD")) {
-    throw new Error("SMTP environment variables are required to send invoice or receipt emails.");
-  }
-
-  const transporter = nodemailer.createTransport({
-    host: serverEnv("SMTP_HOST"),
-    port: Number(serverEnv("SMTP_PORT") || 465),
-    secure: asBoolean(serverEnv("SMTP_SECURE") || "true"),
-    auth: {
-      user: serverEnv("SMTP_USER"),
-      pass: serverEnv("SMTP_PASSWORD"),
-    },
-  });
-
-  const from = serverEnv("EMAIL_FROM") || serverEnv("SMTP_USER");
-  const replyTo = serverEnv("EMAIL_REPLY_TO") || from;
-  await transporter.sendMail({ from, replyTo, to, subject, text: body });
-}
-
-async function sendSms(to: string, body: string) {
-  if (!serverEnv("TWILIO_ACCOUNT_SID") || !serverEnv("TWILIO_AUTH_TOKEN") || !serverEnv("TWILIO_PHONE_NUMBER")) {
-    throw new Error("Twilio environment variables are required to send invoice or receipt SMS messages.");
-  }
-
-  const client = twilio(serverEnv("TWILIO_ACCOUNT_SID"), serverEnv("TWILIO_AUTH_TOKEN"));
-  await client.messages.create({ from: serverEnv("TWILIO_PHONE_NUMBER"), to, body });
 }
 
 export async function POST(
