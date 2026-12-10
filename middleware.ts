@@ -18,6 +18,8 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // Run on all routes except Next internals and static assets.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // Run on all routes except Next internals, static assets and webhooks.
+  // Webhook senders (Square, Twilio) don't follow redirects and sign the exact
+  // URL, so a host redirect must never apply to them.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/webhooks/).*)"],
 };

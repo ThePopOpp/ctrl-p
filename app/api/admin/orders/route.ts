@@ -112,7 +112,7 @@ export async function POST(request: Request) {
       shipping_method: cleanText(body.shipping_method) || null,
       pickup_shipping_method: cleanText(body.shipping_method) || null,
       subtotal,
-      discount_amount: discountAmount || null,
+      discount_amount: discountAmount,
       coupon_id: couponId,
       total,
     })
