@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import nodemailer from "nodemailer";
 import twilio from "twilio";
 
 import { getActiveCalendarIntegration, getFreshToken } from "@/lib/calendar/integration";
@@ -15,6 +14,7 @@ import {
   type AppointmentTypeRecord,
 } from "@/lib/booking/availability";
 import { getServerSupabaseConfig, jsonError, serverEnv } from "@/lib/admin/server-auth";
+import { isEmailConfigured, sendEmail as sendMail } from "@/lib/email/mailer";
 
 // ─── Calendar helpers ───────────────────────────────────────────────────────
 
@@ -217,24 +217,9 @@ const ACTIVE_BUSY_STATUSES = [
   "awaiting_approval",
 ];
 
-function asBoolean(value: string) {
-  return value.toLowerCase() === "true" || value === "1";
-}
-
 async function sendEmail(to: string, subject: string, body: string, html?: string) {
-  if (!serverEnv("SMTP_HOST") || !serverEnv("SMTP_PORT") || !serverEnv("SMTP_USER") || !serverEnv("SMTP_PASSWORD")) {
-    throw new Error("SMTP is not configured.");
-  }
-
-  const transporter = nodemailer.createTransport({
-    host: serverEnv("SMTP_HOST"),
-    port: Number(serverEnv("SMTP_PORT") || 465),
-    secure: asBoolean(serverEnv("SMTP_SECURE") || "true"),
-    auth: { user: serverEnv("SMTP_USER"), pass: serverEnv("SMTP_PASSWORD") },
-  });
-
-  const from = serverEnv("EMAIL_FROM") || serverEnv("SMTP_USER");
-  await transporter.sendMail({ from, replyTo: serverEnv("EMAIL_REPLY_TO") || from, to, subject, text: body, ...(html ? { html } : {}) });
+  if (!isEmailConfigured()) throw new Error("Email is not configured.");
+  await sendMail({ to, subject, text: body, ...(html ? { html } : {}) });
 }
 
 async function sendSms(to: string, body: string) {

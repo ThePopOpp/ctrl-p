@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import nodemailer from "nodemailer";
 
+import { isEmailConfigured, sendEmail } from "@/lib/email/mailer";
 import { isAppRole, ROLES } from "@/lib/rbac/roles";
 
 const userStatuses = new Set(["active", "pending", "inactive", "suspended"]);
@@ -18,14 +18,6 @@ function normalizePhone(value: string | null | undefined) {
   const trimmed = String(value || "").trim();
   if (!trimmed) return "";
   return trimmed.replace(/[^\d+]/g, "");
-}
-
-function boolEnv(name: string) {
-  return ["true", "1"].includes(env(name).toLowerCase());
-}
-
-function smtpReady() {
-  return Boolean(env("SMTP_HOST") && env("SMTP_PORT") && env("SMTP_USER") && env("SMTP_PASSWORD"));
 }
 
 function cleanAppUrl(request: Request) {
@@ -49,20 +41,9 @@ async function sendInviteEmail(input: {
   role: string;
   appUrl: string;
 }) {
-  if (!smtpReady()) {
-    return { error: "SMTP_HOST, SMTP_PORT, SMTP_USER, and SMTP_PASSWORD are required to send branded invite emails." };
+  if (!isEmailConfigured()) {
+    return { error: "Email isn't configured: set RESEND_API_KEY (or the SMTP_* variables) to send branded invite emails." };
   }
-
-  const from = env("EMAIL_FROM") || env("SMTP_USER");
-  const transporter = nodemailer.createTransport({
-    host: env("SMTP_HOST"),
-    port: Number(env("SMTP_PORT") || 465),
-    secure: boolEnv("SMTP_SECURE") || Number(env("SMTP_PORT")) === 465,
-    auth: {
-      user: env("SMTP_USER"),
-      pass: env("SMTP_PASSWORD"),
-    },
-  });
 
   const name = input.fullName || input.email;
   const subject = "You're invited to ControlP.io";
@@ -91,9 +72,7 @@ async function sendInviteEmail(input: {
   `;
 
   try {
-    await transporter.sendMail({
-      from,
-      replyTo: env("EMAIL_REPLY_TO") || from,
+    await sendEmail({
       to: input.email,
       subject,
       text,

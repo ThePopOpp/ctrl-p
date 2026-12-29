@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import nodemailer from "nodemailer";
 
+import { isEmailConfigured, sendEmail } from "@/lib/email/mailer";
 import { isAppRole } from "@/lib/rbac/roles";
 
 const VALID_STATUSES = new Set(["active", "pending", "suspended", "inactive"]);
@@ -15,14 +15,6 @@ function env(name: string) {
 
 function jsonError(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
-}
-
-function boolEnv(name: string) {
-  return ["true", "1"].includes(env(name).toLowerCase());
-}
-
-function smtpReady() {
-  return Boolean(env("SMTP_HOST") && env("SMTP_PORT") && env("SMTP_USER") && env("SMTP_PASSWORD"));
 }
 
 /** Extract the first phone number from strings like "+1 (623) 777-9838, +1 (317) 605-6726" or "1234 ::: 5678" */
@@ -92,14 +84,7 @@ async function sendInviteEmail(input: {
   role: string;
   appUrl: string;
 }) {
-  if (!smtpReady()) return { skipped: true };
-  const from = env("EMAIL_FROM") || env("SMTP_USER");
-  const transporter = nodemailer.createTransport({
-    host: env("SMTP_HOST"),
-    port: Number(env("SMTP_PORT") || 465),
-    secure: boolEnv("SMTP_SECURE") || Number(env("SMTP_PORT")) === 465,
-    auth: { user: env("SMTP_USER"), pass: env("SMTP_PASSWORD") },
-  });
+  if (!isEmailConfigured()) return { skipped: true };
   const name = input.fullName || input.email;
   const html = `
     <div style="font-family:Arial,sans-serif;line-height:1.5;color:#111827">
@@ -111,9 +96,7 @@ async function sendInviteEmail(input: {
       <p style="font-size:13px;color:#6b7280">If the button does not work, paste this link:<br>${input.actionLink}</p>
     </div>`;
   try {
-    await transporter.sendMail({
-      from,
-      replyTo: env("EMAIL_REPLY_TO") || from,
+    await sendEmail({
       to: input.email,
       subject: "You're invited to ControlP.io",
       text: `Hi ${name},\n\nYou've been invited to ControlP.io as ${input.role.replace(/_/g, " ")}.\n\nAccept your invite: ${input.actionLink}`,

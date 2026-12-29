@@ -1,17 +1,13 @@
 import { NextResponse } from "next/server";
-import nodemailer from "nodemailer";
 import twilio from "twilio";
 
 import { jsonError, serverEnv, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { isEmailConfigured, sendEmail } from "@/lib/email/mailer";
 
 const STATUSES = new Set(["label_created", "ready_to_ship", "shipped", "in_transit", "out_for_delivery", "delivered", "exception", "returned"]);
 
 function cleanText(value: unknown) {
   return String(value || "").trim();
-}
-
-function asBoolean(value: string) {
-  return value.toLowerCase() === "true" || value === "1";
 }
 
 function trackingUrl(carrier: string, trackingNumber: string, provided: string) {
@@ -40,20 +36,8 @@ async function notifyCustomer(input: {
   const subject = `Tracking for order ${input.orderNumber ? `#${input.orderNumber}` : ""}`.trim();
   const body = `Your ControlP.io order ${input.orderNumber ? `#${input.orderNumber}` : ""} has tracking with ${input.carrier.toUpperCase()}.\n\nTracking number: ${input.trackingNumber}\nTrack here: ${input.trackingUrl}`;
 
-  if (input.notifyEmail && input.email && serverEnv("SMTP_HOST") && serverEnv("SMTP_USER") && serverEnv("SMTP_PASSWORD")) {
-    const transporter = nodemailer.createTransport({
-      host: serverEnv("SMTP_HOST"),
-      port: Number(serverEnv("SMTP_PORT") || 465),
-      secure: asBoolean(serverEnv("SMTP_SECURE") || "true"),
-      auth: { user: serverEnv("SMTP_USER"), pass: serverEnv("SMTP_PASSWORD") },
-    });
-    await transporter.sendMail({
-      from: serverEnv("EMAIL_FROM") || serverEnv("SMTP_USER"),
-      replyTo: serverEnv("EMAIL_REPLY_TO") || serverEnv("EMAIL_FROM") || serverEnv("SMTP_USER"),
-      to: input.email,
-      subject,
-      text: body,
-    });
+  if (input.notifyEmail && input.email && isEmailConfigured()) {
+    await sendEmail({ to: input.email, subject, text: body });
     sent.push("email");
   }
 

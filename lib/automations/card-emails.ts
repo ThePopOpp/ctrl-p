@@ -1,19 +1,4 @@
-import nodemailer from "nodemailer";
-
-function env(name: string) { return process.env[name] || ""; }
-
-function configured() {
-  return Boolean(env("SMTP_HOST") && env("SMTP_USER") && env("SMTP_PASSWORD"));
-}
-
-function createTransporter() {
-  return nodemailer.createTransport({
-    host: env("SMTP_HOST"),
-    port: Number(env("SMTP_PORT") || 465),
-    secure: (env("SMTP_SECURE") || "true").toLowerCase() !== "false",
-    auth: { user: env("SMTP_USER"), pass: env("SMTP_PASSWORD") },
-  });
-}
+import { isEmailConfigured as configured, mailFrom, sendEmail } from "@/lib/email/mailer";
 
 function baseHtml(content: string) {
   return `<!DOCTYPE html>
@@ -83,8 +68,8 @@ export async function sendLeadNotification(opts: {
     <div>${btn(opts.dashboardUrl, "View in dashboard")}</div>
   `);
 
-  await createTransporter().sendMail({
-    from: `ControlP.io <${env("EMAIL_FROM") || env("SMTP_USER")}>`,
+  await sendEmail({
+    from: mailFrom("ControlP.io"),
     to: opts.ownerEmail,
     subject: `New lead on "${opts.cardName}"${opts.leadName ? ` from ${opts.leadName}` : ""}`,
     text: `New lead on "${opts.cardName}".\n${opts.leadName ? `Name: ${opts.leadName}\n` : ""}${opts.leadEmail ? `Email: ${opts.leadEmail}\n` : ""}${opts.leadPhone ? `Phone: ${opts.leadPhone}\n` : ""}${opts.leadMessage ? `Message: ${opts.leadMessage}\n` : ""}\nView: ${opts.dashboardUrl}`,
@@ -115,10 +100,9 @@ export async function sendLeadFollowUp(opts: {
     <div>${btn(opts.cardPublicUrl, "View my card")}</div>
   `);
 
-  await createTransporter().sendMail({
-    from: `${opts.ownerName} via ControlP.io <${env("EMAIL_FROM") || env("SMTP_USER")}>`,
+  await sendEmail({
+    from: mailFrom(`${opts.ownerName} via ControlP.io`),
     to: opts.leadEmail,
-    replyTo: env("EMAIL_REPLY_TO") || env("SMTP_USER"),
     subject: `Following up — ${opts.ownerName}`,
     text: `${greeting},\n\n${body}\n\nView my card: ${opts.cardPublicUrl}`,
     html,
@@ -154,8 +138,8 @@ export async function sendScanAlert(opts: {
     <div>${btn(opts.dashboardUrl, "View analytics")}</div>
   `);
 
-  await createTransporter().sendMail({
-    from: `ControlP.io <${env("EMAIL_FROM") || env("SMTP_USER")}>`,
+  await sendEmail({
+    from: mailFrom("ControlP.io"),
     to: opts.ownerEmail,
     subject: `${icon} ${label} on "${opts.cardName}"`,
     text: `Someone triggered a ${label.toLowerCase()} on "${opts.cardName}" (${opts.deviceType}).\n\nView analytics: ${opts.dashboardUrl}`,
@@ -187,8 +171,8 @@ export async function sendPaymentAutomation(opts: {
     </div>
   `);
 
-  await createTransporter().sendMail({
-    from: `ControlP.io <${env("EMAIL_FROM") || env("SMTP_USER")}>`,
+  await sendEmail({
+    from: mailFrom("ControlP.io"),
     to: opts.to,
     subject: opts.customSubject || (isReceived ? "Payment confirmed — ControlP.io" : "Subscription activated — ControlP.io"),
     text: `${opts.recipientName ? `Hi ${opts.recipientName},\n\n` : ""}${opts.customMessage || headline}`,

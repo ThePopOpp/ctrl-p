@@ -1,4 +1,4 @@
-import nodemailer from "nodemailer";
+import { isEmailConfigured, sendEmail } from "@/lib/email/mailer";
 import twilio from "twilio";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -44,22 +44,9 @@ function normalizePhone(value: string | null | undefined) {
 }
 
 async function tryEmail(to: string, subject: string, body: string) {
-  const host = serverEnv("SMTP_HOST");
-  const port = serverEnv("SMTP_PORT");
-  const user = serverEnv("SMTP_USER");
-  const pass = serverEnv("SMTP_PASSWORD");
-  if (!host || !port || !user || !pass) return;
-
-  const transporter = nodemailer.createTransport({
-    host,
-    port: Number(port || 465),
-    secure: (serverEnv("SMTP_SECURE") || "true").toLowerCase() === "true",
-    auth: { user, pass },
-  });
-
-  const from = serverEnv("EMAIL_FROM") || user;
+  if (!isEmailConfigured()) return;
   try {
-    await transporter.sendMail({ from, to, subject, text: body });
+    await sendEmail({ to, subject, text: body });
   } catch {
     // best-effort delivery — don't fail the status update
   }

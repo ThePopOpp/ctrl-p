@@ -1,21 +1,4 @@
-import nodemailer from "nodemailer";
-
-function env(name: string) {
-  return process.env[name] || "";
-}
-
-function createTransporter() {
-  return nodemailer.createTransport({
-    host: env("SMTP_HOST"),
-    port: Number(env("SMTP_PORT") || 465),
-    secure: (env("SMTP_SECURE") || "true").toLowerCase() !== "false",
-    auth: { user: env("SMTP_USER"), pass: env("SMTP_PASSWORD") },
-  });
-}
-
-function configured() {
-  return Boolean(env("SMTP_HOST") && env("SMTP_USER") && env("SMTP_PASSWORD"));
-}
+import { isEmailConfigured as configured, sendEmail } from "@/lib/email/mailer";
 
 function baseHtml(content: string) {
   return `<!DOCTYPE html>
@@ -64,8 +47,7 @@ export async function sendBookingConfirmation(options: {
       We&apos;ll text ${options.phone} to confirm. Questions? Call (480) 999-9906 or reply to this email.
     </p>`;
 
-  await createTransporter().sendMail({
-    from: env("SMTP_FROM") || env("SMTP_USER"),
+  await sendEmail({
     to: options.to,
     subject: `Install request ${options.ref} received — ControlP.io Wall Studio`,
     html: baseHtml(content),

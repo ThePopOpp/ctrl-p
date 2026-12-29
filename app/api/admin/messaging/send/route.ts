@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import nodemailer from "nodemailer";
 import twilio from "twilio";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { jsonError, serverEnv, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { isEmailConfigured, sendEmail as sendMail } from "@/lib/email/mailer";
 
 type SendChannel = "email" | "sms" | "email_sms" | "dashboard" | "internal";
 type SendMode = "single" | "bulk";
@@ -29,10 +29,6 @@ type Recipient = {
 
 const VALID_CHANNELS = new Set(["email", "sms", "email_sms", "dashboard", "internal"]);
 const VALID_MODES = new Set(["single", "bulk"]);
-
-function asBoolean(value: string) {
-  return value.toLowerCase() === "true" || value === "1";
-}
 
 function normalizePhone(value: string | null | undefined) {
   return String(value || "").replace(/[^\d+]/g, "");
@@ -109,21 +105,8 @@ async function resolveRecipients(
 }
 
 async function sendEmail(recipients: Recipient[], subject: string, body: string) {
-  const missingEnv = missing("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD");
-  if (missingEnv.length) return { error: jsonError(`Missing SMTP environment variables: ${missingEnv.join(", ")}`, 501) };
+  if (!isEmailConfigured()) return { error: jsonError("Email isn't configured: set RESEND_API_KEY (or the SMTP_* variables).", 501) };
 
-  const transporter = nodemailer.createTransport({
-    host: serverEnv("SMTP_HOST"),
-    port: Number(serverEnv("SMTP_PORT") || 465),
-    secure: asBoolean(serverEnv("SMTP_SECURE") || "true"),
-    auth: {
-      user: serverEnv("SMTP_USER"),
-      pass: serverEnv("SMTP_PASSWORD"),
-    },
-  });
-
-  const from = serverEnv("EMAIL_FROM") || serverEnv("SMTP_USER");
-  const replyTo = serverEnv("EMAIL_REPLY_TO") || from;
   const sent: string[] = [];
   const failed: { recipient: string; error: string }[] = [];
 
@@ -135,7 +118,7 @@ async function sendEmail(recipients: Recipient[], subject: string, body: string)
     }
 
     try {
-      await transporter.sendMail({ from, replyTo, to, subject, text: body });
+      await sendMail({ to, subject, text: body });
       sent.push(to);
     } catch (error) {
       failed.push({ recipient: to, error: error instanceof Error ? error.message : "Email send failed." });

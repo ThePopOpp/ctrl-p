@@ -1,20 +1,7 @@
-import nodemailer from "nodemailer";
+import { isEmailConfigured as configured, sendEmail } from "@/lib/email/mailer";
 
 function env(name: string) {
   return process.env[name] || "";
-}
-
-function createTransporter() {
-  return nodemailer.createTransport({
-    host: env("SMTP_HOST"),
-    port: Number(env("SMTP_PORT") || 465),
-    secure: (env("SMTP_SECURE") || "true").toLowerCase() !== "false",
-    auth: { user: env("SMTP_USER"), pass: env("SMTP_PASSWORD") },
-  });
-}
-
-function configured() {
-  return Boolean(env("SMTP_HOST") && env("SMTP_USER") && env("SMTP_PASSWORD"));
 }
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -64,7 +51,6 @@ export async function sendOrderConfirmation(options: {
 }) {
   if (!configured()) return;
 
-  const from = env("EMAIL_FROM") || env("SMTP_USER");
   const appUrl = env("PUBLIC_APP_URL") || "https://controlp.io";
   const discount = Number(options.discountAmount || 0);
 
@@ -116,8 +102,7 @@ export async function sendOrderConfirmation(options: {
     </div>
   `);
 
-  await createTransporter().sendMail({
-    from,
+  await sendEmail({
     to: options.to,
     subject: `Order #${options.orderNumber} confirmed — ControlP.io`,
     text: `Hi ${options.customerName || "there"},\n\nYour order #${options.orderNumber} has been received. Total: ${fmt(options.total)}.\n\n${options.paymentLinkUrl ? `Complete payment: ${options.paymentLinkUrl}\n\n` : ""}Track your order: ${appUrl}/dashboard/customer/orders`,
@@ -135,7 +120,6 @@ export async function sendPaymentConfirmed(options: {
 }) {
   if (!configured()) return;
 
-  const from = env("EMAIL_FROM") || env("SMTP_USER");
   const appUrl = env("PUBLIC_APP_URL") || "https://controlp.io";
 
   const html = baseHtml(`
@@ -160,8 +144,7 @@ export async function sendPaymentConfirmed(options: {
     </div>
   `);
 
-  await createTransporter().sendMail({
-    from,
+  await sendEmail({
     to: options.to,
     subject: `Payment confirmed for order #${options.orderNumber} — ControlP.io`,
     text: `Hi ${options.customerName || "there"},\n\nYour payment of ${fmt(options.amount)} for order #${options.orderNumber} was successful.\n\nTrack your order: ${appUrl}/dashboard/customer/orders${options.receiptUrl ? `\nView receipt: ${options.receiptUrl}` : ""}`,

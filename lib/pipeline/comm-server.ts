@@ -1,14 +1,15 @@
 // Server-side delivery for the opportunity quick actions.
 //
 // Uses the same providers and environment variables as the rest of Ctrl+P:
-// Twilio (texts, call lookups), SMTP via nodemailer (email), and Anthropic or
+// Twilio (texts, call lookups), lib/email/mailer (Resend, SMTP fallback), and Anthropic or
 // OpenAI (AI drafts). Every function reports what the provider actually said —
 // a rejected send comes back as a failure, never as "sent".
 
 import Anthropic from "@anthropic-ai/sdk";
-import nodemailer from "nodemailer";
 import OpenAI from "openai";
 import twilio from "twilio";
+
+import { isEmailConfigured, mailFromAddress, sendEmail } from "@/lib/email/mailer";
 
 type Failure = { ok: false; status: number; error: string };
 
@@ -60,19 +61,11 @@ export async function sendSmsMessage(input: { to: string; from?: string | null; 
 }
 
 export async function sendEmailMessage(input: { to: string; subject: string; body: string }): Promise<{ ok: true; messageId: string | null; from: string } | Failure> {
-  const missing = ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD"].filter((name) => !env(name));
-  if (missing.length) return { ok: false, status: 501, error: `Email isn't configured (missing ${missing.join(", ")}).` };
-  const transporter = nodemailer.createTransport({
-    host: env("SMTP_HOST"),
-    port: Number(env("SMTP_PORT") || 465),
-    // Same default as /api/admin/messaging/send.
-    secure: ["true", "1"].includes((env("SMTP_SECURE") || "true").toLowerCase()),
-    auth: { user: env("SMTP_USER"), pass: env("SMTP_PASSWORD") },
-  });
-  const from = env("EMAIL_FROM") || env("SMTP_USER");
+  if (!isEmailConfigured()) return { ok: false, status: 501, error: "Email isn't configured (set RESEND_API_KEY, or the SMTP_* variables)." };
+  const from = mailFromAddress();
   try {
-    const info = await transporter.sendMail({ from, replyTo: env("EMAIL_REPLY_TO") || from, to: input.to, subject: input.subject, text: input.body });
-    return { ok: true, messageId: info.messageId ?? null, from };
+    const info = await sendEmail({ to: input.to, subject: input.subject, text: input.body });
+    return { ok: true, messageId: info.messageId, from };
   } catch (error) {
     return { ok: false, status: 502, error: error instanceof Error ? error.message : "The email server rejected the message." };
   }
