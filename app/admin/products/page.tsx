@@ -1,5 +1,8 @@
-import { AdminProducts } from "@/components/admin/admin-products";
+"use client";
+
+import { PipelineShell } from "@/components/admin/pipeline/pipeline-shell";
+import { ProductsWorkspace } from "@/components/admin/products/products-workspace";
 
 export default function ProductsPage() {
-  return <AdminProducts />;
+  return <PipelineShell crumb={["Products"]}>{() => <ProductsWorkspace />}</PipelineShell>;
 }

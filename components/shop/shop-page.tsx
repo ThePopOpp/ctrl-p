@@ -4,10 +4,11 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronUp, Grid3X3, List, Minus, Plus, ShoppingCart, Table2, X } from "lucide-react";
 
-import { CartProvider, useCart } from "@/lib/cart/cart-context";
+import { CartProvider, lineKey, useCart } from "@/lib/cart/cart-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { activeSale } from "@/lib/pricing/product-price";
 import { cn } from "@/lib/utils";
 
 type Product = {
@@ -25,6 +26,10 @@ type Product = {
   availability?: string | null;
   photo_gallery: unknown;
   materials?: unknown;
+  pricing_method?: string | null;
+  sale_pct?: number | string | null;
+  sale_starts_at?: string | null;
+  sale_ends_at?: string | null;
 };
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -49,8 +54,18 @@ const PHYSICAL_MATERIALS = new Set([
   "aluminum", "acrylic", "wood", "foam", "canvas", "cardstock", "paper", "polyester",
 ]);
 
+/** Priced from a size/material matrix: base_price is the "from" price (set by the 4over import). */
+function isConfigurable(product: Product) {
+  return !!product.pricing_method && product.pricing_method !== "flat";
+}
+
+/** The flat price after any sale in force now (same rules as the product page and checkout). */
 function displayPrice(product: Product) {
-  return Number(product.sale_price || product.base_price || 0);
+  const base = Number(product.base_price || 0);
+  const sale = activeSale({ id: product.id, pricing_method: null, markup_pct: null, rounding_rule: null, base_price: base, sale_price: product.sale_price ?? null, sale_pct: product.sale_pct ?? null, sale_starts_at: product.sale_starts_at ?? null, sale_ends_at: product.sale_ends_at ?? null });
+  if (!sale) return base;
+  if (sale.kind === "pct") return Number((base * (1 - sale.pct / 100)).toFixed(2));
+  return isConfigurable(product) ? base : sale.price;
 }
 
 function getImageUrl(gallery: unknown): string | null {
@@ -107,22 +122,22 @@ function CartWidget() {
           </div>
           <div className="max-h-64 overflow-y-auto p-3 space-y-2">
             {items.map((item) => (
-              <div key={item.product_id} className="flex items-center gap-3 rounded-lg border bg-background/50 p-2">
+              <div key={lineKey(item)} className="flex items-center gap-3 rounded-lg border bg-background/50 p-2">
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium">{item.name}</div>
                   <div className="text-xs text-muted-foreground">{money.format(item.unit_price)} each</div>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <button onClick={() => updateQuantity(item.product_id, item.quantity - 1)} className="grid h-5 w-5 place-items-center rounded border text-xs hover:bg-accent">
+                  <button onClick={() => updateQuantity(lineKey(item), item.quantity - 1)} disabled={item.lock_quantity} aria-disabled={item.lock_quantity} className="grid h-5 w-5 place-items-center rounded border text-xs hover:bg-accent">
                     <Minus className="h-3 w-3" />
                   </button>
                   <span className="w-5 text-center text-sm font-medium">{item.quantity}</span>
-                  <button onClick={() => updateQuantity(item.product_id, item.quantity + 1)} className="grid h-5 w-5 place-items-center rounded border text-xs hover:bg-accent">
+                  <button onClick={() => updateQuantity(lineKey(item), item.quantity + 1)} disabled={item.lock_quantity} aria-disabled={item.lock_quantity} className="grid h-5 w-5 place-items-center rounded border text-xs hover:bg-accent">
                     <Plus className="h-3 w-3" />
                   </button>
                 </div>
                 <div className="text-sm font-semibold">{money.format(item.unit_price * item.quantity)}</div>
-                <button onClick={() => removeItem(item.product_id)} className="text-muted-foreground hover:text-destructive">
+                <button onClick={() => removeItem(lineKey(item))} className="text-muted-foreground hover:text-destructive">
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -160,10 +175,17 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
   const price = displayPrice(product);
   const imageUrl = getImageUrl(product.photo_gallery);
   const isOutOfStock = product.stock_status === "out_of_stock";
-  const isOnSale = !!(product.sale_price && Number(product.sale_price) < Number(product.base_price ?? Infinity));
+  const configurable = isConfigurable(product);
+  // Matrix-priced products and quantity-pack products (business cards) need options chosen on the product page.
+  const needsOptions = configurable || product.category === "print";
+  const isOnSale = price < Number(product.base_price ?? 0);
 
   function handleAdd() {
     if (isOutOfStock) return;
+    if (needsOptions) {
+      window.location.href = `/shop/${product.slug}`;
+      return;
+    }
     addItem({ product_id: product.id, name: product.name, sku: product.sku, unit_price: price, image: imageUrl });
     setAdded(true);
     setTimeout(() => setAdded(false), 1800);
@@ -197,13 +219,14 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
             </div>
             <div className="flex items-center justify-between gap-4 mt-2">
               <div>
+                {configurable && <span className="mr-1 text-xs font-medium text-muted-foreground">From</span>}
                 <span className="text-lg font-bold leading-none">{money.format(price)}</span>
                 {isOnSale && (
                   <span className="ml-2 text-sm text-muted-foreground line-through">{money.format(Number(product.base_price))}</span>
                 )}
               </div>
               <Button size="sm" onClick={handleAdd} disabled={isOutOfStock} className={cn("relative z-10 shrink-0 transition-all", added && "bg-emerald-600 text-white")}>
-                {added ? "Added!" : isOutOfStock ? "Out of stock" : <><Plus className="mr-1 h-3.5 w-3.5" />Add</>}
+                {added ? "Added!" : isOutOfStock ? "Out of stock" : needsOptions ? "Choose options" : <><Plus className="mr-1 h-3.5 w-3.5" />Add</>}
               </Button>
             </div>
           </div>
@@ -250,6 +273,7 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
         {product.tagline && <div className="mb-3 text-sm text-muted-foreground line-clamp-2">{product.tagline}</div>}
         <div className="flex items-end justify-between gap-2">
           <div>
+            {configurable && <div className="mb-0.5 text-[11px] font-medium text-muted-foreground">From</div>}
             <div className="text-lg font-bold leading-none">{money.format(price)}</div>
             {isOnSale && (
               <div className="text-xs text-muted-foreground line-through">{money.format(Number(product.base_price))}</div>
@@ -261,7 +285,7 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
             disabled={isOutOfStock}
             className={cn("relative z-10 shrink-0 transition-all", added && "bg-emerald-600 text-white")}
           >
-            {added ? "Added!" : isOutOfStock ? "Out of stock" : <><Plus className="mr-1 h-3.5 w-3.5" />Add to cart</>}
+            {added ? "Added!" : isOutOfStock ? "Out of stock" : needsOptions ? "Choose options" : <><Plus className="mr-1 h-3.5 w-3.5" />Add to cart</>}
           </Button>
         </div>
       </CardContent>

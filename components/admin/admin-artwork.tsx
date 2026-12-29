@@ -72,6 +72,32 @@ export function AdminArtwork() {
   const [activeTab, setActiveTab] = useState<"artwork" | "designs">("artwork");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<ArtworkRecord | null>(null);
+  const [mockupsByDraft, setMockupsByDraft] = useState<Record<string, { id: string; image_url: string }[]>>({});
+
+  // Photorealistic mockups customers made in the designer (ai_mockups; staff can read all).
+  useEffect(() => {
+    if (authState !== "allowed") return;
+    const db = getSupabaseBrowserClient();
+    if (!db) return;
+    let cancelled = false;
+    db.from("ai_mockups")
+      .select("id, design_draft_id, image_url")
+      .eq("kind", "customer_mockup")
+      .eq("status", "succeeded")
+      .not("design_draft_id", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(500)
+      .then((result: { data: unknown }) => {
+        const rows = result.data as { id: string; design_draft_id: string | null; image_url: string | null }[] | null;
+        if (cancelled || !rows) return;
+        const grouped: Record<string, { id: string; image_url: string }[]> = {};
+        for (const r of rows) {
+          if (r.design_draft_id && r.image_url) (grouped[r.design_draft_id] ??= []).push({ id: r.id, image_url: r.image_url });
+        }
+        setMockupsByDraft(grouped);
+      });
+    return () => { cancelled = true; };
+  }, [authState]);
 
   useEffect(() => {
     async function boot() {
@@ -299,8 +325,29 @@ export function AdminArtwork() {
                             return (
                               <TableRow key={draft.id} className="hover:bg-accent/45">
                                 <TableCell className="pl-4">
-                                  <div className="font-medium">{draft.title || "Untitled design"}</div>
-                                  {draft.notes && <div className="text-xs text-muted-foreground line-clamp-1">{draft.notes}</div>}
+                                  <div className="flex items-center gap-3">
+                                    {draft.preview_image_url && (
+                                      <a href={draft.preview_image_url} target="_blank" rel="noreferrer" className="shrink-0">
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img src={draft.preview_image_url} alt="" className="h-10 w-14 rounded border object-cover" />
+                                      </a>
+                                    )}
+                                    <div className="min-w-0">
+                                      <div className="font-medium">{draft.title || "Untitled design"}</div>
+                                      {draft.notes && <div className="text-xs text-muted-foreground line-clamp-1">{draft.notes}</div>}
+                                      {(mockupsByDraft[draft.id]?.length ?? 0) > 0 && (
+                                        <div className="mt-1 flex gap-1">
+                                          {mockupsByDraft[draft.id].slice(0, 4).map((m) => (
+                                            <a key={m.id} href={m.image_url} target="_blank" rel="noreferrer" title="Photorealistic mockup">
+                                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                                              <img src={m.image_url} alt="Mockup" className="h-7 w-9 rounded border object-cover" />
+                                            </a>
+                                          ))}
+                                          {mockupsByDraft[draft.id].length > 4 && <span className="self-center text-[11px] text-muted-foreground">+{mockupsByDraft[draft.id].length - 4}</span>}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
                                 </TableCell>
                                 <TableCell>
                                   <div className="font-medium">{user?.full_name || "Guest"}</div>

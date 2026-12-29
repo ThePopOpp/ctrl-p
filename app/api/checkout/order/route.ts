@@ -1,10 +1,33 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
+import { legacyPackTotal } from "@/lib/pricing/legacy-packs";
 import { getServerSupabaseConfig, jsonError, serverEnv } from "@/lib/admin/server-auth";
 import { sendOrderConfirmation } from "@/lib/email/order-emails";
+import { quoteProductPrice, type PriceConfig, type PricingProduct } from "@/lib/pricing/product-price";
+import { loadPricing, PRICING_PRODUCT_COLUMNS } from "@/lib/products/pricing-server";
 import { billedSqft, computeInstall, pricingRulesFromRows } from "@/lib/wall-studio/pricing";
 import type { InstallFactors, WsCategory } from "@/lib/wall-studio/types";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+
+/** Only the fields a PriceConfig may carry; anything else from the client is dropped. */
+function cleanConfig(raw: unknown, qty: number): PriceConfig {
+  const c = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : null);
+  const n = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+  return {
+    qty,
+    width: n(c.width),
+    height: n(c.height),
+    stock: str(c.stock),
+    colorspec: str(c.colorspec),
+    size: str(c.size),
+    addons: Array.isArray(c.addons) ? c.addons.filter((a): a is string => typeof a === "string").slice(0, 50) : [],
+    turnaround: str(c.turnaround),
+  };
+}
 
 type SquarePaymentLinkResponse = {
   payment_link?: { id?: string; url?: string; order_id?: string };
@@ -42,6 +65,11 @@ export async function POST(request: Request) {
       quantity: number;
       unit_price: number;
       name: string;
+      line_id?: string;
+      config?: PriceConfig;
+      summary?: string;
+      design_draft_id?: string | null;
+      mockup_url?: string | null;
       wallStudio?:
         | { kind: "wall_design"; wsProductId: string; category: WsCategory; w: number; h: number; sqft: number }
         | { kind: "wall_install"; factors: InstallFactors };
@@ -80,33 +108,148 @@ export async function POST(request: Request) {
     sku?: string;
     quantity: number;
     unit_price: number;
+    unit_cost?: number;
     line_total: number;
     options?: Record<string, unknown>;
+    design_draft_id?: string | null;
   }[] = [];
   let subtotal = 0;
 
-  // ── Normal catalog items (priced from the products table) ──
+  // The signed-in customer, when the browser sends a session token. Only used to
+  // link saved designer drafts to the order; checkout works without it.
+  let authUserId: string | null = null;
+  const bearer = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (bearer) {
+    const authResult = await createClient(config.supabaseUrl, config.publishableKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    }).auth.getUser(bearer).catch(() => null);
+    authUserId = authResult?.data.user?.id ?? null;
+  }
+
+  // ── Normal catalog items: every line is re-priced here from the product's
+  //    retail matrix (lib/pricing/product-price.ts). The browser's unit_price is
+  //    ignored; the price the customer saw on the product page comes from the
+  //    same quoteProductPrice(), so they match. ──
   if (normalItems.length) {
-    const productIds = normalItems.map((item) => item.product_id);
-    const productsResult = await db
-      .from("products")
-      .select("id, name, sku, base_price, sale_price, status, stock_status")
-      .in("id", productIds)
-      .eq("status", "active");
-    if (productsResult.error) return jsonError(productsResult.error.message, 400);
-    const productMap = new Map((productsResult.data ?? []).map((p) => [p.id, p]));
+    const productIds = [...new Set(normalItems.map((item) => String(item.product_id || "")))].filter((id) => UUID_RE.test(id));
+    const productsResult = productIds.length
+      ? await db
+          .from("products")
+          .select(`${PRICING_PRODUCT_COLUMNS}, name, sku, category, base_cost, status, active, deleted_at, stock_status`)
+          .in("id", productIds)
+      : { data: [], error: null };
+    if (productsResult.error) return jsonError("We couldn't load the products in your cart. Please try again.", 500);
+    type CheckoutProduct = PricingProduct & {
+      name: string;
+      sku: string;
+      category: string | null;
+      base_cost: number | string | null;
+      status: string | null;
+      active: boolean | null;
+      deleted_at: string | null;
+      stock_status: string | null;
+    };
+    const products = (productsResult.data ?? []) as unknown as CheckoutProduct[];
+    const productMap = new Map(products.map((p) => [p.id, p]));
+
+    let pricing: Awaited<ReturnType<typeof loadPricing>>;
+    try {
+      pricing = await loadPricing(db, products);
+    } catch {
+      return jsonError("We couldn't price your cart right now. Please try again in a moment.", 500);
+    }
+
+    // Legacy quantity packs for flat "print" products (business cards).
+    const packProductIds = products
+      .filter((p) => p.category === "print" && pricing.get(p.id)?.retail.method === "flat")
+      .map((p) => p.id);
+    const packs = new Map<string, { option_key: string; cost_delta: number }[]>();
+    if (packProductIds.length) {
+      const packResult = await db
+        .from("product_options")
+        .select("product_id, option_key, cost_delta")
+        .eq("option_group", "quantity")
+        .eq("active", true)
+        .in("product_id", packProductIds);
+      // Never fall through to flat pricing on a failed lookup: that would bill base_price × 500.
+      if (packResult.error) return jsonError("We couldn't load pack prices. Please try again.", 500);
+      for (const o of (packResult.data ?? []) as { product_id: string; option_key: string; cost_delta: number | string }[]) {
+        packs.set(o.product_id, [...(packs.get(o.product_id) ?? []), { option_key: o.option_key, cost_delta: Number(o.cost_delta) || 0 }]);
+      }
+    }
+
+    // Saved designs: only drafts that belong to the signed-in customer are linked.
+    const draftIds = [...new Set(normalItems.map((i) => String(i.design_draft_id || "")).filter((id) => UUID_RE.test(id)))];
+    const ownedDrafts = new Set<string>();
+    if (draftIds.length && authUserId) {
+      const draftResult = await db.from("design_drafts").select("id").in("id", draftIds).eq("user_id", authUserId);
+      for (const d of (draftResult.data ?? []) as { id: string }[]) ownedDrafts.add(d.id);
+    }
 
     for (const item of normalItems) {
-      const product = productMap.get(item.product_id);
-      if (!product) return jsonError(`Product not found: ${item.product_id}`, 404);
+      const label = String(item.name || "An item in your cart").slice(0, 120);
+      const product = productMap.get(String(item.product_id || ""));
+      if (!product || product.deleted_at || product.active === false || product.status !== "active") {
+        return jsonError(`${product?.name ?? label} is no longer available. Please remove it from your cart and try again.`, 400);
+      }
       if (product.stock_status === "out_of_stock") return jsonError(`${product.name} is out of stock.`, 409);
 
       const quantity = Math.max(1, Math.round(Number(item.quantity || 1)));
-      const unitPrice = Number(product.sale_price || product.base_price || 0);
-      if (!unitPrice) return jsonError(`${product.name} has no price set.`, 400);
+      const matrices = pricing.get(product.id);
+      if (!matrices) return jsonError(`We couldn't price ${product.name}. Please try again.`, 400);
+      const priceConfig = cleanConfig(item.config, quantity);
+      const summary = typeof item.summary === "string" ? item.summary.slice(0, 300) : null;
 
-      const lineTotal = Number((quantity * unitPrice).toFixed(2));
-      lineItems.push({ product_id: product.id, name: product.name, sku: product.sku, quantity, unit_price: unitPrice, line_total: lineTotal });
+      let lineTotal: number;
+      let unitCostTotal: number;
+      let breakdown: unknown = null;
+      const productPacks = packs.get(product.id);
+      if (productPacks?.length) {
+        const pack = productPacks.find((p) => Number(p.option_key) === quantity);
+        if (!pack) {
+          const choices = productPacks.map((p) => Number(p.option_key)).filter(Boolean).sort((a, b) => a - b);
+          return jsonError(`${product.name} comes in packs of ${choices.join(", ")}. Please choose one of those quantities.`, 400);
+        }
+        lineTotal = legacyPackTotal(Number(product.base_price) || 0, pack.cost_delta);
+        if (!lineTotal) return jsonError(`${product.name} doesn't have a price yet. Please contact us to order it.`, 400);
+        unitCostTotal = (Number(product.base_cost) || 0) + pack.cost_delta;
+        breakdown = { pack: quantity };
+      } else {
+        const quote = quoteProductPrice(matrices.retail, priceConfig);
+        if (!quote.ok) return jsonError(`${product.name}: ${quote.error}`, 400);
+        if (!quote.total) return jsonError(`${product.name} doesn't have a price yet. Please contact us to order it.`, 400);
+        lineTotal = quote.total;
+        breakdown = quote.breakdown;
+        if (matrices.retail.method === "flat") {
+          unitCostTotal = (Number(product.base_cost) || 0) * quantity;
+        } else {
+          const cost = quoteProductPrice(matrices.cost, priceConfig);
+          unitCostTotal = cost.ok ? cost.total : 0;
+        }
+      }
+
+      const draftId = item.design_draft_id && UUID_RE.test(item.design_draft_id) ? item.design_draft_id : null;
+      const linkedDraft = draftId && ownedDrafts.has(draftId) ? draftId : null;
+      const mockupUrl = typeof item.mockup_url === "string" && /^https?:\/\//i.test(item.mockup_url) ? item.mockup_url.slice(0, 1000) : null;
+
+      lineItems.push({
+        product_id: product.id,
+        name: summary ? `${product.name} (${summary})`.slice(0, 250) : product.name,
+        sku: product.sku,
+        quantity,
+        unit_price: Number((lineTotal / quantity).toFixed(2)),
+        unit_cost: Number((unitCostTotal / quantity).toFixed(2)),
+        line_total: lineTotal,
+        options: {
+          config: priceConfig,
+          summary,
+          breakdown,
+          mockup_url: mockupUrl,
+          ...(item.line_id ? { line_id: String(item.line_id).slice(0, 120) } : {}),
+          ...(draftId && !linkedDraft ? { unlinked_design_draft_id: draftId } : {}),
+        },
+        design_draft_id: linkedDraft,
+      });
       subtotal += lineTotal;
     }
   }
@@ -210,7 +353,7 @@ export async function POST(request: Request) {
 
   // Look up existing user by email
   const userResult = await db.from("users").select("id").eq("email", email).maybeSingle();
-  const userId = userResult.data?.id || null;
+  const userId = userResult.data?.id || authUserId || null;
 
   // Create order
   const orderResult = await db
@@ -242,15 +385,27 @@ export async function POST(request: Request) {
     order_id: order.id,
     product_id: item.product_id,
     quantity: item.quantity,
-    unit_cost: 0,
+    unit_cost: item.unit_cost ?? 0,
     unit_price: item.unit_price,
     line_total: item.line_total,
     options: item.options ?? {},
+    design_draft_id: item.design_draft_id ?? null,
     proof_required: true,
   }));
 
-  const itemsResult = await db.from("order_items").insert(orderItemInserts).select("id");
+  const itemsResult = await db.from("order_items").insert(orderItemInserts).select("id, design_draft_id");
   if (itemsResult.error) return jsonError(itemsResult.error.message, 400);
+
+  // Hand saved designs over to the order (only the customer's own drafts were linked above).
+  for (const row of (itemsResult.data ?? []) as { id: string; design_draft_id: string | null }[]) {
+    if (!row.design_draft_id || !authUserId) continue;
+    await db
+      .from("design_drafts")
+      .update({ order_id: order.id, order_item_id: row.id, status: "ordered" })
+      .eq("id", row.design_draft_id)
+      .eq("user_id", authUserId)
+      .in("status", ["draft", "ready_for_review", "ordered"]);
+  }
 
   // Create production job for the first item
   if (itemsResult.data?.[0]) {
@@ -280,11 +435,13 @@ export async function POST(request: Request) {
   const appUrl = serverEnv("PUBLIC_APP_URL") || "https://controlp.io";
   const redirectUrl = `${appUrl.replace(/\/$/, "")}/checkout/confirmation?order_id=${order.id}`;
 
-  const squareLineItems = lineItems.map((item) => ({
-    name: item.name,
-    quantity: String(item.quantity),
-    base_price_money: { amount: toCents(item.unit_price), currency: sq.currency },
-  }));
+  // A line whose total isn't exactly unit × quantity (run-size packages, packs)
+  // goes to Square as one line at its total so Square charges the order total.
+  const squareLineItems = lineItems.map((item) =>
+    toCents(item.unit_price) * item.quantity === toCents(item.line_total)
+      ? { name: item.name, quantity: String(item.quantity), base_price_money: { amount: toCents(item.unit_price), currency: sq.currency } }
+      : { name: `${item.name} × ${item.quantity}`, quantity: "1", base_price_money: { amount: toCents(item.line_total), currency: sq.currency } },
+  );
 
   // Add discount line item if applicable
   if (discountAmount > 0) {
@@ -343,7 +500,8 @@ export async function POST(request: Request) {
       customer: { first_name: firstName, last_name: lastName, email, phone: body.phone?.trim() || "" },
       square: { environment: sq.environment, payment_link_id: squareLink.id || null, square_order_id: squareLink.order_id || null },
     },
-    line_items: lineItems,
+    // Cost stays internal: payment records can be shown to the customer.
+    line_items: lineItems.map(({ unit_cost: _cost, ...line }) => line),
     subtotal,
     tax_amount: 0,
     discount_amount: discountAmount || 0,

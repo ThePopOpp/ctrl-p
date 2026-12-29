@@ -19,8 +19,10 @@ export async function GET(request: Request) {
 
   let query = db
     .from("products")
-    .select("id, sku, slug, name, category, tagline, description, base_price, base_cost, sale_price, status, featured, stock_status, photo_gallery, sizes, materials, print_options, turnaround_times, quantity_tiers, customizer_enabled")
+    // Never select base_cost here: this route is public.
+    .select("id, sku, slug, name, category, tagline, description, short_description, image_url, base_price, sale_price, sale_pct, sale_starts_at, sale_ends_at, pricing_method, status, featured, stock_status, photo_gallery, sizes, materials, print_options, finishing_options, turnaround_times, quantity_tiers, customizer_enabled, designer_key, features, specifications, faqs, tips, attributes, file_upload_requirements, video_url")
     .eq("active", true)
+    .is("deleted_at", null)
     .order("featured", { ascending: false })
     .order("name", { ascending: true })
     .limit(limit);

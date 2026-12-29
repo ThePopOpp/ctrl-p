@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, FileText, RotateCcw, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,8 @@ import {
   type CustomerProof,
 } from "@/components/dashboard/customer-shell";
 
+type DraftMockup = { id: string; design_draft_id: string | null; image_url: string; scene: string | null; created_at: string };
+
 export function CustomerArtworkPage() {
   const { data, setData, state, errorMessage, theme, setTheme, messages, setMessages, bookings, getToken, signOut } = useCustomerSession();
   const notifRef = useRef<HTMLDivElement>(null);
@@ -26,6 +28,26 @@ export function CustomerArtworkPage() {
   const [proofRevisionId, setProofRevisionId] = useState<string | null>(null);
   const [proofRevisionText, setProofRevisionText] = useState("");
   const [artworkUploading, setArtworkUploading] = useState(false);
+  const [mockupsByDraft, setMockupsByDraft] = useState<Record<string, DraftMockup[]>>({});
+
+  // Photorealistic mockups made in the designer (ai_mockups), grouped by draft.
+  const sessionReady = !!data;
+  useEffect(() => {
+    if (!sessionReady) return;
+    let cancelled = false;
+    (async () => {
+      const token = await getToken();
+      if (!token) return;
+      const res = await fetch("/api/designer/mockup?limit=50", { headers: { authorization: `Bearer ${token}` } }).catch(() => null);
+      if (!res?.ok) return;
+      const payload = (await res.json().catch(() => ({}))) as { mockups?: DraftMockup[] };
+      const grouped: Record<string, DraftMockup[]> = {};
+      for (const m of payload.mockups ?? []) if (m.design_draft_id && m.image_url) (grouped[m.design_draft_id] ??= []).push(m);
+      if (!cancelled) setMockupsByDraft(grouped);
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionReady]);
 
   async function openNotifications() {
     setNotifOpen((o) => !o);
@@ -151,6 +173,15 @@ export function CustomerArtworkPage() {
                         <div className="text-xs text-muted-foreground">No preview yet</div>
                       )}
                     </div>
+                    {(mockupsByDraft[draft.id]?.length ?? 0) > 0 && (
+                      <div className="mt-2 flex gap-1.5 overflow-x-auto">
+                        {mockupsByDraft[draft.id].slice(0, 6).map((m) => (
+                          <a key={m.id} href={m.image_url} target="_blank" rel="noreferrer" title="Photorealistic mockup" className="shrink-0">
+                            <img src={m.image_url} alt="Mockup" className="h-12 w-16 rounded border object-cover" />
+                          </a>
+                        ))}
+                      </div>
+                    )}
                     <div className="mt-3 flex flex-wrap gap-2">
                       <Button size="sm" variant="outline" asChild><a href={`/designer.html?draft=${draft.id}`}>Continue editing</a></Button>
                       <Button size="sm" variant="outline">Order this design</Button>

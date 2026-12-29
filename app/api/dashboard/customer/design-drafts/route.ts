@@ -115,10 +115,34 @@ export async function POST(request: Request) {
     last_saved_at: new Date().toISOString(),
   };
 
+  // On update, leave fields the caller didn't send alone: re-saving a design
+  // must not wipe its AI mockup preview or unlink it from the order it's on.
+  const updatePayload: Partial<typeof payload> = { ...payload };
+  for (const key of ["preview_image_url", "order_id", "order_item_id"] as const) {
+    if (body[key] === undefined) delete updatePayload[key];
+  }
+
+  // A design that's on an order (or being produced) is frozen: editing it again
+  // saves a new copy, so the order keeps the artwork the customer paid for.
+  if (body.id) {
+    const existing = await verified.adminClient
+      .from("design_drafts")
+      .select("status")
+      .eq("id", body.id)
+      .eq("user_id", verified.actorId)
+      .maybeSingle();
+    if (existing.data && ["ordered", "in_production"].includes(String(existing.data.status))) {
+      body.id = undefined;
+      payload.status = "draft";
+      payload.order_id = null;
+      payload.order_item_id = null;
+    }
+  }
+
   const result = body.id
     ? await verified.adminClient
         .from("design_drafts")
-        .update(payload)
+        .update(updatePayload)
         .eq("id", body.id)
         .eq("user_id", verified.actorId)
         .select(draftSelect)

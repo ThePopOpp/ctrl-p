@@ -1,7 +1,8 @@
-import { AdminProductCards } from "@/components/admin/admin-product-cards";
+"use client";
 
-export const metadata = { title: "Product Cards — Admin" };
+import { AdminProductCards } from "@/components/admin/admin-product-cards";
+import { PipelineShell } from "@/components/admin/pipeline/pipeline-shell";
 
 export default function ProductCardsPage() {
-  return <AdminProductCards />;
+  return <PipelineShell crumb={["Products", "Product Cards"]} crumbHref="/admin/products">{() => <AdminProductCards />}</PipelineShell>;
 }

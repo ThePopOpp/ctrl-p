@@ -29,7 +29,7 @@ const SidebarContext = createContext<{ collapsed: boolean }>({ collapsed: false 
 export const usePipelineSidebar = () => useContext(SidebarContext);
 
 /** The admin console frame used by the Pipeline pages, matching the other admin sections, with a collapsible rail. */
-export function PipelineShell({ crumb, children }: { crumb: string[]; children: (profile: AdminProfile) => ReactNode }) {
+export function PipelineShell({ crumb, crumbHref = "/admin/pipeline", children }: { crumb: string[]; /** Where the first crumb links (when there's more than one). */ crumbHref?: string; children: (profile: AdminProfile) => ReactNode }) {
   const pathname = usePathname();
   const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
@@ -72,7 +72,7 @@ export function PipelineShell({ crumb, children }: { crumb: string[]; children: 
   const isActive = (label: string, href: string) => isAdminNavActive(label, pathname) || (href !== "/admin" && pathname.startsWith(`${href}/`));
 
   return (
-    <div className={cn(theme === "dark" && "dark")}>
+    <div className={cn(theme === "dark" && "dark")} style={{ ["--admin-sidebar-width" as string]: collapsed ? "76px" : "238px" }}>
       <div className="min-h-screen bg-background text-foreground">
         <aside className={cn("fixed inset-y-0 left-0 z-20 hidden flex-col border-r bg-card/95 py-3 transition-[width] duration-200 lg:flex", collapsed ? "w-[76px] px-2" : "w-[238px] px-3")}>
           <div className={cn("pt-[5px]", collapsed ? "mb-6 flex justify-center" : "mb-[45px] px-2")}>
@@ -151,7 +151,7 @@ export function PipelineShell({ crumb, children }: { crumb: string[]; children: 
                 <span key={`${part}-${index}`} className="flex min-w-0 items-center gap-2">
                   <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 sm:inline" />
                   {index === 0 && crumb.length > 1 ? (
-                    <Link href="/admin/pipeline" className="hover:text-foreground">{part}</Link>
+                    <Link href={crumbHref} className="hover:text-foreground">{part}</Link>
                   ) : (
                     <span className={cn("truncate", index === crumb.length - 1 && "font-medium text-foreground")}>{part}</span>
                   )}

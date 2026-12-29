@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2, Minus, Plus, Tag, Trash2, X } from "lucide-react";
 
-import { CartProvider, useCart } from "@/lib/cart/cart-context";
+import { CartProvider, lineKey, useCart } from "@/lib/cart/cart-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -85,16 +85,31 @@ function CheckoutContent() {
 
     setSubmitting(true);
     try {
+      // A signed-in customer's session lets the server link their saved designs to the order.
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      try {
+        const { getSupabaseBrowserClient } = await import("@/lib/supabase/browser");
+        const token = (await getSupabaseBrowserClient()?.auth.getSession())?.data.session?.access_token;
+        if (token) headers.authorization = `Bearer ${token}`;
+      } catch {
+        // Guest checkout.
+      }
       const res = await fetch("/api/checkout/order", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers,
         body: JSON.stringify({
+          // The server re-prices every line from config; unit_price is informational.
           items: items.map((item) => ({
             product_id: item.product_id,
             quantity: item.quantity,
             unit_price: item.unit_price,
             name: item.name,
             wallStudio: item.wallStudio,
+            line_id: item.line_id,
+            config: item.config,
+            summary: item.summary,
+            design_draft_id: item.design_draft_id ?? undefined,
+            mockup_url: item.mockup_url ?? undefined,
           })),
           coupon_code: couponResult?.coupon.code || undefined,
           first_name: firstName.trim(),
@@ -230,16 +245,16 @@ function CheckoutContent() {
 
               <div className="space-y-2 divide-y">
                 {items.map((item) => (
-                  <div key={item.product_id} className="flex items-center gap-3 pt-2 first:pt-0">
+                  <div key={lineKey(item)} className="flex items-center gap-3 pt-2 first:pt-0">
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-medium">{item.name}</div>
                       <div className="text-xs text-muted-foreground">{money.format(item.unit_price)} × {item.quantity}</div>
                     </div>
                     <div className="flex items-center gap-1">
-                      <button onClick={() => updateQuantity(item.product_id, item.quantity - 1)} className="grid h-5 w-5 place-items-center rounded border text-muted-foreground hover:text-foreground"><Minus className="h-3 w-3" /></button>
+                      <button onClick={() => updateQuantity(lineKey(item), item.quantity - 1)} disabled={item.lock_quantity} aria-disabled={item.lock_quantity} className="grid h-5 w-5 place-items-center rounded border text-muted-foreground hover:text-foreground"><Minus className="h-3 w-3" /></button>
                       <span className="w-5 text-center text-xs font-medium">{item.quantity}</span>
-                      <button onClick={() => updateQuantity(item.product_id, item.quantity + 1)} className="grid h-5 w-5 place-items-center rounded border text-muted-foreground hover:text-foreground"><Plus className="h-3 w-3" /></button>
-                      <button onClick={() => removeItem(item.product_id)} className="ml-1 text-muted-foreground hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
+                      <button onClick={() => updateQuantity(lineKey(item), item.quantity + 1)} disabled={item.lock_quantity} aria-disabled={item.lock_quantity} className="grid h-5 w-5 place-items-center rounded border text-muted-foreground hover:text-foreground"><Plus className="h-3 w-3" /></button>
+                      <button onClick={() => removeItem(lineKey(item))} className="ml-1 text-muted-foreground hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
                     </div>
                     <div className="text-sm font-semibold">{money.format(item.unit_price * item.quantity)}</div>
                   </div>

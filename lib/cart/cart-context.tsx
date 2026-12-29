@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 
+import type { PriceConfig } from "@/lib/pricing/product-price";
 import type { InstallFactors, WsCategory } from "@/lib/wall-studio/types";
 
 /**
@@ -20,13 +21,36 @@ export type CartItem = {
   quantity: number;
   image?: string | null;
   wallStudio?: WallStudioLineMeta;
+  /**
+   * Distinguishes two lines of the same product with different configurations
+   * (sizes, materials, designs). Lines without one are keyed by product_id.
+   */
+  line_id?: string;
+  /** Pricing configuration; checkout re-prices the line from this server-side. */
+  config?: PriceConfig;
+  /** Human-readable summary of the configuration ("24×36 in · 4mm Coroplast"). */
+  summary?: string;
+  /** A saved designer draft this line was made from. */
+  design_draft_id?: string | null;
+  /** A photorealistic mockup of the design on the product. */
+  mockup_url?: string | null;
+  /**
+   * The quantity is part of the configuration (a run-size package or a
+   * business-card pack): the cart can't step it, and adding the same line again
+   * replaces it rather than doubling it into a quantity that doesn't exist.
+   */
+  lock_quantity?: boolean;
 };
+
+/** The key cart operations use for a line. */
+export const lineKey = (item: Pick<CartItem, "line_id" | "product_id">) => item.line_id ?? item.product_id;
 
 type CartContextType = {
   items: CartItem[];
   addItem: (item: Omit<CartItem, "quantity"> & { quantity?: number }) => void;
-  removeItem: (productId: string) => void;
-  updateQuantity: (productId: string, quantity: number) => void;
+  /** Takes a line key (lineKey(item)); a bare product id still works for unconfigured lines. */
+  removeItem: (key: string) => void;
+  updateQuantity: (key: string, quantity: number) => void;
   clearCart: () => void;
   itemCount: number;
   subtotal: number;
@@ -61,11 +85,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   function addItem(item: Omit<CartItem, "quantity"> & { quantity?: number }) {
     setItems((prev) => {
-      const existing = prev.find((i) => i.product_id === item.product_id);
+      const key = lineKey(item);
+      const existing = prev.find((i) => lineKey(i) === key);
       if (existing) {
         return prev.map((i) =>
-          i.product_id === item.product_id
-            ? { ...i, quantity: i.quantity + (item.quantity ?? 1) }
+          lineKey(i) === key
+            ? item.lock_quantity || i.lock_quantity
+              ? { ...i, ...item, quantity: item.quantity ?? i.quantity }
+              : { ...i, quantity: i.quantity + (item.quantity ?? 1) }
             : i
         );
       }
@@ -73,17 +100,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     });
   }
 
-  function removeItem(productId: string) {
-    setItems((prev) => prev.filter((i) => i.product_id !== productId));
+  function removeItem(key: string) {
+    setItems((prev) => prev.filter((i) => lineKey(i) !== key));
   }
 
-  function updateQuantity(productId: string, quantity: number) {
+  function updateQuantity(key: string, quantity: number) {
     if (quantity <= 0) {
-      removeItem(productId);
+      removeItem(key);
       return;
     }
     setItems((prev) =>
-      prev.map((i) => (i.product_id === productId ? { ...i, quantity } : i))
+      prev.map((i) => (lineKey(i) === key && !i.lock_quantity ? { ...i, quantity } : i))
     );
   }
 

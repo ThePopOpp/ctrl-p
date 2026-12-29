@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
+import { ADMIN_PRODUCT_COLUMNS, PRODUCT_STATUSES } from "@/lib/products/admin-types";
+import { ROUNDING_RULES } from "@/lib/pricing/types";
 
 function env(name: string) {
   return process.env[name] || "";
@@ -62,6 +65,14 @@ async function verifyAdmin(request: Request, supabaseUrl: string, publishableKey
   return { actorId };
 }
 
+// ─── Payload ────────────────────────────────────────────────────────────────
+//
+// POST builds a whole row (with defaults). PATCH writes ONLY the keys present
+// in the body, so a client that omits a field (image_url once got wiped this
+// way) can never null it out.
+
+class PayloadError extends Error {}
+
 function cleanSlug(value: string) {
   return value
     .trim()
@@ -70,89 +81,234 @@ function cleanSlug(value: string) {
     .replace(/^-+|-+$/g, "");
 }
 
-function numberValue(value: unknown) {
-  const next = Number(value || 0);
-  return Number.isFinite(next) ? next : 0;
+const has = (body: Record<string, unknown>, key: string) => Object.prototype.hasOwnProperty.call(body, key) && body[key] !== undefined;
+const blank = (value: unknown) => value === null || value === undefined || (typeof value === "string" && value.trim() === "");
+
+function textOrNull(value: unknown) {
+  return blank(value) ? null : String(value).trim();
 }
 
-function productPayload(body: Record<string, unknown>) {
-  const name = String(body.name || "").trim();
-  const sku = String(body.sku || "").trim();
-  const slug = cleanSlug(String(body.slug || name || sku));
-  const category = String(body.category || "").trim();
-
-  if (!name) throw new Error("Product name is required.");
-  if (!sku) throw new Error("SKU is required.");
-  if (!slug) throw new Error("Slug is required.");
-  if (!category) throw new Error("Category is required.");
-
-  return {
-    sku,
-    slug,
-    name,
-    category,
-    tagline: String(body.tagline || "").trim() || null,
-    description: String(body.description || "").trim() || null,
-    short_description: String(body.short_description || "").trim() || null,
-    product_type: String(body.product_type || "").trim() || null,
-    base_cost: numberValue(body.base_cost),
-    base_price: numberValue(body.base_price),
-    sale_price: body.sale_price === "" || body.sale_price === null || body.sale_price === undefined ? null : numberValue(body.sale_price),
-    vendor: String(body.vendor || "in_house").trim(),
-    active: body.status !== "archived",
-    status: String(body.status || "active"),
-    stock_status: String(body.stock_status || "in_stock"),
-    featured: Boolean(body.featured),
-    customizer_enabled: Boolean(body.customizer_enabled),
-    alternate_skus: body.alternate_skus ?? [],
-    tags: body.tags ?? [],
-    brands: body.brands ?? [],
-    tax_status: String(body.tax_status || "taxable"),
-    tax_class: String(body.tax_class || "").trim() || null,
-    coupon_code: String(body.coupon_code || "").trim() || null,
-    accessories: body.accessories ?? [],
-    specifications: body.specifications ?? {},
-    image_url: String(body.image_url || "").trim() || null,
-    video_url: String(body.video_url || "").trim() || null,
-    photo_gallery: body.photo_gallery ?? [],
-    faqs: body.faqs ?? [],
-    tips: body.tips ?? [],
-    attributes: body.attributes ?? [],
-    similar_products: body.similar_products ?? [],
-    linked_products: body.linked_products ?? [],
-    weight_lbs: body.weight_lbs === "" || body.weight_lbs === null || body.weight_lbs === undefined ? null : numberValue(body.weight_lbs),
-    dimension_length_in: body.dimension_length_in === "" || body.dimension_length_in === null || body.dimension_length_in === undefined ? null : numberValue(body.dimension_length_in),
-    dimension_width_in: body.dimension_width_in === "" || body.dimension_width_in === null || body.dimension_width_in === undefined ? null : numberValue(body.dimension_width_in),
-    dimension_height_in: body.dimension_height_in === "" || body.dimension_height_in === null || body.dimension_height_in === undefined ? null : numberValue(body.dimension_height_in),
-    shipping_class: String(body.shipping_class || "").trim() || null,
-    template_files: body.template_files ?? [],
-    import_sources: body.import_sources ?? [],
-    woo_product_id: String(body.woo_product_id || "").trim() || null,
-    woo_permalink: String(body.woo_permalink || "").trim() || null,
-    woo_sync_enabled: Boolean(body.woo_sync_enabled),
-    woo_sync_status: String(body.woo_sync_status || "not_synced"),
-    gallery: body.gallery ?? [],
-    sizes: body.sizes ?? [],
-    materials: body.materials ?? [],
-    print_options: body.print_options ?? [],
-    finishing_options: body.finishing_options ?? [],
-    quantity_tiers: body.quantity_tiers ?? [],
-    turnaround_times: body.turnaround_times ?? [],
-    shipping_options: body.shipping_options ?? [],
-    file_upload_requirements: body.file_upload_requirements ?? {},
-    price_rules: body.price_rules ?? [],
-    designer_template: body.designer_template ?? {},
-    designer_surfaces: body.designer_surfaces ?? [],
-    designer_constraints: body.designer_constraints ?? {},
-    personalization_schema: body.personalization_schema ?? [],
-    proofing_settings: body.proofing_settings ?? {},
-    production_requirements: body.production_requirements ?? {},
-    product_assets: body.product_assets ?? [],
-    meta: body.meta ?? {},
-  };
+function numberOrNull(value: unknown, label: string) {
+  if (blank(value)) return null;
+  const n = Number(typeof value === "string" ? value.replace(/[$,]/g, "") : value);
+  if (!Number.isFinite(n)) throw new PayloadError(`${label} must be a number.`);
+  return n;
 }
 
-const productSelect = "id, sku, slug, name, category, tagline, description, short_description, product_type, base_cost, base_price, sale_price, vendor, active, status, stock_status, featured, customizer_enabled, alternate_skus, tags, brands, tax_status, tax_class, coupon_code, accessories, specifications, image_url, video_url, photo_gallery, faqs, tips, attributes, similar_products, linked_products, weight_lbs, dimension_length_in, dimension_width_in, dimension_height_in, shipping_class, template_files, import_sources, woo_product_id, woo_permalink, woo_sync_enabled, woo_sync_status, woo_last_synced_at, gallery, sizes, materials, print_options, finishing_options, quantity_tiers, turnaround_times, shipping_options, file_upload_requirements, price_rules, designer_template, designer_surfaces, designer_constraints, personalization_schema, proofing_settings, production_requirements, product_assets, meta, created_at";
+function isoOrNull(value: unknown, label: string) {
+  if (blank(value)) return null;
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) throw new PayloadError(`${label} must be a date.`);
+  return date.toISOString();
+}
+
+function stringList(value: unknown) {
+  if (blank(value)) return [];
+  if (typeof value === "string") return value.split(",").map((item) => item.trim()).filter(Boolean);
+  if (Array.isArray(value)) return [...new Set(value.map((item) => String(item).trim()).filter(Boolean))];
+  throw new PayloadError("Expected a list.");
+}
+
+const TEXT_NULLABLE = [
+  "tagline", "description", "short_description", "product_type", "tax_class", "coupon_code", "video_url", "shipping_class",
+  "seo_title", "seo_description", "vendor_sku", "vendor_product_url", "mockup_base_image_url", "image_url", "designer_key",
+  "woo_product_id", "woo_permalink",
+];
+const NUMBER_NULLABLE: Record<string, string> = {
+  base_price: "Price",
+  sale_price: "Sale price",
+  weight_lbs: "Weight",
+  dimension_length_in: "Length",
+  dimension_width_in: "Width",
+  dimension_height_in: "Height",
+};
+const BOOLEANS = ["featured", "customizer_enabled", "woo_sync_enabled"];
+// jsonb NOT NULL columns and their empty value. Any JSON shape is accepted:
+// the editor preserves shapes it doesn't recognize.
+const JSON_COLUMNS: Record<string, "[]" | "{}"> = {
+  photo_gallery: "[]", gallery: "[]", faqs: "[]", tips: "[]", attributes: "[]", similar_products: "[]", linked_products: "[]",
+  template_files: "[]", import_sources: "[]", sizes: "[]", materials: "[]", print_options: "[]", finishing_options: "[]",
+  quantity_tiers: "[]", turnaround_times: "[]", shipping_options: "[]", price_rules: "[]", designer_surfaces: "[]",
+  personalization_schema: "[]", product_assets: "[]", features: "[]", accessories: "[]",
+  specifications: "{}", file_upload_requirements: "{}", designer_template: "{}", designer_constraints: "{}",
+  proofing_settings: "{}", production_requirements: "{}",
+};
+const LIST_COLUMNS = ["tags", "brands", "alternate_skus"];
+const VENDORS = ["in_house", "4over", "b2sign"];
+const PRICING_METHODS = ["flat", "sq_in", "fixed", "run_size"];
+
+/** Normalize the keys present in `body`. `mode` "create" also fills defaults and requires name/sku. */
+function productPayload(body: Record<string, unknown>, mode: "create" | "update") {
+  const out: Record<string, unknown> = {};
+
+  if (mode === "create" || has(body, "name")) {
+    const name = String(body.name ?? "").trim();
+    if (!name) throw new PayloadError("Product name is required.");
+    out.name = name;
+  }
+  if (mode === "create" || has(body, "sku")) {
+    const sku = String(body.sku ?? "").trim();
+    if (!sku) throw new PayloadError("SKU is required.");
+    out.sku = sku;
+  }
+  if (mode === "create" || has(body, "slug")) {
+    const slug = cleanSlug(String(body.slug || body.name || body.sku || ""));
+    if (!slug) throw new PayloadError("Slug is required.");
+    out.slug = slug;
+  }
+  if (mode === "create" || has(body, "category")) {
+    // category is NOT NULL; drafts without one are filed under "uncategorized".
+    out.category = String(body.category ?? "").trim() || "uncategorized";
+  }
+
+  if (mode === "create" || has(body, "status")) {
+    const status = String(body.status || (mode === "create" ? "draft" : ""));
+    if (!(PRODUCT_STATUSES as readonly string[]).includes(status)) throw new PayloadError("Status must be draft, active or archived.");
+    out.status = status;
+    // Only active products are public (the shop filters on `active`).
+    out.active = status === "active";
+    out.archived_at = status === "archived" ? new Date().toISOString() : null;
+  }
+
+  for (const key of TEXT_NULLABLE) if (has(body, key)) out[key] = textOrNull(body[key]);
+  for (const [key, label] of Object.entries(NUMBER_NULLABLE)) {
+    if (!has(body, key)) continue;
+    const n = numberOrNull(body[key], label);
+    if (n !== null && n < 0) throw new PayloadError(`${label} can't be negative.`);
+    out[key] = n;
+  }
+  for (const key of BOOLEANS) if (has(body, key)) out[key] = Boolean(body[key]);
+  for (const [key, empty] of Object.entries(JSON_COLUMNS)) {
+    if (has(body, key)) out[key] = body[key] === null ? (empty === "[]" ? [] : {}) : body[key];
+  }
+  for (const key of LIST_COLUMNS) if (has(body, key)) out[key] = stringList(body[key]);
+
+  if (has(body, "meta")) out.meta = body.meta;
+  if (has(body, "base_cost") || mode === "create") {
+    const cost = numberOrNull(body.base_cost, "Cost") ?? 0;
+    if (cost < 0) throw new PayloadError("Cost can't be negative.");
+    out.base_cost = cost;
+  }
+  if (has(body, "sort_order")) out.sort_order = Math.round(numberOrNull(body.sort_order, "Sort order") ?? 0);
+  if (has(body, "related_product_ids")) out.related_product_ids = stringList(body.related_product_ids);
+
+  if (mode === "create" || has(body, "vendor")) {
+    const vendor = String(body.vendor || "in_house");
+    if (!VENDORS.includes(vendor)) throw new PayloadError("Vendor must be in_house, 4over or b2sign.");
+    out.vendor = vendor;
+  }
+  if (mode === "create" || has(body, "stock_status")) out.stock_status = String(body.stock_status || "in_stock");
+  if (mode === "create" || has(body, "tax_status")) out.tax_status = String(body.tax_status || "taxable");
+  if (has(body, "woo_sync_status")) out.woo_sync_status = String(body.woo_sync_status || "not_synced");
+
+  // Pricing
+  if (mode === "create" || has(body, "markup_pct")) {
+    const markup = numberOrNull(body.markup_pct, "Markup") ?? 75;
+    if (markup < 0 || markup > 500) throw new PayloadError("Markup must be between 0% and 500%.");
+    out.markup_pct = markup;
+  }
+  if (mode === "create" || has(body, "rounding_rule")) {
+    const rule = String(body.rounding_rule || "charm_99");
+    if (!(ROUNDING_RULES as readonly string[]).includes(rule)) throw new PayloadError(`Rounding must be one of ${ROUNDING_RULES.join(", ")}.`);
+    out.rounding_rule = rule;
+  }
+  if (mode === "create" || has(body, "pricing_method")) {
+    const method = String(body.pricing_method || "flat");
+    if (!PRICING_METHODS.includes(method)) throw new PayloadError("Pricing method must be flat, sq_in, fixed or run_size.");
+    out.pricing_method = method;
+  }
+  if (has(body, "sale_pct")) {
+    const pct = numberOrNull(body.sale_pct, "Sale percent");
+    // 0 means "no sale"; the column only allows 0 < pct < 100.
+    if (pct !== null && (pct < 0 || pct >= 100)) throw new PayloadError("Sale percent must be between 0 and 99.99.");
+    out.sale_pct = pct === 0 ? null : pct;
+  }
+  if (has(body, "sale_starts_at")) out.sale_starts_at = isoOrNull(body.sale_starts_at, "Sale start");
+  if (has(body, "sale_ends_at")) out.sale_ends_at = isoOrNull(body.sale_ends_at, "Sale end");
+
+  return out;
+}
+
+/** Sale window check against the merged (stored + incoming) values. */
+function checkSaleWindow(next: Record<string, unknown>, current: Record<string, unknown> | null) {
+  const starts = (has(next, "sale_starts_at") ? next.sale_starts_at : current?.sale_starts_at) as string | null | undefined;
+  const ends = (has(next, "sale_ends_at") ? next.sale_ends_at : current?.sale_ends_at) as string | null | undefined;
+  if (starts && ends && new Date(ends) <= new Date(starts)) throw new PayloadError("The sale has to end after it starts.");
+}
+
+function friendlyDbError(message: string) {
+  if (/products_slug_key|duplicate key.*slug/i.test(message)) return "Another product already uses that web address (slug).";
+  if (/products_sku_key|duplicate key.*sku/i.test(message)) return "Another product already uses that SKU.";
+  if (/sale_pct/i.test(message) && /check/i.test(message)) return "Sale percent must be between 0 and 99.99.";
+  return message;
+}
+
+// Fields whose change is logged to product_price_history.
+const PRICE_KEYS = ["base_price", "base_cost", "sale_price", "sale_pct", "sale_starts_at", "sale_ends_at", "markup_pct", "rounding_rule", "pricing_method"];
+
+function samePriceValue(key: string, a: unknown, b: unknown) {
+  const empty = (v: unknown) => v === null || v === undefined || v === "";
+  if (empty(a) || empty(b)) return empty(a) && empty(b);
+  if (key.endsWith("_at")) return Date.parse(String(a)) === Date.parse(String(b));
+  if (key === "rounding_rule" || key === "pricing_method") return String(a) === String(b);
+  return Number(a) === Number(b);
+}
+
+async function logPriceChange(db: SupabaseClient, productId: string, actorId: string, before: Record<string, unknown>, after: Record<string, unknown>) {
+  const oldValues: Record<string, unknown> = {};
+  const newValues: Record<string, unknown> = {};
+  for (const key of PRICE_KEYS) {
+    if (!has(after, key)) continue;
+    if (samePriceValue(key, before[key], after[key])) continue;
+    oldValues[key] = before[key] ?? null;
+    newValues[key] = after[key] ?? null;
+  }
+  if (!Object.keys(newValues).length) return;
+  // Best effort: a missing history table must not fail the save.
+  await db.from("product_price_history").insert({
+    product_id: productId,
+    source: "manual",
+    old_values: oldValues,
+    new_values: newValues,
+    changed_by: actorId,
+  });
+}
+
+// Full product list for the admin workspace. Selects ADMIN_PRODUCT_COLUMNS so
+// no field (image_url!) is dropped on the way to the editor. Filtering, search
+// and sorting happen client-side: the catalog is a few hundred rows.
+export async function GET(request: Request) {
+  const config = getSupabaseEnv();
+  if (config.error) return config.error;
+
+  const verified = await verifyAdmin(request, config.supabaseUrl, config.publishableKey);
+  if (verified.error) return verified.error;
+
+  const url = new URL(request.url);
+  const includeDeleted = url.searchParams.get("include_deleted") === "true";
+
+  const adminClient = createClient(config.supabaseUrl, config.serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  const rows: Record<string, unknown>[] = [];
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    let query = adminClient
+      .from("products")
+      .select(ADMIN_PRODUCT_COLUMNS)
+      .order("sort_order", { ascending: true })
+      .order("name", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (!includeDeleted) query = query.is("deleted_at", null);
+    const page = await query;
+    if (page.error) return jsonError(page.error.message, 400);
+    rows.push(...((page.data ?? []) as unknown as Record<string, unknown>[]));
+    if (!page.data || page.data.length < pageSize) break;
+  }
+
+  return NextResponse.json({ products: rows });
+}
 
 export async function POST(request: Request) {
   const config = getSupabaseEnv();
@@ -162,11 +318,12 @@ export async function POST(request: Request) {
   if (verified.error) return verified.error;
 
   const body = await request.json().catch(() => null);
-  if (!body || typeof body !== "object") return jsonError("Product payload is required.");
+  if (!body || typeof body !== "object" || Array.isArray(body)) return jsonError("Product payload is required.");
 
-  let payload;
+  let payload: Record<string, unknown>;
   try {
-    payload = productPayload(body as Record<string, unknown>);
+    payload = productPayload(body as Record<string, unknown>, "create");
+    checkSaleWindow(payload, null);
   } catch (error) {
     return jsonError(error instanceof Error ? error.message : "Product payload is invalid.");
   }
@@ -178,20 +335,21 @@ export async function POST(request: Request) {
   const result = await adminClient
     .from("products")
     .insert(payload)
-    .select(productSelect)
+    .select(ADMIN_PRODUCT_COLUMNS)
     .single();
 
-  if (result.error) return jsonError(result.error.message, 400);
+  if (result.error) return jsonError(friendlyDbError(result.error.message), 400);
+  const product = result.data as unknown as Record<string, unknown> & { id: string };
 
   await adminClient.from("activity_logs").insert({
     actor_id: verified.actorId,
     action: "product_created",
     entity_type: "product",
-    entity_id: result.data.id,
-    details: { sku: payload.sku, slug: payload.slug, customizer_enabled: payload.customizer_enabled },
+    entity_id: product.id,
+    details: { sku: payload.sku, slug: payload.slug, customizer_enabled: payload.customizer_enabled ?? false },
   });
 
-  return NextResponse.json({ product: result.data });
+  return NextResponse.json({ product });
 }
 
 export async function PATCH(request: Request) {
@@ -202,37 +360,52 @@ export async function PATCH(request: Request) {
   if (verified.error) return verified.error;
 
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
-  if (!body || typeof body !== "object") return jsonError("Product payload is required.");
+  if (!body || typeof body !== "object" || Array.isArray(body)) return jsonError("Product payload is required.");
 
   const productId = String(body.id || "");
   if (!productId) return jsonError("Product id is required.");
-
-  let payload;
-  try {
-    payload = productPayload(body);
-  } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "Product payload is invalid.");
-  }
 
   const adminClient = createClient(config.supabaseUrl, config.serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
+  const current = await adminClient.from("products").select(ADMIN_PRODUCT_COLUMNS).eq("id", productId).maybeSingle();
+  if (current.error) return jsonError(current.error.message, 400);
+  if (!current.data) return jsonError("Product not found.", 404);
+  const before = current.data as unknown as Record<string, unknown>;
+
+  let payload: Record<string, unknown>;
+  try {
+    payload = productPayload(body, "update");
+    checkSaleWindow(payload, before);
+  } catch (error) {
+    return jsonError(error instanceof Error ? error.message : "Product payload is invalid.");
+  }
+
+  // An unchanged status must not restamp archived_at.
+  if (has(payload, "status") && payload.status === before.status) {
+    delete payload.archived_at;
+  }
+
+  if (!Object.keys(payload).length) return NextResponse.json({ product: before });
+
   const result = await adminClient
     .from("products")
     .update(payload)
     .eq("id", productId)
-    .select(productSelect)
+    .select(ADMIN_PRODUCT_COLUMNS)
     .single();
 
-  if (result.error) return jsonError(result.error.message, 400);
+  if (result.error) return jsonError(friendlyDbError(result.error.message), 400);
+
+  await logPriceChange(adminClient, productId, verified.actorId, before, payload);
 
   await adminClient.from("activity_logs").insert({
     actor_id: verified.actorId,
     action: "product_updated",
     entity_type: "product",
     entity_id: productId,
-    details: { sku: payload.sku, slug: payload.slug, customizer_enabled: payload.customizer_enabled },
+    details: { sku: result.data ? (result.data as unknown as Record<string, unknown>).sku : null, fields: Object.keys(payload) },
   });
 
   return NextResponse.json({ product: result.data });

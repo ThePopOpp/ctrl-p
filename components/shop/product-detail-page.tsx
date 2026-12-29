@@ -7,7 +7,11 @@ import {
 } from "lucide-react";
 
 import { CartProvider, useCart } from "@/lib/cart/cart-context";
-import { Badge } from "@/components/ui/badge";
+import {
+  activeSale, quoteProductPrice,
+  type PriceAddon, type PriceConfig, type PriceQuote, type PriceTurnaround, type RetailLine, type RetailMatrix,
+} from "@/lib/pricing/product-price";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { DesignerBookingModal } from "@/components/shop/designer-booking-modal";
 import { cn } from "@/lib/utils";
@@ -15,14 +19,18 @@ import { cn } from "@/lib/utils";
 // ─── Types ────────────────────────────────────────────────
 type Product = {
   id: string; sku: string; slug: string; name: string; category: string;
-  tagline: string | null; description: string | null;
-  base_price: number | string | null; base_cost: number | string | null;
-  sale_price: number | string | null; featured: boolean | null;
+  tagline: string | null; description: string | null; short_description?: string | null;
+  base_price: number | string | null;
+  sale_price: number | string | null; sale_pct?: number | string | null;
+  sale_starts_at?: string | null; sale_ends_at?: string | null;
+  pricing_method?: string | null;
+  featured: boolean | null;
   stock_status: string | null; photo_gallery: unknown;
   sizes: unknown; materials: unknown; print_options: unknown;
   turnaround_times: unknown; quantity_tiers: unknown; customizer_enabled: boolean | null;
+  features?: unknown; specifications?: unknown; faqs?: unknown; tips?: unknown; file_upload_requirements?: unknown; finishing_options?: unknown;
 };
-type ProductOption = { id: string; option_group: string; option_key: string; label: string; cost_delta: number; sort_order: number };
+type ProductOption = { id: string; option_group: string; option_key: string; label: string; /** Retail pack total, computed server-side (never cost). */ pack_total: number; sort_order: number };
 type RelatedProduct = { id: string; slug: string; name: string; category: string; base_price: number | null; photo_gallery: unknown };
 
 // ─── Helpers ──────────────────────────────────────────────
@@ -39,60 +47,154 @@ function getImages(gallery: unknown): string[] {
   }
   return [];
 }
+const text = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "");
 function toArr(v: unknown): string[] {
   if (!v) return [];
-  if (Array.isArray(v)) return v.map(String).filter(Boolean);
+  if (Array.isArray(v)) {
+    return v.map((x) => {
+      if (x && typeof x === "object") { const o = x as Record<string, unknown>; return text(o.label ?? o.name ?? o.value); }
+      return String(x);
+    }).filter(Boolean);
+  }
   if (typeof v === "object" && v !== null) return Object.values(v as Record<string, unknown>).map(String).filter(Boolean);
   if (typeof v === "string") { try { return toArr(JSON.parse(v)); } catch { return [v]; } }
   return [];
 }
-
-// ─── Product-type config ──────────────────────────────────
-type SizePreset = { label: string; sub: string; w: number; h: number }; // w,h in inches; 0 = custom
-const BANNER_SIZES: SizePreset[] = [
-  { label: "2×4", sub: "ft", w: 24, h: 48 },
-  { label: "3×6", sub: "ft", w: 36, h: 72 },
-  { label: "4×8", sub: "ft", w: 48, h: 96 },
-  { label: "Custom", sub: "", w: 0, h: 0 },
-];
-const SIGN_SIZES: SizePreset[] = [
-  { label: "12×18", sub: "in", w: 12, h: 18 },
-  { label: "18×24", sub: "in", w: 18, h: 24 },
-  { label: "24×36", sub: "in", w: 24, h: 36 },
-  { label: "36×48", sub: "in", w: 36, h: 48 },
-];
-const GROMMET_OPTIONS = [
-  "Every 24\" around perimeter (recommended)",
-  "Every 12\" around perimeter",
-  "Four corners only",
-  "No grommets",
-];
-const BANNER_FINISHING = [
-  { id: "hemming", label: "Hemming (all sides)", price: 8 },
-  { id: "windSlits", label: "Wind slits", price: 6 },
-  { id: "polePockets", label: "Pole pockets (top & bottom, 3\")", price: 12 },
-  { id: "rope", label: "Rope reinforcement", price: 15 },
-];
-const TURNAROUND_OPTIONS = [
-  { id: "standard", label: "Standard (3–5 days)", fee: 0 },
-  { id: "rush", label: "Rush (1–2 days)", fee: 15 },
-  { id: "sameday", label: "Same day (order by 2pm)", fee: 35 },
-];
-const MATERIAL_SQFT_DELTA: Record<string, number> = {
-  "standard 13oz": 0, "13oz": 0, "standard vinyl": 0,
-  "15oz": 0.5, "15oz heavy": 0.5, "heavy-duty": 0.5, "heavy-duty 18oz vinyl": 1.2,
-  "18oz": 1.2, "18oz blockout": 1.2, "blockout": 1.2,
-  "mesh": 0.75, "mesh vinyl": 0.75,
-};
-
-function getMaterialDelta(name: string): number {
-  const key = name.toLowerCase();
-  for (const [k, v] of Object.entries(MATERIAL_SQFT_DELTA)) {
-    if (key.includes(k)) return v;
-  }
-  return 0;
+function parseJson(v: unknown): unknown {
+  if (typeof v !== "string") return v;
+  try { return JSON.parse(v); } catch { return v; }
 }
-function getSqft(w: number, h: number) { return (w * h) / 144; }
+
+/** features: strings, [{title, description}], or {key: value}. */
+function toFeatures(v: unknown): { title: string; description?: string }[] {
+  const raw = parseJson(v);
+  if (!raw) return [];
+  if (typeof raw === "string") return [{ title: raw }];
+  if (Array.isArray(raw)) {
+    return raw.map((x) => {
+      if (typeof x === "string") return { title: x };
+      const o = (x ?? {}) as Record<string, unknown>;
+      return { title: text(o.title ?? o.name ?? o.label ?? o.text), description: text(o.description ?? o.value ?? o.body) || undefined };
+    }).filter((f) => f.title);
+  }
+  if (typeof raw === "object") return Object.entries(raw as Record<string, unknown>).map(([k, val]) => ({ title: k, description: text(val) || undefined }));
+  return [];
+}
+/** specifications: [{label, value}], {key: value}, or "Label: value" strings. */
+function toSpecs(v: unknown): { label: string; value: string }[] {
+  const raw = parseJson(v);
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw.map((x) => {
+      if (typeof x === "string") { const i = x.indexOf(":"); return i > 0 ? { label: x.slice(0, i).trim(), value: x.slice(i + 1).trim() } : { label: x, value: "" }; }
+      const o = (x ?? {}) as Record<string, unknown>;
+      return { label: text(o.label ?? o.name ?? o.key ?? o.title), value: text(o.value ?? o.description) };
+    }).filter((s) => s.label);
+  }
+  if (typeof raw === "object") {
+    return Object.entries(raw as Record<string, unknown>)
+      .map(([k, val]) => ({ label: k, value: Array.isArray(val) ? val.map(text).join(", ") : text(val) }))
+      .filter((s) => s.label && s.value);
+  }
+  return [];
+}
+/** faqs: [{question, answer}] or [{q, a}]. */
+function toFaqs(v: unknown): { question: string; answer: string }[] {
+  const raw = parseJson(v);
+  if (!Array.isArray(raw)) return [];
+  return raw.map((x) => {
+    const o = (x ?? {}) as Record<string, unknown>;
+    return { question: text(o.question ?? o.q ?? o.title), answer: text(o.answer ?? o.a ?? o.body) };
+  }).filter((f) => f.question);
+}
+/** tips / file requirements: strings, objects with text, or {key: value}. */
+function toLines(v: unknown): string[] {
+  const raw = parseJson(v);
+  if (!raw) return [];
+  if (typeof raw === "string") return raw.split("\n").map((s) => s.trim()).filter(Boolean);
+  if (Array.isArray(raw)) {
+    return raw.map((x) => {
+      if (typeof x === "string") return x;
+      const o = (x ?? {}) as Record<string, unknown>;
+      const title = text(o.title ?? o.label ?? o.name);
+      const body = text(o.text ?? o.description ?? o.value ?? o.body);
+      return title && body ? `${title}: ${body}` : title || body;
+    }).filter(Boolean);
+  }
+  if (typeof raw === "object") {
+    return Object.entries(raw as Record<string, unknown>)
+      .map(([k, val]) => {
+        const label = k.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+        const value = Array.isArray(val) ? val.map(text).join(", ") : typeof val === "boolean" ? (val ? "Yes" : "No") : text(val);
+        return value ? `${label}: ${value}` : "";
+      })
+      .filter(Boolean);
+  }
+  return [];
+}
+
+/** "4/0 (4 color front)" → "Front only"; "4/4 with White Mask Both Sides" → "Both sides + white ink". */
+function colorspecLabel(cs: string): string {
+  if (!/^4\/[04]/.test(cs)) return cs;
+  return `${/^4\/4/.test(cs) ? "Both sides" : "Front only"}${/white mask|white ink/i.test(cs) ? " + white ink" : ""}`;
+}
+/** "4/0 (4 color front)" → "4/0"; "4/0 with White Mask" → "4/0 + white". */
+const colorspecShort = (cs: string) => cs.split(" (")[0].replace(/ with White Mask.*$/i, " + white");
+const isNoneLabel = (label: string) => /^(none|no)\b/i.test(label.trim());
+const isDoubleSided = (cs: string | null | undefined) => !!cs && /^4\/4/.test(cs);
+
+/** Short stable hash for cart line ids. */
+function shortHash(s: string): string {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+
+const COMMON_SIZES: [number, number][] = [[12, 18], [18, 24], [24, 36], [36, 48], [24, 72], [36, 72], [48, 96]];
+function fitsLine(l: RetailLine, w: number, h: number) {
+  const ok = (x: number, y: number) =>
+    (l.width_min === null || x >= l.width_min) && (l.width_max === null || x <= l.width_max) &&
+    (l.height_min === null || y >= l.height_min) && (l.height_max === null || y <= l.height_max);
+  return ok(w, h) || ok(h, w);
+}
+const inQty = (l: RetailLine, q: number) => q >= l.qty_from && (l.qty_to === null || q <= l.qty_to);
+const uniq = <T,>(xs: (T | null | undefined)[]) => [...new Set(xs.filter((x): x is T => x !== null && x !== undefined && x !== ""))];
+
+/** Business days from a turnaround label ("Same Business Day" → 0, "Next Business Day" → 1, "4 Business Days" → 4). */
+function businessDays(label: string | null | undefined, fallback = 4): number {
+  if (!label) return fallback;
+  if (/same/i.test(label)) return 0;
+  if (/next/i.test(label)) return 1;
+  const m = label.match(/(\d+)/);
+  return m ? Number(m[1]) : fallback;
+}
+function addBusinessDays(from: Date, days: number): Date {
+  const d = new Date(from);
+  let left = days;
+  while (left > 0) {
+    d.setDate(d.getDate() + 1);
+    if (d.getDay() !== 0 && d.getDay() !== 6) left--;
+  }
+  return d;
+}
+
+/** Used when the pricing endpoint can't be reached: price from base_price like checkout's flat path. */
+function flatMatrix(p: Product): RetailMatrix {
+  return {
+    product_id: p.id, method: "flat", rounding_rule: "charm_99", base_price: Number(p.base_price) || 0,
+    sale: activeSale({ id: p.id, pricing_method: "flat", markup_pct: null, rounding_rule: null, base_price: p.base_price, sale_price: p.sale_price, sale_pct: p.sale_pct, sale_starts_at: p.sale_starts_at, sale_ends_at: p.sale_ends_at }),
+    lines: [], stocks: [], colorspecs: [], sizes: [],
+  };
+}
+
+function addonPriceLabel(a: PriceAddon) {
+  if (!a.price) return "";
+  return ` (+${money(a.price)}${a.unit === "sq_ft" ? "/sq ft" : a.unit === "each" ? " ea" : ""})`;
+}
+function turnaroundLabel(t: PriceTurnaround) {
+  return `${t.label}${t.surcharge_pct ? ` (+${t.surcharge_pct}%)` : ""}`;
+}
 
 // ─── Sub-components ───────────────────────────────────────
 function Stars({ rating, count, size = "sm" }: { rating: number; count?: number; size?: "sm" | "lg" }) {
@@ -174,6 +276,7 @@ function ProductDetailContent({ slug }: { slug: string }) {
   const { addItem } = useCart();
 
   const [product, setProduct] = useState<Product | null>(null);
+  const [matrix, setMatrix] = useState<RetailMatrix | null>(null);
   const [options, setOptions] = useState<ProductOption[]>([]);
   const [related, setRelated] = useState<RelatedProduct[]>([]);
   const [loading, setLoading] = useState(true);
@@ -182,51 +285,73 @@ function ProductDetailContent({ slug }: { slug: string }) {
   // Gallery
   const [activeImg, setActiveImg] = useState(0);
 
-  // Configurator state
-  const [sizeIdx, setSizeIdx] = useState(1); // default 3×6
-  const [customW, setCustomW] = useState("36");
-  const [customH, setCustomH] = useState("72");
+  // Configurator — vendor price matrix (sizes, materials, add-ons, turnaround)
+  const [stock, setStock] = useState<string | null>(null);
+  const [colorspec, setColorspec] = useState<string | null>(null);
+  const [size, setSize] = useState<string | null>(null);
+  const [customW, setCustomW] = useState("");
+  const [customH, setCustomH] = useState("");
+  const [runQty, setRunQty] = useState<number | null>(null);
+  const [addonSel, setAddonSel] = useState<Record<string, string>>({});
+  const [turnaroundKey, setTurnaroundKey] = useState<string | null>(null);
+  // Configurator — simple products (legacy choices, quantity packs)
+  const [sizeIdx, setSizeIdx] = useState(0);
   const [matIdx, setMatIdx] = useState(0);
-  const [finish, setFinish] = useState("Gloss");
+  const [finish, setFinish] = useState<string | null>(null);
   const [sides, setSides] = useState("Single-Sided");
-  const [grommet, setGrommet] = useState(GROMMET_OPTIONS[0]);
-  const [finishing, setFinishing] = useState<string[]>(["hemming"]);
+  const [selectedQtyTier, setSelectedQtyTier] = useState<ProductOption | null>(null);
   const [quantity, setQuantity] = useState(1);
-  const [turnaround, setTurnaround] = useState(TURNAROUND_OPTIONS[0]);
+
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadFileBack, setUploadFileBack] = useState<File | null>(null);
   const [artworkMode, setArtworkMode] = useState<"upload" | "design" | "hire" | null>(null);
   const [designerModalOpen, setDesignerModalOpen] = useState(false);
-  const [selectedQtyTier, setSelectedQtyTier] = useState<ProductOption | null>(null);
 
   // Cart
   const [added, setAdded] = useState(false);
 
   // Tabs
-  const [tab, setTab] = useState<"description" | "specifications" | "shipping" | "reviews">("description");
+  const [tab, setTab] = useState<"description" | "specifications" | "faqs" | "shipping" | "reviews">("description");
 
   useEffect(() => {
     fetch(`/api/products?slug=${encodeURIComponent(slug)}`)
       .then((r) => r.json())
       .then(async (data) => {
-        const p = data.products?.[0];
+        const p: Product | undefined = data.products?.[0];
         if (!p) { setError("Product not found."); return; }
         setProduct(p);
 
-        // Options
-        const optR = await fetch(`/api/products/options?product_id=${p.id}`);
-        if (optR.ok) {
-          const optD = await optR.json();
+        const [pricingR, optR, relR] = await Promise.all([
+          fetch(`/api/products/${p.id}/pricing`).catch(() => null),
+          fetch(`/api/products/options?product_id=${p.id}`).catch(() => null),
+          fetch(`/api/products?category=${encodeURIComponent(p.category)}&limit=8`).catch(() => null),
+        ]);
+
+        // Retail price matrix (never cost). Falls back to the flat base price.
+        let m: RetailMatrix = flatMatrix(p);
+        if (pricingR?.ok) {
+          const pd = await pricingR.json().catch(() => null);
+          if (pd?.pricing) m = pd.pricing as RetailMatrix;
+        }
+        setMatrix(m);
+        if (m.method === "sq_in" && m.lines.length) {
+          const first = m.lines[0];
+          const preset = [[24, 36] as [number, number], ...COMMON_SIZES].find(([w, h]) => m.lines.some((l) => l.stock === first.stock && fitsLine(l, w, h)));
+          const [w, h] = preset ?? [first.width_min ?? 12, first.height_min ?? 12];
+          setCustomW(String(w));
+          setCustomH(String(h));
+        }
+
+        if (optR?.ok) {
+          const optD = await optR.json().catch(() => ({}));
           const opts: ProductOption[] = optD.options ?? [];
           setOptions(opts);
           const qtyOpts = opts.filter((o) => o.option_group === "quantity");
           if (qtyOpts.length) setSelectedQtyTier(qtyOpts[0]);
         }
 
-        // Related
-        const relR = await fetch(`/api/products?category=${encodeURIComponent(p.category)}&limit=8`);
-        if (relR.ok) {
-          const relD = await relR.json();
+        if (relR?.ok) {
+          const relD = await relR.json().catch(() => ({}));
           setRelated((relD.products ?? []).filter((x: RelatedProduct) => x.slug !== slug).slice(0, 4));
         }
       })
@@ -245,81 +370,168 @@ function ProductDetailContent({ slug }: { slug: string }) {
 
   const images = getImages(product.photo_gallery);
   const isOutOfStock = product.stock_status === "out_of_stock";
-  const isBanner = ["banners"].includes(product.category);
-  const isSign = ["signage"].includes(product.category);
-  const isPrint = ["print"].includes(product.category);
-  const isAreaBased = isBanner || isSign;
+  const m = matrix ?? flatMatrix(product);
+  const method = m.method;
+  const isMatrix = method !== "flat" && m.lines.length > 0;
 
-  // Parsed arrays
+  // ── Vendor matrix: narrow the lines by each choice; a stale choice falls back to the first valid one.
+  const stocks = m.stocks;
+  const effStock = stock && stocks.includes(stock) ? stock : stocks[0] ?? null;
+  const linesForStock = m.lines.filter((l) => !effStock || !l.stock || l.stock === effStock);
+  const colorspecs = uniq(linesForStock.map((l) => l.colorspec));
+  const effColorspec = colorspec && colorspecs.includes(colorspec) ? colorspec : colorspecs[0] ?? null;
+  const linesSC = linesForStock.filter((l) => !effColorspec || !l.colorspec || l.colorspec === effColorspec);
+  const sizesAvail = method === "sq_in" ? [] : uniq(linesSC.map((l) => l.size_label));
+  const effSize = method === "sq_in" ? null : size && sizesAvail.includes(size) ? size : sizesAvail[0] ?? null;
+  const linesSized = method === "sq_in" ? linesSC : linesSC.filter((l) => !effSize || l.size_label === effSize);
+  const runs = method === "run_size" ? uniq(linesSized.map((l) => l.run_qty)).sort((a, b) => a - b) : [];
+  const effRun = runQty && runs.includes(runQty) ? runQty : runs[0] ?? null;
+
+  // ── Simple products: legacy quantity packs (business cards) and informational choices.
+  const qtyOptions = options.filter((o) => o.option_group === "quantity");
+  const usePacks = !isMatrix && product.category === "print" && qtyOptions.length > 0;
+  const tier = usePacks ? (selectedQtyTier ?? qtyOptions[0]) : null;
+  const packQty = tier ? parseInt(tier.option_key, 10) || 1 : null;
   const productSizes = toArr(product.sizes);
   const productMaterials = toArr(product.materials);
   const productPrintOptions = toArr(product.print_options);
-  const productTurnaround = toArr(product.turnaround_times);
-
-  // Determine size presets
-  const sizePresets: SizePreset[] = isBanner ? BANNER_SIZES : isSign ? SIGN_SIZES :
-    productSizes.map((s) => ({ label: s, sub: "", w: 0, h: 0 }));
-
-  const selectedSize = sizePresets[sizeIdx] ?? sizePresets[0];
-  const isCustomSize = selectedSize?.label === "Custom" || selectedSize?.w === 0;
-  const wIn = isCustomSize ? (parseFloat(customW) || 0) : (selectedSize?.w ?? 0);
-  const hIn = isCustomSize ? (parseFloat(customH) || 0) : (selectedSize?.h ?? 0);
-  const sqft = getSqft(wIn, hIn);
-
-  // Materials
-  const materials = productMaterials.length ? productMaterials : ["Standard", "Premium", "Heavy-Duty"];
-  const selectedMaterial = materials[matIdx] ?? materials[0];
-
-  // Sides / finish from print options
   const hasSidesOption = productPrintOptions.some((o) => o.toLowerCase().includes("double"));
-  const hasFinishOption = productPrintOptions.some((o) => o.toLowerCase().includes("gloss") || o.toLowerCase().includes("matte"));
-  const finishOptions = productPrintOptions.filter((o) => o.toLowerCase().includes("gloss") || o.toLowerCase().includes("matte") || o.toLowerCase().includes("satin") || o.toLowerCase().includes("soft"));
+  const finishOptions = productPrintOptions.filter((o) => /gloss|matte|satin|soft/i.test(o));
+  const legacySize = !isMatrix ? productSizes[sizeIdx] ?? productSizes[0] ?? null : null;
+  const legacyMaterial = !isMatrix ? productMaterials[matIdx] ?? productMaterials[0] ?? null : null;
+  const legacyFinish = !isMatrix && finishOptions.length ? (finish && finishOptions.includes(finish) ? finish : finishOptions[0]) : null;
 
-  // Price calculation
-  function computePrice(): { total: number; perSqft: number; label: string } {
-    if (!product) return { total: 0, perSqft: 0, label: "" };
-    if (isPrint && selectedQtyTier) {
-      const bc = Number(product.base_cost || 0);
-      const retail = Math.round(((bc + selectedQtyTier.cost_delta) / 0.34) / 0.05) * 0.05;
-      return { total: retail * quantity, perSqft: 0, label: `${selectedQtyTier.label}` };
-    }
-    if (isAreaBased && sqft > 0) {
-      const matDelta = getMaterialDelta(selectedMaterial);
-      const basePsf = Number(product.base_price || 29) / getSqft(BANNER_SIZES[0].w, BANNER_SIZES[0].h);
-      const pricePsf = Math.max(2.5, basePsf) + matDelta;
-      const sidesMultiplier = sides.toLowerCase().includes("double") ? 1.7 : 1.0;
-      const baseTotal = sqft * pricePsf * sidesMultiplier;
-      const finishingTotal = BANNER_FINISHING.filter((f) => finishing.includes(f.id)).reduce((s, f) => s + f.price, 0);
-      const turnFee = TURNAROUND_OPTIONS.find((t) => t.id === turnaround.id)?.fee ?? 0;
-      return { total: (baseTotal + finishingTotal + turnFee) * quantity, perSqft: pricePsf, label: `${wIn}" × ${hIn}" · ${sqft.toFixed(1)} sqft · ${money(pricePsf)}/sqft` };
-    }
-    return { total: Number(product.base_price || 0) * quantity, perSqft: 0, label: "" };
+  const qty = isMatrix && method === "run_size" ? effRun ?? 1 : packQty ?? quantity;
+
+  // ── Custom size (sq_in)
+  const wIn = parseFloat(customW) || 0;
+  const hIn = parseFloat(customH) || 0;
+  const bounds = method === "sq_in" && linesSC.length
+    ? {
+        wmin: Math.min(...linesSC.map((l) => l.width_min ?? 0)),
+        wmax: Math.max(...linesSC.map((l) => l.width_max ?? 0)),
+        hmin: Math.min(...linesSC.map((l) => l.height_min ?? 0)),
+        hmax: Math.max(...linesSC.map((l) => l.height_max ?? 0)),
+        step: linesSC[0].size_step ?? 1,
+      }
+    : null;
+  const presets = bounds ? COMMON_SIZES.filter(([w, h]) => linesSC.some((l) => fitsLine(l, w, h))) : [];
+
+  // The line that will price this configuration (its add-ons and turnaround are offered).
+  const activeLine: RetailLine | undefined = !isMatrix
+    ? undefined
+    : method === "sq_in"
+      ? linesSC.filter((l) => fitsLine(l, wIn, hIn)).find((l) => inQty(l, qty)) ?? linesSC.find((l) => inQty(l, qty)) ?? linesSC[0]
+      : method === "run_size"
+        ? linesSized.find((l) => l.run_qty === qty) ?? linesSized[0]
+        : linesSized.find((l) => inQty(l, qty)) ?? linesSized[0];
+
+  const addonGroups: { group: string; options: PriceAddon[] }[] = [];
+  for (const a of activeLine?.addons ?? []) {
+    const g = addonGroups.find((x) => x.group === a.group);
+    if (g) g.options.push(a);
+    else addonGroups.push({ group: a.group, options: [a] });
   }
+  // One choice per group; the first option is the default (the import puts "None" first).
+  const selectedAddons = addonGroups.map((g) => g.options.find((o) => o.key === addonSel[g.group]) ?? g.options[0]);
+  const chosenAddons = selectedAddons.filter((a) => !isNoneLabel(a.label));
 
-  const { total: totalPrice, perSqft, label: priceLabel } = computePrice();
+  const turnarounds = (activeLine?.turnaround ?? []).filter((t) => !t.max_qty || qty <= t.max_qty);
+  const effTurnaround = turnarounds.find((t) => t.key === turnaroundKey) ?? turnarounds.find((t) => !t.surcharge_pct) ?? turnarounds[0] ?? null;
+
+  const config: PriceConfig = isMatrix
+    ? {
+        qty,
+        stock: effStock,
+        colorspec: effColorspec,
+        ...(method === "sq_in" ? { width: wIn, height: hIn } : { size: effSize }),
+        addons: chosenAddons.map((a) => a.key),
+        turnaround: effTurnaround?.key ?? null,
+      }
+    : { qty };
+
+  // Same function checkout uses, so the price shown is the price charged.
+  let quote: PriceQuote;
+  if (usePacks && tier && packQty) {
+    const total = Number(tier.pack_total) || 0;
+    quote = total > 0
+      ? { ok: true, unit: Number((total / packQty).toFixed(2)), total, breakdown: { base: total, addons: [], turnaround: null, discount: 0, line_id: null, sq_ft: null } }
+      : { ok: false, error: "This product doesn't have an online price yet. Please contact us for a quote." };
+  } else {
+    quote = quoteProductPrice(m, config);
+    if (quote.ok && !quote.total) quote = { ok: false, error: "This product doesn't have an online price yet. Please contact us for a quote." };
+  }
+  const totalPrice = quote.ok ? quote.total : 0;
+  const originalPrice = quote.ok && quote.breakdown.discount > 0 ? Number((quote.total + quote.breakdown.discount).toFixed(2)) : null;
+
+  const priceLabel = !quote.ok
+    ? ""
+    : isMatrix && method === "sq_in"
+      ? `${wIn}" × ${hIn}" · ${((wIn * hIn) / 144).toFixed(1)} sq ft · ${money(quote.unit)} each`
+      : isMatrix && method === "run_size"
+        ? `${qty.toLocaleString()} pcs · ${money(quote.unit)} each`
+        : tier
+          ? tier.label
+          : qty > 1 ? `${money(quote.unit)} each` : "";
+
+  const doubleSided = isMatrix ? isDoubleSided(effColorspec) : sides.toLowerCase().includes("double");
+
+  const summary = uniq<string>(
+    isMatrix
+      ? [
+          method === "sq_in" ? `${wIn}×${hIn} in` : effSize,
+          effStock,
+          effColorspec ? colorspecShort(effColorspec) : null,
+          ...chosenAddons.map((a) => (/^yes$/i.test(a.label) ? a.group : a.label)),
+          effTurnaround?.surcharge_pct ? effTurnaround.label : null,
+        ]
+      : [tier?.label, legacySize, legacyMaterial, legacyFinish, hasSidesOption ? sides : null],
+  ).join(" · ");
+
+  const lockQty = (isMatrix && method === "run_size") || usePacks;
 
   function handleAddToCart() {
-    if (isOutOfStock) return;
-    const qty = isPrint && selectedQtyTier ? (parseInt(selectedQtyTier.option_key, 10) || quantity) : quantity;
-    addItem({ product_id: product!.id, name: product!.name, sku: product!.sku, unit_price: totalPrice / qty, image: images[0] || null, quantity: qty });
+    if (isOutOfStock || !quote.ok || !product) return;
+    addItem({
+      product_id: product.id,
+      name: product.name,
+      sku: product.sku,
+      unit_price: Number((quote.total / qty).toFixed(2)),
+      image: images[0] || null,
+      quantity: qty,
+      // Same options → same cart line, whatever the quantity (the cart steps it),
+      // except runs and packs, whose quantity is part of what's being bought.
+      line_id: `${product.id}:${shortHash(JSON.stringify({ config: lockQty ? config : { ...config, qty: undefined }, summary }))}`,
+      config,
+      summary: summary || undefined,
+      lock_quantity: lockQty || undefined,
+    });
     setAdded(true);
     setTimeout(() => setAdded(false), 2500);
   }
 
-  // Estimated delivery
+  // Estimated delivery from the production time
   const today = new Date();
-  const shipDays = turnaround.fee > 20 ? 0 : turnaround.fee > 0 ? 2 : 4;
-  const shipDate = new Date(today); shipDate.setDate(today.getDate() + shipDays);
+  const shipDate = addBusinessDays(today, businessDays(effTurnaround?.label, 4));
   const delivDate = new Date(shipDate); delivDate.setDate(shipDate.getDate() + 2);
   const dayFmt = (d: Date) => d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 
-  // Qty tier options for print products
-  const qtyOptions = options.filter((o) => o.option_group === "quantity");
-
   const descLines = (product.description || "").split("\n").filter(Boolean);
+  const features = toFeatures(product.features);
+  const specs = toSpecs(product.specifications);
+  const faqs = toFaqs(product.faqs);
+  const tips = toLines(product.tips);
+  const fileRequirements = toLines(product.file_upload_requirements);
+  const designerHref = product.slug === "vision-art-chart"
+    ? "https://controlp.io/vision-art-chart.html"
+    : `/designer.html?product=${encodeURIComponent(product.slug)}${doubleSided ? "&sides=2" : ""}`;
+  const choiceCls = (active: boolean) => cn("rounded-lg border px-2.5 py-2 text-left text-xs transition-colors",
+    active ? "border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900" : "border-zinc-200 dark:border-zinc-700 hover:border-zinc-400");
 
   const categoryLabel: Record<string, string> = {
     banners: "Large Format Banner", signage: "Sign", displays: "Display", print: "Business Card", flags: "Flag", "wall-art": "Wall Art", "custom-merch": "Custom Merch", "custom-art": "Custom Art",
+    "yard-signs": "Yard Sign", "rigid-signs": "Sign", "banner-stands": "Banner Stand", "window-graphics": "Window Graphic", "floor-graphics": "Floor Graphic",
+    "wall-graphics": "Wall Graphic", posters: "Poster", canvas: "Canvas", magnets: "Magnet", tents: "Event Tent", "table-covers": "Table Cover", "real-estate": "Real Estate", "a-frames": "A-Frame",
   };
 
   return (
@@ -427,70 +639,171 @@ function ProductDetailContent({ slug }: { slug: string }) {
             </div>
 
             <div className="space-y-4">
-              {/* ── Size Selector ── */}
-              {(isAreaBased || sizePresets.length > 0) && (
+              {/* ── Size: custom (sq_in) ── */}
+              {isMatrix && method === "sq_in" && bounds && (
                 <div>
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-sm font-semibold">Size</span>
-                    <button className="text-xs text-primary underline underline-offset-2">Size guide</button>
+                    <span className="text-xs text-muted-foreground">
+                      {bounds.wmin}–{bounds.wmax}&quot; × {bounds.hmin}–{bounds.hmax}&quot;
+                    </span>
                   </div>
-                  <div className="grid grid-cols-4 gap-1.5 mb-2">
-                    {sizePresets.map((s, i) => (
-                      <button key={i} onClick={() => setSizeIdx(i)}
-                        className={cn("rounded-lg border px-2 py-2.5 text-center text-sm font-medium transition-colors",
-                          sizeIdx === i ? "border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900" : "border-zinc-200 dark:border-zinc-700 hover:border-zinc-400"
-                        )}>
-                        <div className="font-semibold">{s.label}</div>
-                        {s.sub && <div className="text-[10px] opacity-60">{s.sub}</div>}
-                      </button>
-                    ))}
-                  </div>
-                  {(isCustomSize && isAreaBased) && (
-                    <div className="flex items-center gap-2 mt-2">
-                      <input type="number" value={customW} onChange={(e) => setCustomW(e.target.value)} placeholder="W" className="h-8 w-20 rounded-lg border bg-background px-2.5 text-sm text-center" />
-                      <span className="text-xs text-muted-foreground">W in</span>
-                      <input type="number" value={customH} onChange={(e) => setCustomH(e.target.value)} placeholder="H" className="h-8 w-20 rounded-lg border bg-background px-2.5 text-sm text-center" />
-                      <span className="text-xs text-muted-foreground">H in</span>
+                  {presets.length > 0 && (
+                    <div className="grid grid-cols-4 gap-1.5 mb-2">
+                      {presets.map(([w, h]) => {
+                        const active = (wIn === w && hIn === h) || (wIn === h && hIn === w);
+                        return (
+                          <button key={`${w}x${h}`} onClick={() => { setCustomW(String(w)); setCustomH(String(h)); }}
+                            className={cn("rounded-lg border px-2 py-2.5 text-center text-sm font-medium transition-colors",
+                              active ? "border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900" : "border-zinc-200 dark:border-zinc-700 hover:border-zinc-400"
+                            )}>
+                            <div className="font-semibold">{w}×{h}</div>
+                            <div className="text-[10px] opacity-60">in</div>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
-                  {!isCustomSize && isAreaBased && (
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <input readOnly value={wIn} className="h-7 w-16 rounded border bg-zinc-50 dark:bg-zinc-900 px-2 text-center text-sm" />
-                      <span>W in</span>
-                      <input readOnly value={hIn} className="h-7 w-16 rounded border bg-zinc-50 dark:bg-zinc-900 px-2 text-center text-sm" />
-                      <span>H in</span>
+                  <div className="flex items-center gap-2 mt-2">
+                    <input type="number" inputMode="decimal" aria-label="Width in inches" min={bounds.wmin} max={Math.max(bounds.wmax, bounds.hmax)} step={bounds.step}
+                      value={customW} onChange={(e) => setCustomW(e.target.value)} placeholder="W" className="h-8 w-20 rounded-lg border bg-background px-2.5 text-sm text-center" />
+                    <span className="text-xs text-muted-foreground">W in</span>
+                    <input type="number" inputMode="decimal" aria-label="Height in inches" min={bounds.hmin} max={Math.max(bounds.wmax, bounds.hmax)} step={bounds.step}
+                      value={customH} onChange={(e) => setCustomH(e.target.value)} placeholder="H" className="h-8 w-20 rounded-lg border bg-background px-2.5 text-sm text-center" />
+                    <span className="text-xs text-muted-foreground">H in</span>
+                    {wIn > 0 && hIn > 0 && <span className="ml-auto text-xs text-muted-foreground">{((wIn * hIn) / 144).toFixed(1)} sq ft</span>}
+                  </div>
+                </div>
+              )}
+
+              {/* ── Size: fixed sizes ── */}
+              {isMatrix && method !== "sq_in" && sizesAvail.length > 0 && (
+                <div>
+                  <div className="mb-2 text-sm font-semibold">Size</div>
+                  {sizesAvail.length <= 6 ? (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {sizesAvail.map((s) => (
+                        <button key={s} onClick={() => setSize(s)} className={choiceCls(effSize === s)}>
+                          <div className="font-semibold text-[12px] leading-tight">{s}</div>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="relative">
+                      <select value={effSize ?? ""} onChange={(e) => setSize(e.target.value)} aria-label="Size"
+                        className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-background px-3 py-2.5 pr-8 text-sm appearance-none cursor-pointer">
+                        {sizesAvail.map((s) => <option key={s} value={s}>{s}</option>)}
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-muted-foreground" />
                     </div>
                   )}
                 </div>
               )}
 
-              {/* ── Print / Quantity Tier (for cards/print) ── */}
-              {isPrint && qtyOptions.length > 0 && (
+              {/* ── Material (stock) ── */}
+              {isMatrix && stocks.length > 1 && (
+                <div>
+                  <div className="mb-2 text-sm font-semibold">Material</div>
+                  <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(stocks.length, 2)}, 1fr)` }}>
+                    {stocks.map((s) => (
+                      <button key={s} onClick={() => setStock(s)} className={choiceCls(effStock === s)}>
+                        <div className="font-semibold text-[12px] leading-tight">{s}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {isMatrix && stocks.length === 1 && (
+                <div className="text-sm"><span className="font-semibold">Material:</span> <span className="text-muted-foreground">{stocks[0]}</span></div>
+              )}
+
+              {/* ── Printed sides (colorspec) ── */}
+              {isMatrix && colorspecs.length > 1 && (
+                <div>
+                  <div className="mb-2 text-sm font-semibold">Printed sides</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {colorspecs.map((c) => (
+                      <button key={c} onClick={() => setColorspec(c)}
+                        className={cn("rounded-lg border py-2.5 text-sm font-medium transition-colors",
+                          effColorspec === c ? "border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900" : "border-zinc-200 dark:border-zinc-700 hover:border-zinc-400"
+                        )}>
+                        {colorspecLabel(c)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {isMatrix && colorspecs.length === 1 && (
+                <div className="text-sm"><span className="font-semibold">Printing:</span> <span className="text-muted-foreground">Full color, {colorspecLabel(colorspecs[0]).toLowerCase()}</span></div>
+              )}
+
+              {/* ── Options (add-ons): one choice per group ── */}
+              {isMatrix && addonGroups.some((g) => g.options.length > 1) && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {addonGroups.filter((g) => g.options.length > 1).map((g, i) => {
+                    const sel = selectedAddons[addonGroups.indexOf(g)] ?? g.options[0];
+                    return (
+                      <div key={`${g.group}-${i}`}>
+                        <div className="mb-2 text-sm font-semibold">{g.group}</div>
+                        <div className="relative">
+                          <select value={sel.key} aria-label={g.group}
+                            onChange={(e) => setAddonSel((prev) => ({ ...prev, [g.group]: e.target.value }))}
+                            className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-background px-3 py-2.5 pr-8 text-sm appearance-none cursor-pointer">
+                            {g.options.map((o) => <option key={o.key} value={o.key}>{o.label}{addonPriceLabel(o)}</option>)}
+                          </select>
+                          <ChevronDown className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-muted-foreground" />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {isMatrix && activeLine?.other_specs && (
+                <p className="text-xs text-muted-foreground">{activeLine.other_specs}</p>
+              )}
+
+              {/* ── Simple products: sizes / material / finish / sides (recorded with the order) ── */}
+              {!isMatrix && productSizes.length > 0 && (
+                <div>
+                  <div className="mb-2 text-sm font-semibold">Size</div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {productSizes.map((s, i) => (
+                      <button key={s} onClick={() => setSizeIdx(i)}
+                        className={cn("rounded-lg border px-2 py-2.5 text-center text-sm font-medium transition-colors",
+                          legacySize === s ? "border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900" : "border-zinc-200 dark:border-zinc-700 hover:border-zinc-400"
+                        )}>
+                        <div className="font-semibold">{s}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* ── Print / Quantity packs (business cards) ── */}
+              {usePacks && (
                 <div>
                   <div className="mb-2 text-sm font-semibold">Quantity</div>
                   <div className="space-y-1">
                     {qtyOptions.map((opt, i) => {
-                      const bc = Number(product.base_cost || 0);
-                      const retail = Math.round(((bc + opt.cost_delta) / 0.34) / 0.05) * 0.05;
-                      const qty = parseInt(opt.option_key, 10) || 1;
-                      const perUnit = retail / qty;
+                      const packTotal = Number(opt.pack_total) || 0;
+                      const n = parseInt(opt.option_key, 10) || 1;
+                      const perUnit = packTotal / n;
                       const first = qtyOptions[0];
-                      const firstRetail = Math.round(((bc + first.cost_delta) / 0.34) / 0.05) * 0.05;
-                      const firstPerUnit = firstRetail / (parseInt(first.option_key, 10) || 1);
-                      const savings = i === 0 ? 0 : Math.round((1 - perUnit / firstPerUnit) * 100);
+                      const firstPerUnit = (Number(first.pack_total) || 0) / (parseInt(first.option_key, 10) || 1);
+                      const savings = i === 0 || !firstPerUnit ? 0 : Math.round((1 - perUnit / firstPerUnit) * 100);
                       const isRec = i === Math.floor(qtyOptions.length / 2);
                       return (
                         <button key={opt.id} onClick={() => setSelectedQtyTier(opt)}
                           className={cn("w-full flex items-center justify-between rounded-lg border px-3 py-2.5 text-sm transition-colors",
-                            selectedQtyTier?.id === opt.id ? "border-zinc-900 dark:border-zinc-100 bg-zinc-50 dark:bg-zinc-900 ring-1 ring-zinc-900 dark:ring-zinc-100" : "border-zinc-200 dark:border-zinc-700 hover:border-zinc-400"
+                            tier?.id === opt.id ? "border-zinc-900 dark:border-zinc-100 bg-zinc-50 dark:bg-zinc-900 ring-1 ring-zinc-900 dark:ring-zinc-100" : "border-zinc-200 dark:border-zinc-700 hover:border-zinc-400"
                           )}>
                           <div className="flex items-center gap-2">
-                            <span className="font-semibold w-14">{qty.toLocaleString()}</span>
+                            <span className="font-semibold w-14">{n.toLocaleString()}</span>
                             <span className="text-muted-foreground text-xs">{money(perUnit)}/unit</span>
                             {isRec && <span className="text-[10px] bg-primary/10 text-primary border border-primary/20 rounded px-1.5 py-0.5 font-medium">Recommended</span>}
                           </div>
                           <div className="flex items-center gap-2">
-                            <span className="font-bold">{money(retail)}</span>
+                            <span className="font-bold">{money(packTotal)}</span>
                             {savings > 0 && <span className="text-[11px] text-emerald-600 font-medium">{savings}% off</span>}
                           </div>
                         </button>
@@ -500,38 +813,27 @@ function ProductDetailContent({ slug }: { slug: string }) {
                 </div>
               )}
 
-              {/* ── Material ── */}
-              {materials.length > 0 && (
+              {!isMatrix && productMaterials.length > 0 && (
                 <div>
                   <div className="mb-2 text-sm font-semibold">Material</div>
-                  <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(materials.length, 3)}, 1fr)` }}>
-                    {materials.map((m, i) => {
-                      const delta = getMaterialDelta(m);
-                      return (
-                        <button key={i} onClick={() => setMatIdx(i)}
-                          className={cn("rounded-lg border px-2.5 py-2 text-left text-xs transition-colors",
-                            matIdx === i ? "border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900" : "border-zinc-200 dark:border-zinc-700 hover:border-zinc-400"
-                          )}>
-                          <div className="font-semibold text-[12px] leading-tight">{m}</div>
-                          {isAreaBased && <div className={cn("text-[10px] mt-0.5", matIdx === i ? "opacity-70" : "text-muted-foreground")}>
-                            {delta === 0 ? "Standard" : `+${money(delta)}/sqft`}
-                          </div>}
-                        </button>
-                      );
-                    })}
+                  <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.min(productMaterials.length, 3)}, 1fr)` }}>
+                    {productMaterials.map((mat, i) => (
+                      <button key={mat} onClick={() => setMatIdx(i)} className={choiceCls(legacyMaterial === mat)}>
+                        <div className="font-semibold text-[12px] leading-tight">{mat}</div>
+                      </button>
+                    ))}
                   </div>
                 </div>
               )}
 
-              {/* ── Finish ── */}
-              {(hasFinishOption || finishOptions.length > 0) && (
+              {!isMatrix && finishOptions.length > 0 && (
                 <div>
                   <div className="mb-2 text-sm font-semibold">Finish</div>
                   <div className="flex gap-2">
-                    {(finishOptions.length > 0 ? finishOptions : ["Gloss", "Matte"]).map((f) => (
+                    {finishOptions.map((f) => (
                       <button key={f} onClick={() => setFinish(f)}
                         className={cn("flex-1 rounded-lg border py-2 text-sm font-medium transition-colors",
-                          finish === f ? "border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900" : "border-zinc-200 dark:border-zinc-700 hover:border-zinc-400"
+                          legacyFinish === f ? "border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900" : "border-zinc-200 dark:border-zinc-700 hover:border-zinc-400"
                         )}>
                         {f}
                       </button>
@@ -540,95 +842,74 @@ function ProductDetailContent({ slug }: { slug: string }) {
                 </div>
               )}
 
-              {/* ── Printed Sides (banners/signs) ── */}
-              {(hasSidesOption || isAreaBased) && (
+              {!isMatrix && hasSidesOption && (
                 <div>
                   <div className="mb-2 text-sm font-semibold">Printed sides</div>
                   <div className="grid grid-cols-2 gap-2">
                     {["Single-Sided", "Double-Sided"].map((s) => (
                       <button key={s} onClick={() => setSides(s)}
-                        className={cn("rounded-lg border py-2.5 text-sm font-medium transition-colors relative",
+                        className={cn("rounded-lg border py-2.5 text-sm font-medium transition-colors",
                           sides === s ? "border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900" : "border-zinc-200 dark:border-zinc-700 hover:border-zinc-400"
                         )}>
                         {s}
-                        {s === "Double-Sided" && <span className={cn("block text-[10px]", sides === s ? "opacity-70" : "text-muted-foreground")}>+70%</span>}
                       </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* ── Grommets (banners) ── */}
-              {isBanner && (
-                <div>
-                  <div className="mb-2 text-sm font-semibold">Grommets</div>
-                  <div className="relative">
-                    <select value={grommet} onChange={(e) => setGrommet(e.target.value)}
-                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-background px-3 py-2.5 pr-8 text-sm appearance-none cursor-pointer">
-                      {GROMMET_OPTIONS.map((o) => <option key={o}>{o}</option>)}
-                    </select>
-                    <ChevronDown className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-muted-foreground" />
-                  </div>
-                </div>
-              )}
-
-              {/* ── Finishing options (banners) ── */}
-              {isBanner && (
-                <div>
-                  <div className="mb-2 text-sm font-semibold">Finishing options</div>
-                  <div className="space-y-2">
-                    {BANNER_FINISHING.map((f) => (
-                      <label key={f.id} className="flex items-center justify-between cursor-pointer rounded-lg border border-transparent hover:border-zinc-100 dark:hover:border-zinc-800 py-1 px-1 -mx-1">
-                        <div className="flex items-center gap-2.5">
-                          <div className={cn("h-4 w-4 rounded border-2 flex items-center justify-center transition-colors cursor-pointer",
-                            finishing.includes(f.id) ? "bg-zinc-900 dark:bg-zinc-100 border-zinc-900 dark:border-zinc-100" : "border-zinc-300 dark:border-zinc-600"
-                          )} onClick={() => setFinishing((prev) => prev.includes(f.id) ? prev.filter((x) => x !== f.id) : [...prev, f.id])}>
-                            {finishing.includes(f.id) && <Check className="h-2.5 w-2.5 text-white dark:text-zinc-900" />}
-                          </div>
-                          <span className="text-sm">{f.label}</span>
-                        </div>
-                        <span className="text-sm text-muted-foreground">+{money(f.price)}</span>
-                      </label>
                     ))}
                   </div>
                 </div>
               )}
 
               {/* ── Quantity + Turnaround ── */}
-              {!isPrint && (
+              {!usePacks && (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <div className="mb-2 text-sm font-semibold">Quantity</div>
-                    <div className="flex h-10 items-center rounded-lg border border-zinc-200 dark:border-zinc-700 overflow-hidden">
-                      <button onClick={() => setQuantity(Math.max(1, quantity - 1))} className="h-full w-10 flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 border-r border-zinc-200 dark:border-zinc-700">
-                        <Minus className="h-3.5 w-3.5" />
-                      </button>
-                      <span className="flex-1 text-center text-sm font-semibold">{quantity}</span>
-                      <button onClick={() => setQuantity(quantity + 1)} className="h-full w-10 flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 border-l border-zinc-200 dark:border-zinc-700">
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+                    {isMatrix && method === "run_size" ? (
+                      <div className="relative">
+                        <select value={effRun ?? ""} onChange={(e) => setRunQty(Number(e.target.value))} aria-label="Quantity"
+                          className="w-full h-10 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-background px-3 pr-8 text-sm appearance-none cursor-pointer">
+                          {runs.map((r) => {
+                            const q = quoteProductPrice(m, { ...config, qty: r });
+                            return <option key={r} value={r}>{r.toLocaleString()} pcs{q.ok ? ` — ${money(q.total)}` : ""}</option>;
+                          })}
+                        </select>
+                        <ChevronDown className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-muted-foreground" />
+                      </div>
+                    ) : (
+                      <div className="flex h-10 items-center rounded-lg border border-zinc-200 dark:border-zinc-700 overflow-hidden">
+                        <button onClick={() => setQuantity(Math.max(1, quantity - 1))} aria-label="Decrease quantity" className="h-full w-10 flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 border-r border-zinc-200 dark:border-zinc-700">
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <input type="number" min={1} inputMode="numeric" aria-label="Quantity" value={quantity}
+                          onChange={(e) => setQuantity(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
+                          className="h-full min-w-0 flex-1 bg-transparent text-center text-sm font-semibold [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
+                        <button onClick={() => setQuantity(quantity + 1)} aria-label="Increase quantity" className="h-full w-10 flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 border-l border-zinc-200 dark:border-zinc-700">
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <div className="mb-2 text-sm font-semibold">Turnaround</div>
-                    <div className="relative">
-                      <select value={turnaround.id} onChange={(e) => setTurnaround(TURNAROUND_OPTIONS.find((t) => t.id === e.target.value) ?? TURNAROUND_OPTIONS[0])}
-                        className="w-full h-10 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-background px-3 pr-8 text-sm appearance-none cursor-pointer">
-                        {TURNAROUND_OPTIONS.map((t) => <option key={t.id} value={t.id}>{t.label}{t.fee > 0 ? ` +${money(t.fee)}` : ""}</option>)}
-                      </select>
-                      <ChevronDown className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-muted-foreground" />
+                  {turnarounds.length > 0 && (
+                    <div>
+                      <div className="mb-2 text-sm font-semibold">Production time</div>
+                      <div className="relative">
+                        <select value={effTurnaround?.key ?? ""} onChange={(e) => setTurnaroundKey(e.target.value)} aria-label="Production time"
+                          className="w-full h-10 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-background px-3 pr-8 text-sm appearance-none cursor-pointer">
+                          {turnarounds.map((t) => <option key={t.key} value={t.key}>{turnaroundLabel(t)}</option>)}
+                        </select>
+                        <ChevronDown className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-muted-foreground" />
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               )}
 
               {/* ── Artwork ── */}
               <div>
                 <div className="mb-3 text-sm font-semibold">How would you like to create your design?</div>
-                <div className="grid grid-cols-3 gap-2 mb-3">
+                <div className={cn("grid gap-2 mb-3", product.customizer_enabled ? "grid-cols-3" : "grid-cols-2")}>
                   {([
                     { id: "upload" as const, Icon: Upload, label: "Upload Artwork", sub: "PDF, AI, PNG, JPG" },
-                    { id: "design" as const, Icon: Palette, label: "Design Online", sub: "Free browser tool" },
+                    ...(product.customizer_enabled ? [{ id: "design" as const, Icon: Palette, label: "Design Online", sub: "Free browser tool" }] : []),
                     { id: "hire" as const, Icon: UserCheck, label: "Hire Designer", sub: "From $85" },
                   ]).map(({ id, Icon, label, sub }) => (
                     <button
@@ -651,12 +932,12 @@ function ProductDetailContent({ slug }: { slug: string }) {
                 {artworkMode === "upload" && (
                   <div className="space-y-3">
                     <div>
-                      {sides.toLowerCase().includes("double") && (
+                      {doubleSided && (
                         <div className="mb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Front side</div>
                       )}
                       <UploadZone file={uploadFile} onFile={setUploadFile} />
                     </div>
-                    {sides.toLowerCase().includes("double") && (
+                    {doubleSided && (
                       <div>
                         <div className="mb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Back side</div>
                         <UploadZone file={uploadFileBack} onFile={setUploadFileBack} />
@@ -669,7 +950,7 @@ function ProductDetailContent({ slug }: { slug: string }) {
                   </div>
                 )}
 
-                {artworkMode === "design" && (
+                {artworkMode === "design" && product.customizer_enabled && (
                   <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60 p-5 text-center">
                     <Palette className="mx-auto mb-2 h-8 w-8 text-muted-foreground/60" />
                     <div className="mb-1 font-semibold text-sm">Open our online designer</div>
@@ -677,9 +958,7 @@ function ProductDetailContent({ slug }: { slug: string }) {
                       Add text, upload logos, choose layouts, and preview your design live — no software required.
                     </p>
                     <a
-                      href={product.slug === 'vision-art-chart'
-                        ? `https://controlp.io/vision-art-chart.html`
-                        : `https://controlp.io/designer.html?product=${product.slug}&sides=${sides.toLowerCase().includes("double") ? "2" : "1"}`}
+                      href={designerHref}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-5 py-2.5 text-sm font-semibold text-white dark:text-zinc-900 hover:bg-zinc-700 dark:hover:bg-zinc-200 transition-colors"
@@ -731,7 +1010,19 @@ function ProductDetailContent({ slug }: { slug: string }) {
                   <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Estimated total</span>
                   {priceLabel && <span className="text-xs text-muted-foreground">{priceLabel}</span>}
                 </div>
-                <div className="text-3xl font-bold">{money(totalPrice)}</div>
+                {quote.ok ? (
+                  <div className="flex items-baseline gap-2">
+                    <div className="text-3xl font-bold">{money(totalPrice)}</div>
+                    {originalPrice !== null && (
+                      <>
+                        <span className="text-base text-muted-foreground line-through">{money(originalPrice)}</span>
+                        <span className="text-xs font-semibold text-emerald-600">Save {money(originalPrice - totalPrice)}</span>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <p role="alert" className="mt-1 text-sm font-medium text-destructive">{quote.error}</p>
+                )}
                 <div className="mt-1.5 flex items-center gap-1 text-xs text-muted-foreground">
                   <svg className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><rect x="1" y="3" width="15" height="13" rx="2" /><path d="M16 8h5l3 4v3h-8V8z" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></svg>
                   Ships by <strong className="text-foreground">{dayFmt(shipDate)}</strong>
@@ -745,7 +1036,7 @@ function ProductDetailContent({ slug }: { slug: string }) {
                 <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive font-medium text-center">Currently out of stock</div>
               ) : (
                 <div className="space-y-2">
-                  <Button size="default" onClick={handleAddToCart}
+                  <Button size="default" onClick={handleAddToCart} disabled={!quote.ok}
                     className={cn("w-full text-base font-semibold gap-2 transition-all", added ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200")}>
                     {added ? <><Check className="h-5 w-5" />Added to cart!</> : <><Tag className="h-4 w-4" />Add to cart</>}
                   </Button>
@@ -774,12 +1065,12 @@ function ProductDetailContent({ slug }: { slug: string }) {
         {/* ── Tabs ───────────────────────────────────── */}
         <div className="mt-10 border-t">
           <div className="flex gap-0 overflow-x-auto">
-            {(["description", "specifications", "shipping", "reviews"] as const).map((t) => (
+            {(["description", "specifications", ...(faqs.length ? ["faqs" as const] : []), "shipping", "reviews"] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}
                 className={cn("px-5 py-3.5 text-sm font-medium capitalize whitespace-nowrap transition-colors border-b-2",
                   tab === t ? "border-zinc-900 dark:border-zinc-100 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
                 )}>
-                {t === "reviews" ? `Reviews (${MOCK_RATINGS.total})` : t.charAt(0).toUpperCase() + t.slice(1)}
+                {t === "reviews" ? `Reviews (${MOCK_RATINGS.total})` : t === "faqs" ? "FAQs" : t.charAt(0).toUpperCase() + t.slice(1)}
               </button>
             ))}
           </div>
@@ -788,9 +1079,29 @@ function ProductDetailContent({ slug }: { slug: string }) {
             {tab === "description" && (
               <div className="grid gap-10 lg:grid-cols-[1fr_300px]">
                 <div>
-                  {descLines.length > 0 ? (
-                    <div className="prose prose-sm dark:prose-invert max-w-none space-y-3 text-muted-foreground">
-                      {descLines.map((l, i) => <p key={i}>{l}</p>)}
+                  {descLines.length > 0 || features.length > 0 ? (
+                    <div className="space-y-6">
+                      {descLines.length > 0 && (
+                        <div className="prose prose-sm dark:prose-invert max-w-none space-y-3 text-muted-foreground">
+                          {descLines.map((l, i) => <p key={i}>{l}</p>)}
+                        </div>
+                      )}
+                      {features.length > 0 && (
+                        <div>
+                          <h4 className="mb-2 font-semibold text-sm">Features</h4>
+                          <ul className="space-y-2 text-sm">
+                            {features.map((f, i) => (
+                              <li key={i} className="flex items-start gap-2 text-muted-foreground">
+                                <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+                                <span>
+                                  <span className="font-medium text-foreground">{f.title}</span>
+                                  {f.description && <> — {f.description}</>}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div>
@@ -809,9 +1120,9 @@ function ProductDetailContent({ slug }: { slug: string }) {
                 </div>
                 <div className="space-y-4">
                   <div className="rounded-xl border p-4">
-                    <h4 className="mb-3 text-sm font-semibold">Design guidelines</h4>
+                    <h4 className="mb-3 text-sm font-semibold">{fileRequirements.length ? "File requirements" : "Design guidelines"}</h4>
                     <ul className="space-y-1.5 text-xs text-muted-foreground">
-                      {["Add 0.5\" bleed on all sides", "Outline all fonts to paths", "Embed all images at 150 DPI+", "CMYK color mode for print", "Save as PDF, AI, or EPS"].map((g, i) => (
+                      {(fileRequirements.length ? fileRequirements : ["Add 0.5\" bleed on all sides", "Outline all fonts to paths", "Embed all images at 150 DPI+", "CMYK color mode for print", "Save as PDF, AI, or EPS"]).map((g, i) => (
                         <li key={i} className="flex items-start gap-2"><span className="mt-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />{g}</li>
                       ))}
                     </ul>
@@ -819,6 +1130,16 @@ function ProductDetailContent({ slug }: { slug: string }) {
                       <Download className="h-3.5 w-3.5" />Download templates
                     </Button>
                   </div>
+                  {tips.length > 0 && (
+                    <div className="rounded-xl border p-4">
+                      <h4 className="mb-3 text-sm font-semibold">Tips</h4>
+                      <ul className="space-y-1.5 text-xs text-muted-foreground">
+                        {tips.map((t, i) => (
+                          <li key={i} className="flex items-start gap-2"><span className="mt-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />{t}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   <div className="rounded-xl border p-4">
                     <div className="flex items-center gap-2 mb-2">
                       <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm">CP</div>
@@ -832,21 +1153,50 @@ function ProductDetailContent({ slug }: { slug: string }) {
             )}
 
             {tab === "specifications" && (
-              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                {[
-                  { title: "Sizes", items: toArr(product.sizes) },
-                  { title: "Materials", items: toArr(product.materials) },
-                  { title: "Print options", items: toArr(product.print_options) },
-                  { title: "Turnaround", items: toArr(product.turnaround_times).length ? toArr(product.turnaround_times) : ["Standard (3–5 days)", "Rush (1–2 days)", "Same day"] },
-                ].filter(s => s.items.length > 0).map(({ title, items }) => (
-                  <div key={title}>
-                    <h4 className="mb-2 text-sm font-semibold">{title}</h4>
-                    <div className="flex flex-wrap gap-1.5">
-                      {items.map((item) => <span key={item} className="rounded-full border bg-secondary/50 px-2.5 py-0.5 text-xs">{item}</span>)}
+              <div className="space-y-8">
+                {specs.length > 0 && (
+                  <table className="w-full max-w-3xl text-sm">
+                    <tbody>
+                      {specs.map((s, i) => (
+                        <tr key={`${s.label}-${i}`} className="border-b last:border-0">
+                          <th scope="row" className="w-1/3 py-2.5 pr-4 text-left align-top font-semibold">{s.label}</th>
+                          <td className="py-2.5 text-muted-foreground">{s.value}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                  {[
+                    { title: "Sizes", items: productSizes },
+                    { title: "Materials", items: productMaterials },
+                    { title: "Print options", items: productPrintOptions },
+                    { title: "Turnaround", items: toArr(product.turnaround_times) },
+                    { title: "Finishing", items: toArr(product.finishing_options) },
+                  ].filter((s) => s.items.length > 0).map(({ title, items }) => (
+                    <div key={title}>
+                      <h4 className="mb-2 text-sm font-semibold">{title}</h4>
+                      <div className="flex flex-wrap gap-1.5">
+                        {uniq(items).map((item) => <span key={item} className="rounded-full border bg-secondary/50 px-2.5 py-0.5 text-xs">{item}</span>)}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
+                {specs.length === 0 && !productSizes.length && !productMaterials.length && !productPrintOptions.length && !toArr(product.turnaround_times).length && (
+                  <p className="text-sm text-muted-foreground">Specifications for this product are coming soon. Contact us with any questions.</p>
+                )}
               </div>
+            )}
+
+            {tab === "faqs" && faqs.length > 0 && (
+              <Accordion type="single" collapsible className="max-w-3xl">
+                {faqs.map((f, i) => (
+                  <AccordionItem key={i} value={`faq-${i}`}>
+                    <AccordionTrigger className="text-left text-sm font-semibold">{f.question}</AccordionTrigger>
+                    <AccordionContent className="text-sm text-muted-foreground whitespace-pre-line">{f.answer}</AccordionContent>
+                  </AccordionItem>
+                ))}
+              </Accordion>
             )}
 
             {tab === "shipping" && (

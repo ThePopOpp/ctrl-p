@@ -406,6 +406,7 @@
       <button id="btn-zoom" onclick="window.innerWidth<1024?dnToggleZoomControl():toggleZoomMenu()" class="tb-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.6569 16.6569L20.9998 20.9998M19 11C19 15.4183 15.4183 19 11 19C6.58172 19 3 15.4183 3 11C3 6.58172 6.58172 3 11 3C15.4183 3 19 6.58172 19 11Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Zoom</button>
     </div>
     <button class="tb-btn tb-mob-hide" onclick="showSpecs()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>Info</button>
+    <button class="tb-btn tb-mob-hide" onclick="openMockupPanel()" title="See your design photographed on the real product"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>Mockup</button>
     <button onclick="handleDone()" class="tb-mob-hide" style="display:flex;align-items:center;gap:6px;padding:6px 14px;border-radius:6px;font-size:12.5px;font-weight:600;background:#16a34a;color:white;border:none;cursor:pointer;margin-left:6px;">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9.71429 17L4 10.8889" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       Done <span id="price-badge" style="font-size:11px;font-weight:600;background:rgba(255,255,255,0.2);padding:2px 7px;border-radius:99px;margin-left:2px;">$59.00</span>
@@ -506,7 +507,9 @@
 
 <script>
 // ─── Product state ───
-// Slug → designer product key map (covers all Supabase product slugs)
+// Slug → legacy designer key. FALLBACK ONLY: the product list now comes from
+// /api/designer/products (designer_key wins); this map is used when that fetch
+// fails or a product has no designer_key. See "Generic products (data-driven)".
 const SLUG_TO_PRODUCT = {
   // A-Frame
   'a-frame-signs': 'af', 'a-frame': 'af',
@@ -1056,6 +1059,7 @@ function updatePrice() {
   else if (currentProduct === 'fl') p = calcFlPrice();
   else if (currentProduct === 'po') p = calcPoPrice();
   else if (currentProduct === 'bb') p = calcBbPrice();
+  else if (isGeneric(currentProduct)) p = genDisplayTotal();
   else p = calcPrice();
   document.getElementById('price-badge').textContent = '$' + p.toFixed(2);
   const _mp = document.getElementById('mobile-cart-price');
@@ -1806,12 +1810,12 @@ function buildCanvas() {
   const preservedLayers = layers.filter(layer => layer.el);
   const switcher = document.getElementById('side-switcher');
   const labels   = document.getElementById('canvas-labels');
-  const showSideSwitcher = currentProduct === 'bc' || (currentProduct === 'fl' && fl.sides === 'double');
+  const showSideSwitcher = currentProduct === 'bc' || (currentProduct === 'fl' && fl.sides === 'double') || (isGeneric(currentProduct) && genSurfaces().length === 2);
   if (switcher) {
     switcher.style.display = showSideSwitcher ? 'flex' : 'none';
     const frontBtn = document.getElementById('side-front');
     const backBtn = document.getElementById('side-back');
-    const active = currentProduct === 'fl' ? fl.activeSide : bc.activeSide;
+    const active = currentProduct === 'fl' ? fl.activeSide : isGeneric(currentProduct) ? (genSurfaces()[1]?.key === gen.surfaceKey ? 'back' : 'front') : bc.activeSide;
     if (frontBtn) frontBtn.classList.toggle('active', active === 'front');
     if (backBtn) {
       backBtn.classList.toggle('active', active === 'back');
@@ -1827,6 +1831,7 @@ function buildCanvas() {
   else if (currentProduct === 'fl') buildFlagSVG();
   else if (currentProduct === 'po') buildPosterSVG();
   else if (currentProduct === 'bb') buildBottleSVG();
+  else if (isGeneric(currentProduct)) buildGenericSVG(genSurface());
   else buildCardSVG();
   reattachPreservedLayers(preservedLayers);
   initCanvasInteractions();
@@ -1849,6 +1854,7 @@ function reattachPreservedLayers(preservedLayers = layers) {
 function updateSizeLabel() {
   const el = document.getElementById('size-label');
   if (!el) return;
+  if (isGeneric(currentProduct)) { el.textContent = genSizeLabelText(); return; }
   if (currentProduct === 'wa') {
     const s = WA_SIZES[wa.size];
     const mat = wa.frameMaterial === 'pvc-composite' ? 'PVC/Composite' : wa.frameMaterial.charAt(0).toUpperCase() + wa.frameMaterial.slice(1);
@@ -1943,6 +1949,7 @@ function loadFlagSideLayers(side) {
 }
 
 function setSide(side) {
+  if (isGeneric(currentProduct)) { const s = genSurfaces(); const target = side === 'back' ? s[1] : s[0]; if (target) genSetSurface(target.key); return; }
   if (currentProduct === 'fl') {
     if (fl.sides !== 'double') return;
     stashFlagSideLayers();
@@ -2037,10 +2044,13 @@ function renderSwap() {
   if (currentProduct === 'fl') return renderFlag();
   if (currentProduct === 'po') return renderPoster();
   if (currentProduct === 'bb') return renderBottle();
+  if (isGeneric(currentProduct)) return renderGeneric();
   return renderBC();
 }
 
 function renderProductPicker() {
+  if (designerProducts.length) return renderDataProductPicker();
+  if (designerCatalogStatus === 'loading') return `<div style="padding:28px 12px;text-align:center;font-size:12px;color:#71717a;">Loading products…</div>`;
   return `
     <div style="padding:14px 12px 10px;border-bottom:1px solid #f0f0f0;">
       <div style="font-size:13.5px;font-weight:700;color:#18181b;margin-bottom:3px;">Choose a Product</div>
@@ -3583,6 +3593,8 @@ function getPrintAreaBounds() {
     const p = getPoPrintArea(); ax = p.ox; ay = p.oy; aw = p.iw; ah = p.ih;
   } else if (currentProduct === 'bb') {
     const p = getBbPrintArea(); ax = p.ox; ay = p.oy; aw = p.iw; ah = p.ih;
+  } else if (isGeneric(currentProduct)) {
+    const p = getGenericPrintArea(); ax = p.ox; ay = p.oy; aw = p.iw; ah = p.ih;
   } else {
     const { cw, ch } = getCardDimensions();
     ax = 0; ay = 0; aw = cw; ah = ch;
@@ -3626,7 +3638,7 @@ function applyLayerTransform(layer) {
 }
 
 function hideProductPlaceholder() {
-  ['wa', 'bn', 'rs', 'af', 'fl', 'hat', 'po', 'bb'].forEach(id => {
+  ['wa', 'bn', 'rs', 'af', 'fl', 'hat', 'po', 'bb', 'gen'].forEach(id => {
     const ph = document.getElementById(`${id}-placeholder`);
     if (ph) ph.setAttribute('display', 'none');
   });
@@ -4762,6 +4774,9 @@ function addImageToCanvas(dataUrl, name) {
   } else if (currentProduct === 'fl') {
     const p = getFlPrintArea(); ix = p.ox; iy = p.oy; iw = p.iw; ih = p.ih;
     const ph = document.getElementById('fl-placeholder'); if (ph) ph.setAttribute('display', 'none');
+  } else if (isGeneric(currentProduct)) {
+    const p = getGenericPrintArea(); ix = p.ox; iy = p.oy; iw = p.iw; ih = p.ih;
+    const ph = document.getElementById('gen-placeholder'); if (ph) ph.setAttribute('display', 'none');
   } else {
     const { cw, ch } = getCardDimensions(); ix = 0; iy = 0; iw = cw; ih = ch;
   }
@@ -5207,6 +5222,8 @@ function clonePlain(value) {
 }
 
 function designerProductLabel() {
+  if (isGeneric(currentProduct)) return genRecord()?.name || 'Custom design';
+  if (currentProduct && activeProductRecord && legacyKeyFor(activeProductRecord) === currentProduct) return activeProductRecord.name;
   if (currentProduct === 'hat') {
     const product = getHatProduct();
     return product ? product.name : 'Custom hat';
@@ -5260,6 +5277,10 @@ function designerStatePayload() {
     af: clonePlain(af),
     fl: clonePlain(fl),
     hat: clonePlain(hat),
+    po: clonePlain(po),
+    bb: clonePlain(bb),
+    gen: clonePlain(gen),
+    productRecordId: designerCurrentProductId(),
     layers: snapshotDesign().layers,
     selLayer,
     savedAt: new Date().toISOString()
@@ -5276,6 +5297,19 @@ function restoreDesignerState(state) {
   if (state.af) Object.assign(af, state.af);
   if (state.fl) Object.assign(fl, state.fl);
   if (state.hat) Object.assign(hat, state.hat);
+  if (state.po) Object.assign(po, state.po);
+  if (state.bb) Object.assign(bb, state.bb);
+  if (state.gen) Object.assign(gen, state.gen, { surfaceSnapshots: state.gen.surfaceSnapshots || {}, addons: state.gen.addons || {} });
+  if (state.productRecordId) activeProductRecord = designerProducts.find(p => p.id === state.productRecordId) || activeProductRecord;
+  if (isGeneric(currentProduct)) {
+    if (!genRecord()) {
+      currentProduct = null;
+      dnToast('This product is no longer available in the designer. Choose another product.', 'error', 5000);
+    } else {
+      activeProductRecord = genRecord();
+      genEnsureValid();
+    }
+  }
   canvasZoom = Number(state.canvasZoom || 1);
   buildCanvas();
   restoreDesign({ layers: state.layers || [], selLayer: state.selLayer ?? -1 });
@@ -5304,6 +5338,7 @@ async function loadSavedDesign(id) {
   const localDraft = savedDesigns.find(d => d.id === id);
   if (localDraft?.state) {
     activeDesignDraftId = localDraft.id || null;
+    activeDraftPreviewUrl = localDraft.preview_image_url || null;
     restoreDesignerState(localDraft.state);
     return;
   }
@@ -5321,6 +5356,7 @@ async function loadSavedDesign(id) {
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || 'Could not load this design.');
     activeDesignDraftId = payload.draft?.id || null;
+    activeDraftPreviewUrl = payload.draft?.preview_image_url || null;
     restoreDesignerState(payload.draft?.state);
   } catch (error) {
     alert(error?.message || 'Could not load this design.');
@@ -5362,13 +5398,15 @@ async function saveDesign() {
         Authorization: `Bearer ${token}`
       },
       body: JSON.stringify({
-        id: activeDesignDraftId,
+        id: DESIGNER_UUID.test(String(activeDesignDraftId || '')) ? activeDesignDraftId : undefined,
         title,
+        product_id: designerCurrentProductId(),
         product_key: currentProduct || 'custom',
         product_label: designerProductLabel(),
         status: 'draft',
         state,
-        preview_svg: currentPreviewSvg()
+        preview_svg: currentPreviewSvg(),
+        preview_image_url: designerDraftPreviewUrl()
       })
     });
     const payload = await response.json().catch(() => ({}));
@@ -5424,6 +5462,7 @@ function drawRulers() {
   else if (currentProduct === 'rs') { const s = RS_SIZES[rs.size]; realW = s.w; realH = s.h; }
   else if (currentProduct === 'af') { const s = AF_SIZES[af.size]; realW = s.w; realH = s.h; }
   else if (currentProduct === 'fl') { const s = FL_SIZES[fl.size]; realW = s.w; realH = s.h; }
+  else if (isGeneric(currentProduct)) { const d = genDims(); realW = d.w; realH = d.h; }
   else { const sz = SIZES[bc.size]; realW = sz.w; realH = sz.h; }
 
   function pickInterval(screenPx, realUnits) {
@@ -5525,6 +5564,7 @@ function showSpecs() {
     alert(`Flag Specs\n\nSize: ${s.label} (${s.in})\nShape: ${s.shape.charAt(0).toUpperCase()+s.shape.slice(1)}\nSides: ${fl.sides === 'double' ? 'Double-Sided' : 'Single-Sided'}\nBase: ${baseLabel}\nQuantity: ${fl.quantity}\n\nTotal: $${calcFlPrice().toFixed(2)}`);
     return;
   }
+  if (isGeneric(currentProduct)) { alert(genSpecsText()); return; }
   const s = SIZES[bc.size];
   alert(`Business Card Specs\n\nSize: ${s.in}\nQuantity: ${bc.quantity}\nPaper: ${bc.paper} / ${bc.thickness}\nFinish: ${bc.finish}\nCorners: ${bc.corners}\nShape: ${bc.shape}\nSides: ${bc.sides}\n\nEffects: ${Object.entries(bc.effects).filter(([,v])=>v).map(([k,v])=>k+(typeof v==='string'?' ('+v+')':'')).join(', ')||'None'}\n\nTotal: $${calcPrice()}`);
 }
@@ -5559,11 +5599,1231 @@ function handleDone() {
     item = { product_id: 'po', sku: `po-${po.size}-${po.finish}`, name: `Poster — ${s.label} · ${PO_FINISH_LABELS[po.finish]}`, unit_price: calcPoPrice() / po.quantity, quantity: po.quantity, image: null };
   } else if (currentProduct === 'bb') {
     item = { product_id: 'bb', sku: `bb-${bb.color}-${bb.imprint}`, name: `25oz Tundra Bike Bottle — ${BB_COLORS[bb.color]?.label} · ${BB_IMPRINT[bb.imprint]?.label}`, unit_price: calcBbPrice() / bb.quantity, quantity: bb.quantity, image: null };
+  } else if (isGeneric(currentProduct)) {
+    designerAddGenericToCart();
+    return;
   } else {
     const s = SIZES[bc.size];
     item = { product_id: 'bc', sku: `bc-${bc.size}`, name: `Business Cards — ${s?.label || bc.size}`, unit_price: calcPrice(), quantity: bc.quantity, image: null };
   }
-  if (item) dnAddToCart(item);
+  // Cart lines carry the real product UUID, a line_id, the PriceConfig and the
+  // saved draft; checkout re-prices from the config (see designerAddLegacyToCart).
+  if (item) designerAddLegacyToCart(currentProduct || 'bc', item);
+}
+
+// ===== Generic products (data-driven) =====
+// The product list comes from /api/designer/products (every live product with
+// customizer_enabled: print surfaces in inches, bleed/safe constraints and the
+// RETAIL price matrix). Products whose designer_key — or, when that is empty,
+// whose slug via the SLUG_TO_PRODUCT fallback map — is one of the 9 legacy keys
+// keep their bespoke flows above. Every other product runs on the generic code
+// below, with currentProduct === 'gen' (see isGeneric()).
+const LEGACY_PRODUCT_KEYS = ['hat','bc','wa','bn','rs','af','fl','po','bb'];
+let designerProducts = [];
+let designerCatalogStatus = 'loading'; // loading | ready | failed
+let designerCatalogPromise = null;
+let activeProductRecord = null;        // the catalog row for the product being designed (legacy or generic)
+let activeDraftPreviewUrl = null;      // preview_image_url of the loaded draft (kept on re-save)
+let designerPickerQuery = '';
+let designerCartBusy = false;
+const gen = { productId:null, surfaceKey:null, width:null, height:null, stock:null, colorspec:null, size:null, qty:null, addons:{}, turnaround:null, surfaceSnapshots:{} };
+const genPreferDouble = new URLSearchParams(window.location.search).get('sides') === '2';
+
+function isGeneric(productKey) { return productKey === 'gen'; }
+
+function legacyKeyFor(rec) {
+  if (!rec) return null;
+  const k = String(rec.designer_key || '').trim().toLowerCase();
+  if (LEGACY_PRODUCT_KEYS.includes(k)) return k;
+  if (k) return null; // any other designer_key (e.g. "generic") uses the generic designer
+  return SLUG_TO_PRODUCT[String(rec.slug || '').toLowerCase()] || null;
+}
+
+function loadDesignerCatalog(force = false) {
+  if (designerCatalogPromise && !force) return designerCatalogPromise;
+  designerCatalogStatus = 'loading';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10000);
+  designerCatalogPromise = fetch('/api/designer/products', { signal: ctrl.signal })
+    .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
+    .then(d => { designerProducts = Array.isArray(d.products) ? d.products : []; designerCatalogStatus = 'ready'; return designerProducts; })
+    .catch(err => { console.warn('Designer catalog unavailable; using the built-in products.', err); designerCatalogStatus = 'failed'; return designerProducts; })
+    .finally(() => clearTimeout(timer));
+  return designerCatalogPromise;
+}
+
+function designerRecordForKey(key) {
+  if (!key) return null;
+  if (activeProductRecord && legacyKeyFor(activeProductRecord) === key) return activeProductRecord;
+  const slug = (new URLSearchParams(window.location.search).get('product') || '').toLowerCase();
+  return designerProducts.find(p => p.slug === slug && legacyKeyFor(p) === key)
+    || designerProducts.find(p => String(p.designer_key || '').toLowerCase() === key)
+    || designerProducts.find(p => legacyKeyFor(p) === key)
+    || null;
+}
+
+function designerCurrentRecord() {
+  if (isGeneric(currentProduct)) return genRecord();
+  return designerRecordForKey(currentProduct);
+}
+function designerCurrentProductId() { return designerCurrentRecord()?.id || null; }
+
+// >>> pricing-port
+// JS port of quoteProductPrice() from lib/pricing/product-price.ts and
+// applyRounding() from lib/pricing/calculate.ts. The designer is a static page
+// and can't import TypeScript, so KEEP THIS IN SYNC with those files
+// (lib/designer/designer-pricing-port.test.ts compares the two). Display only:
+// checkout re-prices every line on the server from its config.
+function pxRoundCents(n) {
+  if (!Number.isFinite(n)) return 0;
+  const scaled = n * 100;
+  const corrected = scaled >= 0 ? scaled + Number.EPSILON * Math.abs(scaled) : scaled - Number.EPSILON * Math.abs(scaled);
+  return Math.round(corrected) / 100;
+}
+function pxCharm(value, charmCents) {
+  const dollars = Math.floor(value);
+  const candidate = pxRoundCents(dollars + charmCents / 100);
+  return candidate >= value - 0.0001 ? candidate : pxRoundCents(candidate + 1);
+}
+function pxApplyRounding(value, rule) {
+  switch (rule) {
+    case 'nearest_dollar': return Math.round(value);
+    case 'nearest_five': return Math.round(value / 5) * 5;
+    case 'charm_99': return pxCharm(value, 99);
+    case 'charm_95': return pxCharm(value, 95);
+    case 'round_up_dollar': return Math.ceil(pxRoundCents(value));
+    default: return pxRoundCents(value);
+  }
+}
+const pxNum = v => { if (v === null || v === undefined || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+const pxCents = v => Math.round(v * 100) / 100;
+const pxMatches = (want, have) => !want || !have || want === have;
+const pxInQty = (l, qty) => qty >= l.qty_from && (l.qty_to === null || l.qty_to === undefined || qty <= l.qty_to);
+function pxFitsSize(l, w, h) {
+  const ok = (x, y) => (l.width_min == null || x >= l.width_min) && (l.width_max == null || x <= l.width_max) && (l.height_min == null || y >= l.height_min) && (l.height_max == null || y <= l.height_max);
+  return ok(w, h) || ok(h, w);
+}
+function pxPickLine(matrix, c) {
+  const candidates = matrix.lines.filter(l => pxMatches(c.stock, l.stock) && pxMatches(c.colorspec, l.colorspec));
+  if (!candidates.length) return "That material and print combination isn't available.";
+  if (matrix.method === 'sq_in') {
+    const w = pxNum(c.width), h = pxNum(c.height);
+    if (!w || !h || w <= 0 || h <= 0) return 'Enter a width and height.';
+    const sized = candidates.filter(l => pxFitsSize(l, w, h));
+    if (!sized.length) return "That size is outside the range we can print for this material.";
+    return sized.find(l => pxInQty(l, c.qty)) || "That quantity isn't available for this size.";
+  }
+  const sized = candidates.filter(l => pxMatches(c.size, l.size_label));
+  if (!sized.length) return "That size isn't available.";
+  if (matrix.method === 'run_size') {
+    const exact = sized.find(l => l.run_qty === c.qty);
+    if (exact) return exact;
+    const runs = sized.map(l => l.run_qty).filter(q => q !== null && q !== undefined).sort((a, b) => a - b);
+    return runs.length ? `This product comes in runs of ${runs.slice(0, 6).join(', ')}${runs.length > 6 ? '…' : ''}.` : 'No run sizes are available.';
+  }
+  return sized.find(l => pxInQty(l, c.qty)) || "That quantity isn't available.";
+}
+function quoteProductPrice(matrix, config) {
+  const qty = Math.floor(Number(config.qty));
+  if (!Number.isFinite(qty) || qty < 1) return { ok: false, error: 'Quantity must be at least 1.' };
+  let base, line = null, sqFt = null;
+  if (matrix.method === 'flat' || !matrix.lines.length) {
+    base = pxCents(matrix.base_price * qty);
+  } else {
+    const picked = pxPickLine(matrix, config);
+    if (typeof picked === 'string') return { ok: false, error: picked };
+    line = picked;
+    if (line.max_qty && qty > line.max_qty) return { ok: false, error: `The most we can make in one set is ${line.max_qty}.` };
+    if (line.method === 'sq_in') {
+      const w = Number(config.width), h = Number(config.height);
+      sqFt = (w * h) / 144;
+      const unit = pxApplyRounding((line.rate_sq_in ?? 0) * w * h, matrix.rounding_rule);
+      base = pxCents(unit * qty);
+    } else if (line.method === 'run_size') {
+      base = line.run_total ?? 0;
+    } else {
+      base = pxCents((line.price_each ?? 0) * qty);
+    }
+  }
+  const addons = [];
+  for (const key of config.addons || []) {
+    const addon = line?.addons.find(a => a.key === key);
+    if (!addon) return { ok: false, error: "One of the selected options isn't available." };
+    const amount = addon.unit === 'order' ? addon.price : addon.unit === 'sq_ft' ? addon.price * (sqFt ?? 0) * qty : addon.price * qty;
+    addons.push({ key, label: `${addon.group}: ${addon.label}`, amount: pxCents(amount) });
+  }
+  const addonTotal = addons.reduce((s, a) => s + a.amount, 0);
+  let turnaround = null;
+  if (config.turnaround) {
+    const t = line?.turnaround.find(x => x.key === config.turnaround);
+    if (!t) return { ok: false, error: "That turnaround isn't available." };
+    if (t.max_qty && qty > t.max_qty) return { ok: false, error: `${t.label} is only available up to ${t.max_qty} pieces.` };
+    turnaround = { key: t.key, label: t.label, amount: pxCents((base + addonTotal) * (t.surcharge_pct / 100)) };
+  }
+  let total = pxCents(base + addonTotal + (turnaround?.amount ?? 0));
+  let discount = 0;
+  if (matrix.sale) {
+    if (matrix.sale.kind === 'pct') discount = pxCents(total * (matrix.sale.pct / 100));
+    else if (matrix.method === 'flat' || !matrix.lines.length) discount = Math.max(0, pxCents(base - matrix.sale.price * qty));
+    total = pxCents(total - discount);
+  }
+  return { ok: true, unit: pxCents(total / qty), total, breakdown: { base, addons, turnaround, discount, line_id: line?.id ?? null, sq_ft: sqFt === null ? null : pxCents(sqFt) } };
+}
+// <<< pricing-port
+
+const designerUniq = arr => [...new Set(arr.filter(v => v !== null && v !== undefined && v !== ''))];
+const designerMoney = n => '$' + Number(n || 0).toFixed(2);
+function designerTitle(s) { return String(s || '').replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()); }
+function parseSizeLabel(label) {
+  const m = /(\d+(?:\.\d+)?)\s*(?:"|”|in\.?|inch(?:es)?)?\s*[x×X]\s*(\d+(?:\.\d+)?)/.exec(String(label || ''));
+  return m ? { w: Number(m[1]), h: Number(m[2]) } : null;
+}
+function isDoubleSidedSpec(spec) { return /\/\s*[1-9]|double|2.?sided|both/i.test(String(spec || '')); }
+
+function genRecord() {
+  if (!gen.productId) return null;
+  return designerProducts.find(p => p.id === gen.productId) || (activeProductRecord?.id === gen.productId ? activeProductRecord : null);
+}
+function genMatrix(rec = genRecord()) {
+  const m = rec?.pricing;
+  if (m && Array.isArray(m.lines)) return m;
+  return { method: 'flat', base_price: 0, rounding_rule: 'none', sale: null, lines: [], stocks: [], colorspecs: [], sizes: [] };
+}
+function genHasLines(m = genMatrix()) { return m.method !== 'flat' && m.lines.length > 0; }
+
+function genBaseSurfaces(rec = genRecord()) {
+  const list = (rec?.surfaces || []).filter(s => s && Number(s.width) > 0 && Number(s.height) > 0).map(s => ({ ...s, width: Number(s.width), height: Number(s.height) }));
+  if (list.length) return list;
+  let w = 12, h = 18;
+  const m = genMatrix(rec);
+  if (genHasLines(m)) {
+    if (m.method === 'sq_in') {
+      const l = m.lines[0];
+      w = Math.max(l.width_min || 12, Math.min(l.width_max || 24, 24));
+      h = Math.max(l.height_min || 12, Math.min(l.height_max || 18, 18));
+    } else {
+      const d = (m.sizes || []).map(parseSizeLabel).find(Boolean);
+      if (d) { w = d.w; h = d.h; }
+    }
+  }
+  return [{ key: 'front', label: 'Front', width: w, height: h, unit: 'in', shape: 'rect' }];
+}
+function genSurfaces(rec = genRecord()) {
+  const base = genBaseSurfaces(rec);
+  if (base.length === 1 && isDoubleSidedSpec(gen.colorspec)) return [...base, { ...base[0], key: 'back', label: 'Back' }];
+  return base;
+}
+function genSurface() {
+  const list = genSurfaces();
+  return list.find(s => s.key === gen.surfaceKey) || list[0];
+}
+function genIsCustomSize() {
+  const m = genMatrix();
+  if (genHasLines(m)) return m.method === 'sq_in';
+  const s = genBaseSurfaces()[0];
+  return !!(s && (s.min_width || s.max_width || s.min_height || s.max_height));
+}
+function genDims() {
+  const s = genSurface() || { width: 12, height: 18 };
+  if (genIsCustomSize() && gen.width > 0 && gen.height > 0) return { w: gen.width, h: gen.height };
+  if (gen.size) { const d = parseSizeLabel(gen.size); if (d) return d; }
+  return { w: s.width, h: s.height };
+}
+function genLinesFor(stock = gen.stock, colorspec = gen.colorspec) {
+  return genMatrix().lines.filter(l => pxMatches(stock, l.stock) && pxMatches(colorspec, l.colorspec));
+}
+function genSizeRange(lines = genLinesFor()) {
+  const s = genBaseSurfaces()[0] || {};
+  const mins = [], maxs = [], steps = [];
+  lines.forEach(l => {
+    if (l.width_min != null) mins.push(l.width_min); if (l.height_min != null) mins.push(l.height_min);
+    if (l.width_max != null) maxs.push(l.width_max); if (l.height_max != null) maxs.push(l.height_max);
+    if (l.size_step) steps.push(l.size_step);
+  });
+  let wMin = mins.length ? Math.min(...mins) : 1, wMax = maxs.length ? Math.max(...maxs) : 1200;
+  let hMin = wMin, hMax = wMax;
+  if (s.min_width) wMin = Math.max(wMin, s.min_width); if (s.max_width) wMax = Math.min(wMax, s.max_width);
+  if (s.min_height) hMin = Math.max(hMin, s.min_height); if (s.max_height) hMax = Math.min(hMax, s.max_height);
+  return { wMin, wMax, hMin, hMax, step: steps.length ? Math.min(...steps) : 1 };
+}
+function genClampSnap(v, min, max, step) {
+  let n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) n = min;
+  if (step > 0) n = Math.round(n / step) * step;
+  return Math.round(Math.min(max, Math.max(min, n)) * 1000) / 1000;
+}
+function genNearestSize(sizes) {
+  const s = genBaseSurfaces()[0];
+  if (!s) return sizes[0];
+  let best = sizes[0], bestScore = Infinity;
+  sizes.forEach(label => {
+    const d = parseSizeLabel(label);
+    if (!d) return;
+    const score = Math.min(Math.abs(d.w - s.width) + Math.abs(d.h - s.height), Math.abs(d.h - s.width) + Math.abs(d.w - s.height));
+    if (score < bestScore) { bestScore = score; best = label; }
+  });
+  return best;
+}
+
+function genConfig(withExtras = true) {
+  const m = genMatrix();
+  const d = genDims();
+  const c = { qty: Math.max(1, Math.floor(Number(gen.qty) || 1)), width: d.w, height: d.h };
+  if (gen.stock) c.stock = gen.stock;
+  if (gen.colorspec) c.colorspec = gen.colorspec;
+  if (m.method !== 'sq_in' && gen.size) c.size = gen.size;
+  if (withExtras) {
+    const add = Object.values(gen.addons || {}).filter(Boolean);
+    if (add.length) c.addons = add;
+    if (gen.turnaround) c.turnaround = gen.turnaround;
+  }
+  return c;
+}
+function genQuote() { return quoteProductPrice(genMatrix(), genConfig()); }
+function genDisplayTotal() { const q = genQuote(); return q.ok ? q.total : 0; }
+
+function genEnsureValid() {
+  const rec = genRecord();
+  if (!rec) return;
+  const m = genMatrix(rec);
+  const base = genBaseSurfaces(rec)[0];
+  if (genHasLines(m)) {
+    const stocks = designerUniq(m.lines.map(l => l.stock));
+    if (!stocks.length) gen.stock = null; else if (!stocks.includes(gen.stock)) gen.stock = stocks[0];
+    const cs = designerUniq(genLinesFor(gen.stock, null).map(l => l.colorspec));
+    if (!cs.length) gen.colorspec = null;
+    else if (!cs.includes(gen.colorspec)) gen.colorspec = (genPreferDouble && cs.find(isDoubleSidedSpec)) || cs.find(c => !isDoubleSidedSpec(c)) || cs[0];
+    const lines = genLinesFor();
+    if (m.method === 'sq_in') {
+      const r = genSizeRange(lines);
+      gen.width = genClampSnap(gen.width || base.width, r.wMin, r.wMax, r.step);
+      gen.height = genClampSnap(gen.height || base.height, r.hMin, r.hMax, r.step);
+      gen.size = null;
+      const qmin = lines.length ? Math.min(...lines.map(l => l.qty_from || 1)) : 1;
+      if (!gen.qty || gen.qty < qmin) gen.qty = qmin;
+    } else {
+      const sizes = designerUniq(lines.map(l => l.size_label));
+      if (!sizes.length) gen.size = null; else if (!sizes.includes(gen.size)) gen.size = genNearestSize(sizes);
+      const sized = lines.filter(l => pxMatches(gen.size, l.size_label));
+      if (m.method === 'run_size') {
+        const runs = designerUniq(sized.map(l => l.run_qty)).sort((a, b) => a - b);
+        if (runs.length && !runs.includes(gen.qty)) gen.qty = runs.find(r => r >= (gen.qty || 0)) || runs[runs.length - 1];
+      } else {
+        const qmin = sized.length ? Math.min(...sized.map(l => l.qty_from || 1)) : 1;
+        if (!gen.qty || gen.qty < qmin) gen.qty = qmin;
+      }
+    }
+    const picked = pxPickLine(m, genConfig(false));
+    if (picked && typeof picked === 'object') {
+      Object.keys(gen.addons || {}).forEach(group => {
+        if (!picked.addons.some(a => a.group === group && a.key === gen.addons[group])) delete gen.addons[group];
+      });
+      const tas = (picked.turnaround || []).filter(t => !t.max_qty || gen.qty <= t.max_qty);
+      if (gen.turnaround && !tas.some(t => t.key === gen.turnaround)) gen.turnaround = null;
+      if (!gen.turnaround && tas.length) {
+        const std = tas.find(t => !Number(t.surcharge_pct)) || tas.slice().sort((a, b) => a.surcharge_pct - b.surcharge_pct)[0];
+        gen.turnaround = std ? std.key : null;
+      }
+    } else {
+      gen.addons = {};
+      gen.turnaround = null;
+    }
+  } else {
+    gen.stock = null; gen.colorspec = null; gen.size = null; gen.addons = {}; gen.turnaround = null;
+    if (!gen.qty || gen.qty < 1) gen.qty = 1;
+    if (genIsCustomSize()) {
+      const r = genSizeRange([]);
+      gen.width = genClampSnap(gen.width || base.width, r.wMin, r.wMax, r.step);
+      gen.height = genClampSnap(gen.height || base.height, r.hMin, r.hMax, r.step);
+    }
+  }
+  const surfaces = genSurfaces(rec);
+  if (!surfaces.some(s => s.key === gen.surfaceKey)) gen.surfaceKey = surfaces[0].key;
+}
+
+function genStart(rec) {
+  if (!rec) return;
+  if (gen.productId !== rec.id) {
+    Object.assign(gen, { productId: rec.id, surfaceKey: null, width: null, height: null, stock: null, colorspec: null, size: null, qty: null, addons: {}, turnaround: null, surfaceSnapshots: {} });
+  }
+  activeProductRecord = rec;
+  currentProduct = 'gen';
+  genEnsureValid();
+  buildCanvas();
+  setTool('swap');
+}
+
+function selectDesignerProduct(id) {
+  const rec = designerProducts.find(p => p.id === id);
+  if (!rec) return;
+  const key = legacyKeyFor(rec);
+  activeProductRecord = rec;
+  if (key) { selectProduct(key); return; }
+  genStart(rec);
+}
+
+// Switch the canvas to another print surface, keeping each surface's layers.
+function genSetSurface(key) {
+  if (!isGeneric(currentProduct) || key === gen.surfaceKey) return;
+  if (!genSurfaces().some(s => s.key === key)) return;
+  gen.surfaceSnapshots[gen.surfaceKey] = snapshotDesign();
+  gen.surfaceKey = key;
+  layers = [];
+  selLayer = -1;
+  buildCanvas();
+  const snap = gen.surfaceSnapshots[key];
+  if (snap) restoreDesign(snap);
+  setTool('swap');
+}
+
+function genApply(mutate) {
+  const before = gen.surfaceKey;
+  mutate();
+  genEnsureValid();
+  if (gen.surfaceKey !== before) {
+    const next = gen.surfaceKey;
+    gen.surfaceKey = before;
+    if (genSurfaces().some(s => s.key === before)) { genSetSurface(next); return; }
+    gen.surfaceKey = next;
+  }
+  buildCanvas();
+  setTool('swap');
+}
+
+function genSetOption(kind, index) {
+  const o = genOptions();
+  genApply(() => {
+    if (kind === 'stock') gen.stock = o.stocks[index] ?? gen.stock;
+    else if (kind === 'colorspec') gen.colorspec = o.colorspecs[index] ?? gen.colorspec;
+    else if (kind === 'size') gen.size = o.sizes[index] ?? gen.size;
+    else if (kind === 'run') gen.qty = o.runs[index] ?? gen.qty;
+    else if (kind === 'turnaround') gen.turnaround = o.turnarounds[index]?.key ?? null;
+  });
+}
+function genSetAddon(groupIndex, optionIndex) {
+  const o = genOptions();
+  const g = o.groups[groupIndex];
+  if (!g) return;
+  genApply(() => {
+    if (optionIndex < 0) delete gen.addons[g.group];
+    else gen.addons[g.group] = g.options[optionIndex]?.key;
+  });
+}
+function genSetNumber(kind, value) {
+  genApply(() => {
+    const n = Number(value);
+    if (kind === 'qty') gen.qty = Math.max(1, Math.floor(n) || 1);
+    else if (kind === 'width') gen.width = n;
+    else if (kind === 'height') gen.height = n;
+  });
+}
+function genSwapOrientation() { genApply(() => { const w = gen.width; gen.width = gen.height; gen.height = w; }); }
+
+function genOptions() {
+  const m = genMatrix();
+  const lines = m.lines || [];
+  const out = { m, stocks: [], colorspecs: [], sizes: [], runs: [], qtyTiers: [], line: null, groups: [], turnarounds: [], range: null };
+  if (!genHasLines(m)) {
+    if (genIsCustomSize()) out.range = genSizeRange([]);
+    return out;
+  }
+  out.stocks = designerUniq(lines.map(l => l.stock));
+  out.colorspecs = designerUniq(genLinesFor(gen.stock, null).map(l => l.colorspec));
+  const L2 = genLinesFor();
+  if (m.method === 'sq_in') out.range = genSizeRange(L2);
+  else out.sizes = designerUniq(L2.map(l => l.size_label));
+  const L3 = m.method === 'sq_in' ? L2 : L2.filter(l => pxMatches(gen.size, l.size_label));
+  if (m.method === 'run_size') out.runs = designerUniq(L3.map(l => l.run_qty)).sort((a, b) => a - b);
+  else out.qtyTiers = designerUniq(L3.map(l => l.qty_from || 1)).sort((a, b) => a - b).slice(0, 8);
+  const picked = pxPickLine(m, genConfig(false));
+  if (picked && typeof picked === 'object') {
+    out.line = picked;
+    designerUniq(picked.addons.map(a => a.group)).forEach(group => out.groups.push({ group, options: picked.addons.filter(a => a.group === group) }));
+    out.turnarounds = (picked.turnaround || []).filter(t => !t.max_qty || gen.qty <= t.max_qty);
+  }
+  return out;
+}
+
+function genSummary() {
+  const d = genDims();
+  const parts = [`${+d.w.toFixed(3)}×${+d.h.toFixed(3)} in`];
+  if (gen.stock) parts.push(gen.stock);
+  if (gen.colorspec) parts.push(gen.colorspec);
+  const line = genOptions().line;
+  Object.values(gen.addons || {}).forEach(key => { const a = line?.addons.find(x => x.key === key); if (a) parts.push(`${a.group}: ${a.label}`); });
+  if (gen.turnaround) { const t = line?.turnaround.find(x => x.key === gen.turnaround); if (t) parts.push(t.label); }
+  return parts.join(' · ');
+}
+
+// ── Generic canvas ──
+function genGeometry() {
+  const rec = genRecord();
+  const { w, h } = genDims();
+  const maxW = 460, maxH = 330;
+  const ppi = Math.min(maxW / w, maxH / h);
+  const cw = Math.max(40, Math.round(w * ppi)), ch = Math.max(40, Math.round(h * ppi));
+  const c = rec?.constraints || { bleed_in: 0.125, safe_in: 0.125, min_dpi: 150 };
+  const bleed = c.bleed_in > 0 ? Math.max(2, c.bleed_in * ppi) : 0;
+  const safe = c.safe_in > 0 ? Math.max(2, Math.min(c.safe_in * ppi, Math.min(cw, ch) / 3)) : 0;
+  return { w, h, ppi, cw, ch, bleed, safe, pad: Math.max(8, Math.ceil(bleed) + 3), shape: genSurface()?.shape || 'rect', constraints: c };
+}
+function genShapePath(shape, cw, ch) {
+  if (shape === 'rounded') {
+    const r = Math.min(cw, ch) * 0.06;
+    return `M${r},0 H${cw - r} A${r},${r} 0 0 1 ${cw},${r} V${ch - r} A${r},${r} 0 0 1 ${cw - r},${ch} H${r} A${r},${r} 0 0 1 0,${ch - r} V${r} A${r},${r} 0 0 1 ${r},0 Z`;
+  }
+  if (shape === 'circle') return `M0,${ch / 2} A${cw / 2},${ch / 2} 0 1 0 ${cw},${ch / 2} A${cw / 2},${ch / 2} 0 1 0 0,${ch / 2} Z`;
+  if (shape === 'pennant') return `M0,0 L${cw},${ch / 2} L0,${ch} Z`;
+  if (shape === 'feather') return `M0,${ch} L0,${ch * 0.03} C${cw * 0.55},${-ch * 0.01} ${cw},${ch * 0.1} ${cw},${ch * 0.3} L${cw},${ch * 0.96} Q${cw * 0.5},${ch * 1.01} 0,${ch} Z`;
+  if (shape === 'teardrop') return `M0,${ch} L0,${ch * 0.3} C0,${ch * 0.04} ${cw * 0.62},0 ${cw},${ch * 0.12} C${cw * 0.97},${ch * 0.55} ${cw * 0.55},${ch * 0.86} 0,${ch} Z`;
+  return `M0,0 H${cw} V${ch} H0 Z`;
+}
+function genScaleAbout(cw, ch, delta) {
+  const sx = Math.max(0.05, (cw + 2 * delta) / cw), sy = Math.max(0.05, (ch + 2 * delta) / ch);
+  return `translate(${cw / 2} ${ch / 2}) scale(${sx} ${sy}) translate(${-cw / 2} ${-ch / 2})`;
+}
+function genMaterialLook(rec) {
+  const words = `${gen.stock || ''} ${rec?.name || ''} ${rec?.category || ''}`.toLowerCase();
+  if (/coroplast|corrugated|yard sign/.test(words)) return { fill: '#f5f5f5', defs: '<pattern id="gen-tex" width="6" height="10" patternUnits="userSpaceOnUse"><line x1="3" y1="0" x2="3" y2="10" stroke="rgba(0,0,0,0.04)" stroke-width="1"/></pattern>' };
+  if (/mesh/.test(words)) return { fill: '#f4f4f4', defs: '<pattern id="gen-tex" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r=".7" fill="rgba(0,0,0,0.08)"/></pattern>' };
+  if (/alumin|metal|dibond|acm/.test(words)) return { fill: 'url(#gen-al)', defs: '<linearGradient id="gen-al" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#f0f0f0"/><stop offset="50%" stop-color="#e0e0e0"/><stop offset="100%" stop-color="#ebebeb"/></linearGradient>' };
+  if (/fabric|polyester|flag|tension|canvas/.test(words)) return { fill: '#fbfaf7', defs: '<pattern id="gen-tex" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0,2 H4 M2,0 V4" stroke="rgba(0,0,0,0.035)" stroke-width=".6"/></pattern>' };
+  if (/kraft/.test(words)) return { fill: '#e8d8b8', defs: '' };
+  return { fill: '#ffffff', defs: '' };
+}
+function getGenericPrintArea() {
+  const g = genGeometry();
+  return { ox: 0, oy: 0, ix: 0, iy: 0, iw: g.cw, ih: g.ch };
+}
+function buildGenericSVG(surface = genSurface()) {
+  const rec = genRecord();
+  const g = genGeometry();
+  const { cw, ch, bleed, safe, pad } = g;
+  const d = genShapePath(g.shape, cw, ch);
+  const look = genMaterialLook(rec);
+  const svgEl = document.getElementById('card-svg');
+  const vbW = cw + pad * 2, vbH = ch + pad * 2;
+  svgEl.setAttribute('viewBox', `${-pad} ${-pad} ${vbW} ${vbH}`);
+  svgEl.setAttribute('width', String(vbW)); svgEl.setAttribute('height', String(vbH));
+  svgEl.style.filter = 'drop-shadow(0 8px 28px rgba(0,0,0,0.2))';
+  const sizeText = `${+g.w.toFixed(2)}" × ${+g.h.toFixed(2)}"`;
+  const sub = [sizeText, surface && genSurfaces().length > 1 ? surface.label : null, gen.stock].filter(Boolean).join('  ·  ');
+  svgEl.innerHTML = `
+    <defs>${look.defs}
+      <clipPath id="gen-clip"><path d="${d}"/></clipPath>
+      <clipPath id="gen-clip-bleed"><path d="${d}" transform="${genScaleAbout(cw, ch, bleed)}"/></clipPath>
+    </defs>
+    ${bleed ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, bleed)}" fill="#ffd7d7" opacity=".28"/>` : ''}
+    <path d="${d}" fill="${look.fill}"/>
+    ${look.defs.includes('gen-tex') ? `<path d="${d}" fill="url(#gen-tex)"/>` : ''}
+    ${bleed ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, bleed)}" fill="none" stroke="#ff9999" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" opacity=".7"/>` : ''}
+    ${safe ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, -safe)}" fill="none" stroke="#93c5fd" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" opacity=".8"/>` : ''}
+    <g id="canvas-design" clip-path="url(#${bleed ? 'gen-clip-bleed' : 'gen-clip'})"></g>
+    <g id="gen-placeholder">
+      <text x="${cw / 2}" y="${ch / 2 - 8}" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(10, Math.min(16, cw * .065))}" fill="#b0b0b0" font-weight="500">Add your design</text>
+      <text x="${cw / 2}" y="${ch / 2 + 12}" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(8, Math.min(12, cw * .04))}" fill="#c8c8c8">${escapeHtml(sub)}</text>
+    </g>
+    <path class="dz-guide" d="${d}" fill="none" stroke="#d0d0d0" stroke-width="1"/>`;
+  updateSizeLabel();
+}
+
+function genSizeLabelText() {
+  const d = genDims();
+  const parts = [`${+d.w.toFixed(2)}" × ${+d.h.toFixed(2)}"`];
+  const s = genSurface();
+  if (genSurfaces().length > 1 && s) parts.push(s.label);
+  if (gen.stock) parts.push(gen.stock);
+  if (gen.colorspec) parts.push(gen.colorspec);
+  parts.push(`Qty ${gen.qty || 1}`);
+  return parts.join('  ·  ');
+}
+
+function genSpecsText() {
+  const rec = genRecord();
+  const g = genGeometry();
+  const q = genQuote();
+  const o = genOptions();
+  const addons = Object.values(gen.addons || {}).map(k => o.line?.addons.find(a => a.key === k)).filter(Boolean).map(a => `${a.group}: ${a.label}`);
+  const ta = gen.turnaround ? o.line?.turnaround.find(t => t.key === gen.turnaround)?.label : null;
+  return `${rec?.name || 'Product'} Specs\n\nSize: ${+g.w.toFixed(3)}" × ${+g.h.toFixed(3)}"${genSurfaces().length > 1 ? `\nSurfaces: ${genSurfaces().map(s => s.label).join(', ')}` : ''}${gen.stock ? `\nMaterial: ${gen.stock}` : ''}${gen.colorspec ? `\nPrint: ${gen.colorspec}` : ''}\nQuantity: ${gen.qty}${addons.length ? `\nOptions: ${addons.join(', ')}` : ''}${ta ? `\nTurnaround: ${ta}` : ''}\n\nBleed: ${g.constraints.bleed_in}"  ·  Safe area: ${g.constraints.safe_in}"  ·  Min. resolution: ${g.constraints.min_dpi} DPI\n\n${q.ok ? `Total: ${designerMoney(q.total)}` : q.error}`;
+}
+
+// ── Generic option panel ──
+function renderGeneric() {
+  const rec = genRecord();
+  if (!rec) return renderProductPicker();
+  const sec = (t, b, o = true) => `<div class="cfg-section"><div class="cfg-header${o ? ' open' : ''}" onclick="toggleSection(this)"><span>${t}</span><svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></div><div class="cfg-body" style="${o ? '' : 'display:none'}">${b}</div></div>`;
+  const choice = (active, onclick, label, sub = '', right = '') => `<button onclick="${onclick}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1.5px solid ${active ? '#2563eb' : '#e4e4e7'};border-radius:7px;background:${active ? '#eff6ff' : 'white'};cursor:pointer;width:100%;text-align:left;transition:all .12s;"><div><div style="font-size:12px;font-weight:600;color:#18181b;">${escapeHtml(label)}</div>${sub ? `<div style="font-size:10px;color:#a1a1aa;margin-top:1px;">${escapeHtml(sub)}</div>` : ''}</div>${right ? `<span style="font-size:11px;font-weight:600;color:#52525b;white-space:nowrap;">${escapeHtml(right)}</span>` : ''}</button>`;
+  const list = items => `<div style="display:flex;flex-direction:column;gap:5px;">${items.join('')}</div>`;
+  const inp = 'width:100%;font-size:13px;border:1.5px solid #e4e4e7;border-radius:6px;padding:7px 10px;outline:none;box-sizing:border-box;';
+  const lbl = 'font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;';
+  const o = genOptions();
+  const m = o.m;
+  const q = genQuote();
+  const d = genDims();
+  const surfaces = genSurfaces();
+  const g = genGeometry();
+  const parts = [];
+
+  if (surfaces.length > 1) {
+    parts.push(sec('Side / Surface', `<div style="display:flex;gap:6px;flex-wrap:wrap;">${surfaces.map((s, si) => `<button onclick="genSetSurface(genSurfaces()[${si}].key)" class="opt-btn${s.key === gen.surfaceKey ? ' active' : ''}" style="flex:1;min-width:70px;">${escapeHtml(s.label)}</button>`).join('')}</div><div style="font-size:10.5px;color:#71717a;margin-top:6px;">Each side has its own layers.</div>`));
+  }
+
+  if (o.range) {
+    const r = o.range;
+    parts.push(sec('Size', `
+      <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;margin-bottom:8px;">
+        <div><div style="${lbl}">Width (in)</div><input type="number" min="${r.wMin}" max="${r.wMax}" step="${r.step}" value="${d.w}" onchange="genSetNumber('width', this.value)" style="${inp}"></div>
+        <div><div style="${lbl}">Height (in)</div><input type="number" min="${r.hMin}" max="${r.hMax}" step="${r.step}" value="${d.h}" onchange="genSetNumber('height', this.value)" style="${inp}"></div>
+        <button onclick="genSwapOrientation()" title="Swap width and height" class="opt-btn" style="padding:7px 9px;">⇄</button>
+      </div>
+      <div style="font-size:11px;color:#71717a;background:#f4f4f5;border-radius:5px;padding:6px 9px;">${+d.w.toFixed(2)}" × ${+d.h.toFixed(2)}" = ${((d.w * d.h) / 144).toFixed(2)} ft² · ${r.wMin}–${r.wMax}" range${r.step && r.step !== 1 ? `, ${r.step}" steps` : ''}</div>`));
+  } else if (o.sizes.length) {
+    parts.push(sec('Size', list(o.sizes.map((s, i) => choice(s === gen.size, `genSetOption('size', ${i})`, s)))));
+  } else {
+    parts.push(sec('Size', `<div style="font-size:12px;color:#52525b;">${+d.w.toFixed(2)}" × ${+d.h.toFixed(2)}"</div>`));
+  }
+
+  if (o.stocks.length > 1 || (o.stocks.length === 1 && o.stocks[0])) {
+    parts.push(sec('Material', list(o.stocks.map((s, i) => choice(s === gen.stock, `genSetOption('stock', ${i})`, s)))));
+  }
+  if (o.colorspecs.length) {
+    parts.push(sec('Printed Sides', list(o.colorspecs.map((c, i) => choice(c === gen.colorspec, `genSetOption('colorspec', ${i})`, c, isDoubleSidedSpec(c) ? 'Printed front and back' : 'Printed on the front')))));
+  }
+
+  if (o.runs.length) {
+    parts.push(sec('Quantity', `<select onchange="genSetOption('run', this.selectedIndex)" style="width:100%;font-size:12.5px;border:1.5px solid #e4e4e7;border-radius:6px;padding:7px 10px;outline:none;background:white;">${o.runs.map(r => {
+      const rq = quoteProductPrice(m, { ...genConfig(), qty: r });
+      return `<option${r === gen.qty ? ' selected' : ''}>${r.toLocaleString()}${rq.ok ? ` — ${designerMoney(rq.total)}` : ''}</option>`;
+    }).join('')}</select>`));
+  } else {
+    const tiers = o.qtyTiers.length > 1 ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;">${o.qtyTiers.map(t => `<button onclick="genSetNumber('qty', ${t})" class="opt-btn${t === gen.qty ? ' active' : ''}" style="font-size:11px;padding:4px 8px;">${t}+</button>`).join('')}</div>` : '';
+    parts.push(sec('Quantity', `<input type="number" min="1" step="1" value="${gen.qty || 1}" onchange="genSetNumber('qty', this.value)" style="${inp}">${tiers}`));
+  }
+
+  if (o.groups.length) {
+    parts.push(sec('Options', o.groups.map((grp, gi) => `
+      <div style="${lbl}margin-top:${gi ? 10 : 0}px;">${escapeHtml(grp.group)}</div>
+      ${list([choice(!gen.addons[grp.group], `genSetAddon(${gi}, -1)`, 'None'), ...grp.options.map((a, ai) => choice(gen.addons[grp.group] === a.key, `genSetAddon(${gi}, ${ai})`, a.label, '', `+${designerMoney(a.price)}${a.unit === 'each' ? ' ea' : a.unit === 'sq_ft' ? '/ft²' : ''}`))])}`).join('')));
+  }
+  if (o.turnarounds.length) {
+    parts.push(sec('Turnaround', list(o.turnarounds.map((t, i) => choice(t.key === gen.turnaround, `genSetOption('turnaround', ${i})`, t.label, t.max_qty ? `Up to ${t.max_qty} pieces` : '', Number(t.surcharge_pct) ? `+${t.surcharge_pct}%` : 'Included')))));
+  }
+
+  const px = `${Math.round(d.w * g.constraints.min_dpi).toLocaleString()} × ${Math.round(d.h * g.constraints.min_dpi).toLocaleString()} px`;
+  const breakdown = q.ok ? `
+      <div class="price-row"><span>Base${q.breakdown.sq_ft ? ` (${q.breakdown.sq_ft} ft² each)` : ''}</span><span>${designerMoney(q.breakdown.base)}</span></div>
+      ${q.breakdown.addons.map(a => `<div class="price-row"><span>${escapeHtml(a.label)}</span><span>+${designerMoney(a.amount)}</span></div>`).join('')}
+      ${q.breakdown.turnaround && q.breakdown.turnaround.amount ? `<div class="price-row"><span>${escapeHtml(q.breakdown.turnaround.label)}</span><span>+${designerMoney(q.breakdown.turnaround.amount)}</span></div>` : ''}
+      ${q.breakdown.discount ? `<div class="price-row"><span>Sale</span><span>−${designerMoney(q.breakdown.discount)}</span></div>` : ''}
+      ${gen.qty > 1 ? `<div class="price-row"><span>Each</span><span>${designerMoney(q.unit)}</span></div>` : ''}
+      <div class="price-row total"><span>Total</span><span>${designerMoney(q.total)}</span></div>`
+    : `<div style="font-size:12px;color:#dc2626;background:#fef2f2;border-radius:6px;padding:8px 10px;">${escapeHtml(q.error)}</div>`;
+
+  return `
+    <div style="padding:10px 12px;border-bottom:1px solid #f0f0f0;display:flex;align-items:center;gap:8px;flex-shrink:0;">
+      <button onclick="showProductPicker()" style="display:flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;color:#2563eb;background:none;border:none;cursor:pointer;padding:0;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>Products</button>
+      <span style="color:#d4d4d8;">›</span><span style="font-size:11.5px;font-weight:600;color:#18181b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(rec.name)}</span>
+    </div>
+    <div style="flex:1;overflow-y:auto;" class="thin-scroll">
+      ${parts.join('')}
+      <div style="padding:8px 12px;font-size:10.5px;color:#71717a;line-height:1.45;">Keep text inside the blue safe area and extend backgrounds to the red bleed line. For sharp prints, full-size images should be at least ${px} (${g.constraints.min_dpi} DPI).</div>
+      <div style="padding:12px;background:#fafafa;border-top:1px solid #f0f0f0;margin-top:4px;">
+        <div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">Price Breakdown</div>
+        ${breakdown}
+      </div>
+      <div style="padding:10px 12px 6px;"><button onclick="handleDone()" ${q.ok ? '' : 'disabled'} style="width:100%;padding:10px;border-radius:7px;font-size:13.5px;font-weight:700;background:${q.ok ? '#18181b' : '#a1a1aa'};color:white;border:none;cursor:${q.ok ? 'pointer' : 'not-allowed'};">Add to Cart${q.ok ? ` — ${designerMoney(q.total)}` : ''}</button></div>
+      <div style="padding:0 12px 16px;"><button onclick="openMockupPanel()" style="width:100%;padding:9px;border-radius:7px;font-size:12.5px;font-weight:600;background:white;color:#18181b;border:1.5px solid #e4e4e7;cursor:pointer;">✨ Photorealistic mockup</button></div>
+    </div>`;
+}
+
+// ── Data-driven product picker ──
+function designerPickerCards(query = designerPickerQuery) {
+  const q = String(query || '').trim().toLowerCase();
+  const matches = designerProducts.filter(p => !q || `${p.name} ${p.category || ''} ${p.slug} ${p.sku}`.toLowerCase().includes(q));
+  const groups = new Map();
+  matches.forEach(p => {
+    const cat = designerTitle(p.category || 'Other');
+    if (!groups.has(cat)) groups.set(cat, []);
+    groups.get(cat).push(p);
+  });
+  const hatInCatalog = designerProducts.some(p => legacyKeyFor(p) === 'hat');
+  const showHat = !hatInCatalog && (!q || 'hat designer snapback trucker beanie cap'.includes(q));
+  if (!matches.length && !showHat) return `<div style="padding:24px 8px;text-align:center;font-size:12px;color:#71717a;">No products match “${escapeHtml(query)}”.</div>`;
+  const card = p => `
+    <button onclick="selectDesignerProduct('${p.id}')" style="display:flex;flex-direction:column;border:1.5px solid #e4e4e7;border-radius:9px;background:white;cursor:pointer;overflow:hidden;text-align:left;padding:0;transition:border-color .12s;" onmouseover="this.style.borderColor='#93c5fd'" onmouseout="this.style.borderColor='#e4e4e7'">
+      <div style="aspect-ratio:4/3;width:100%;background:#f4f4f5;display:flex;align-items:center;justify-content:center;overflow:hidden;">
+        ${p.image_url ? `<img src="${escapeHtml(p.image_url)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;">` : `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#d4d4d8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`}
+      </div>
+      <div style="padding:7px 8px 8px;">
+        <div style="font-size:11.5px;font-weight:600;color:#18181b;line-height:1.25;">${escapeHtml(p.name)}</div>
+        <div style="font-size:10.5px;color:#71717a;margin-top:2px;">${p.from_price != null ? `From ${designerMoney(p.from_price)}` : 'Custom quote'}</div>
+      </div>
+    </button>`;
+  let html = '';
+  for (const [cat, items] of groups) {
+    html += `<div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin:12px 2px 6px;">${escapeHtml(cat)}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${items.map(card).join('')}</div>`;
+  }
+  if (showHat) {
+    html += `<div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin:12px 2px 6px;">Apparel</div>
+      <button onclick="activeProductRecord=null;selectProduct('standard-snapback')" style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1.5px solid #e4e4e7;border-radius:9px;background:white;cursor:pointer;width:100%;text-align:left;">
+        <svg viewBox="0 0 44 34" style="width:40px;height:30px;flex-shrink:0;"><path d="M8,21 C9,8 16,4 22,4 C30,4 36,8 37,21 Z" fill="#18181b"/><path d="M9,21 C16,26 29,26 36,21 L43,27 C34,32 10,32 1,27 Z" fill="#18181b"/></svg>
+        <div><div style="font-size:12px;font-weight:600;color:#18181b;">Hat Designer</div><div style="font-size:10.5px;color:#71717a;">Snapbacks, truckers, beanies &amp; more</div></div>
+      </button>`;
+  }
+  return html;
+}
+function designerPickerSearch(value) {
+  designerPickerQuery = value;
+  const grid = document.getElementById('designer-picker-grid');
+  if (grid) grid.innerHTML = designerPickerCards(value);
+}
+function renderDataProductPicker() {
+  return `
+    <div style="padding:14px 12px 10px;border-bottom:1px solid #f0f0f0;">
+      <div style="font-size:13.5px;font-weight:700;color:#18181b;margin-bottom:3px;">Choose a Product</div>
+      <div style="font-size:11px;color:#71717a;margin-bottom:9px;">Select what you'd like to customize</div>
+      <input type="search" placeholder="Search products…" value="${escapeHtml(designerPickerQuery)}" oninput="designerPickerSearch(this.value)" style="width:100%;font-size:12.5px;border:1.5px solid #e4e4e7;border-radius:7px;padding:7px 10px;outline:none;box-sizing:border-box;">
+    </div>
+    <div id="designer-picker-grid" style="padding:0 10px 14px;">${designerPickerCards()}</div>`;
+}
+
+// ── Cart lines (all products) ──
+function designerHash(text) {
+  let h = 0x811c9dc5;
+  const s = String(text || '');
+  for (let i = 0; i < s.length; i += 1) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+const DESIGNER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function designerDraftPreviewUrl() {
+  return mockupState.cartPreviewUrl || mockupState.latestUrl || activeDraftPreviewUrl || undefined;
+}
+
+// Save (or update) the current design as a draft without changing the panel. Returns the draft id, or null for guests.
+async function ensureDraftSaved() {
+  const token = getCustomerAccessToken();
+  if (!token) return null;
+  const title = document.getElementById('save-title')?.value || `${designerProductLabel()} design`;
+  const response = await fetch('/api/dashboard/customer/design-drafts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      id: DESIGNER_UUID.test(String(activeDesignDraftId || '')) ? activeDesignDraftId : undefined,
+      title,
+      product_id: designerCurrentProductId(),
+      product_key: currentProduct || 'custom',
+      product_label: designerProductLabel(),
+      status: 'draft',
+      state: designerStatePayload(),
+      preview_svg: currentPreviewSvg(),
+      preview_image_url: designerDraftPreviewUrl()
+    })
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || 'Could not save design.');
+  activeDesignDraftId = payload.draft?.id || activeDesignDraftId;
+  if (payload.draft) savedDesigns = [payload.draft, ...savedDesigns.filter(d => d.id !== payload.draft.id)];
+  return DESIGNER_UUID.test(String(activeDesignDraftId || '')) ? activeDesignDraftId : null;
+}
+
+async function designerPushCartLine(rec, line) {
+  let draftId = null;
+  if (getCustomerAccessToken() && layers.length) {
+    try { draftId = await ensureDraftSaved(); } catch (error) { console.warn('Could not save the design draft for the cart line.', error); }
+  }
+  const mockupUrl = mockupState.cartPreviewUrl || mockupState.latestUrl || null;
+  const lineId = `${rec.id}:${designerHash(JSON.stringify({ c: line.config, d: draftId, a: draftId ? null : designerHash(currentPreviewSvg()) }))}`;
+  dnAddToCart({
+    product_id: rec.id,
+    sku: rec.sku || line.sku,
+    name: line.name,
+    unit_price: Number(line.unit_price) || 0,
+    quantity: line.quantity,
+    image: mockupUrl || rec.image_url || null,
+    line_id: lineId,
+    config: line.config,
+    summary: line.summary,
+    design_draft_id: draftId,
+    mockup_url: mockupUrl,
+    // Runs and packs: the quantity is what's being bought, so the cart can't step it.
+    lock_quantity: line.lock_quantity || undefined
+  });
+  if (!getCustomerAccessToken() && layers.length) dnToast('Added to cart. Sign in to save your design with your order.', 'info', 4500);
+}
+
+async function designerAddGenericToCart() {
+  if (designerCartBusy) return;
+  const rec = genRecord();
+  if (!rec) return;
+  const q = genQuote();
+  if (!q.ok) { dnToast(q.error, 'error', 4500); return; }
+  designerCartBusy = true;
+  try {
+    await designerPushCartLine(rec, { name: rec.name, sku: rec.sku, unit_price: q.unit, quantity: genConfig().qty, config: genConfig(), summary: genSummary(), lock_quantity: rec.pricing?.method === 'run_size' });
+  } finally { designerCartBusy = false; }
+}
+
+// Legacy products: their selections, mapped onto the product's price matrix when it has one.
+function legacySelection(key) {
+  const sel = { qty: 1, w: null, h: null, stock: [], sides: null, addons: [], pack: false, material: null };
+  if (key === 'bc') { const s = SIZES[bc.size]; Object.assign(sel, { qty: bc.quantity, w: s?.w, h: s?.h, stock: [bc.thickness, bc.paper, bc.finish], sides: bc.sides === 'both' ? 'double' : 'single', pack: true, material: `${bc.thickness} ${bc.paper} ${bc.finish}` }); }
+  else if (key === 'wa') { const s = WA_SIZES[wa.size]; Object.assign(sel, { qty: wa.quantity, w: s?.w, h: s?.h, stock: [wa.frameMaterial], material: `${wa.frameColor} ${wa.frameMaterial} frame` }); }
+  else if (key === 'bn') Object.assign(sel, { qty: bn.quantity, w: bn.w, h: bn.h, stock: [bn.material], addons: [bn.finish], material: bn.material });
+  else if (key === 'rs') { const s = RS_SIZES[rs.size]; Object.assign(sel, { qty: rs.quantity, w: s?.w, h: s?.h, stock: [rs.material], sides: rs.sides === 'double' ? 'double' : 'single', material: rs.material }); }
+  else if (key === 'af') { const s = AF_SIZES[af.size]; Object.assign(sel, { qty: af.quantity, w: s?.w, h: s?.h, stock: [af.insertType], sides: af.sides === 'double' ? 'double' : 'single', material: `${af.insertType} insert` }); }
+  else if (key === 'fl') { const s = FL_SIZES[fl.size]; Object.assign(sel, { qty: fl.quantity, w: s?.w, h: s?.h, sides: fl.sides === 'double' ? 'double' : 'single', addons: [fl.base], material: 'fabric' }); }
+  else if (key === 'po') { const s = PO_SIZES[po.size]; Object.assign(sel, { qty: po.quantity, w: s?.w, h: s?.h, stock: [po.finish], material: `${po.finish} poster paper` }); }
+  else if (key === 'bb') { const s = BB_IMPRINT[bb.imprint]; Object.assign(sel, { qty: bb.quantity, w: s?.w, h: s?.h, stock: [bb.color, bb.imprint], material: `${bb.color} aluminum bottle` }); }
+  else if (key === 'hat') { const z = getHatZone(); Object.assign(sel, { qty: Math.max(1, Number(hat.quantity) || 1), w: z?.maxWidthInches, h: z?.maxHeightInches, material: hat.baseColor }); }
+  return sel;
+}
+function legacyLocalTotal(key) {
+  return ({ hat: calcHatPrice, wa: calcWaPrice, bn: calcBnPrice, rs: calcRsPrice, af: calcAfPrice, fl: calcFlPrice, po: calcPoPrice, bb: calcBbPrice }[key] || calcPrice)();
+}
+function legacyPriceConfig(key, rec) {
+  const sel = legacySelection(key);
+  const m = rec?.pricing;
+  if (!m || m.method === 'flat' || !Array.isArray(m.lines) || !m.lines.length) {
+    // No vendor matrix: the flat price applies per piece. Business cards are
+    // sold in packs: the line quantity is the pack size (250, 500…) and checkout
+    // charges that pack's price (app/api/checkout/order/route.ts).
+    // Flat products: quote the product's own price exactly as checkout will
+    // (base_price × qty, plus any sale), not the designer's local estimate.
+    const quote = !sel.pack && m ? quoteProductPrice(m, { qty: sel.qty }) : null;
+    return { config: { qty: sel.qty }, quote, divisor: sel.qty, pack: sel.pack };
+  }
+  const hint = (values, words) => values.find(v => words.some(w => w && String(v).toLowerCase().includes(String(w).toLowerCase()))) || null;
+  const config = { qty: sel.qty };
+  const stocks = designerUniq(m.lines.map(l => l.stock));
+  if (stocks.length) config.stock = hint(stocks, sel.stock) || stocks[0];
+  const specs = designerUniq(m.lines.filter(l => pxMatches(config.stock, l.stock)).map(l => l.colorspec));
+  if (specs.length) config.colorspec = (sel.sides === 'double' ? specs.find(isDoubleSidedSpec) : sel.sides === 'single' ? specs.find(s => !isDoubleSidedSpec(s)) : null) || specs[0];
+  const lines = m.lines.filter(l => pxMatches(config.stock, l.stock) && pxMatches(config.colorspec, l.colorspec));
+  if (m.method === 'sq_in') {
+    config.width = sel.w; config.height = sel.h;
+  } else {
+    const sizes = designerUniq(lines.map(l => l.size_label));
+    if (sizes.length) {
+      let best = sizes[0], score = Infinity;
+      sizes.forEach(label => {
+        const d = parseSizeLabel(label);
+        if (!d || !sel.w || !sel.h) return;
+        const sc = Math.min(Math.abs(d.w - sel.w) + Math.abs(d.h - sel.h), Math.abs(d.h - sel.w) + Math.abs(d.w - sel.h));
+        if (sc < score) { score = sc; best = label; }
+      });
+      config.size = best;
+    }
+    if (m.method === 'run_size') {
+      const runs = designerUniq(lines.filter(l => pxMatches(config.size, l.size_label)).map(l => l.run_qty)).sort((a, b) => a - b);
+      if (runs.length && !runs.includes(config.qty)) config.qty = runs.find(r => r >= config.qty) || runs[runs.length - 1];
+    }
+  }
+  const picked = pxPickLine(m, config);
+  if (picked && typeof picked === 'object' && sel.addons.length) {
+    const keys = [];
+    const groups = new Set();
+    sel.addons.forEach(word => {
+      const a = picked.addons.find(x => !groups.has(x.group) && `${x.key} ${x.label}`.toLowerCase().includes(String(word || '').toLowerCase().replace(/-/g, ' ')));
+      if (a) { keys.push(a.key); groups.add(a.group); }
+    });
+    if (keys.length) config.addons = keys;
+  }
+  const quote = quoteProductPrice(m, config);
+  return { config, quote, divisor: config.qty };
+}
+
+async function designerAddLegacyToCart(key, item) {
+  if (designerCartBusy) return;
+  designerCartBusy = true;
+  try {
+    if (designerCatalogStatus !== 'ready') await loadDesignerCatalog(true);
+    const rec = designerRecordForKey(key);
+    if (!rec) {
+      dnToast(`${designerProductLabel()} can't be ordered online yet. Please contact us for a quote.`, 'error', 5000);
+      return;
+    }
+    const mapped = legacyPriceConfig(key, rec);
+    if (mapped.quote && !mapped.quote.ok) {
+      dnToast(`This configuration isn't available online: ${mapped.quote.error}`, 'error', 5000);
+      return;
+    }
+    let unit = mapped.quote ? mapped.quote.unit : +(legacyLocalTotal(key) / Math.max(1, mapped.divisor)).toFixed(2);
+    if (mapped.pack) {
+      // Price the pack exactly as checkout will (retail pack totals; never cost).
+      let packs = [];
+      try {
+        const res = await fetch(`/api/products/options?product_id=${encodeURIComponent(rec.id)}&group=quantity`);
+        if (res.ok) packs = (await res.json()).options || [];
+      } catch (error) { console.warn('Could not load pack prices.', error); }
+      if (packs.length) {
+        const pack = packs.find(p => Number(p.option_key) === mapped.config.qty);
+        if (!pack || !Number(pack.pack_total)) {
+          const sizes = packs.map(p => Number(p.option_key)).filter(Boolean).sort((a, b) => a - b).join(', ');
+          dnToast(`${rec.name} comes in packs of ${sizes}. Please choose one of those quantities.`, 'error', 5000);
+          return;
+        }
+        unit = +(Number(pack.pack_total) / mapped.config.qty).toFixed(4);
+      }
+    }
+    const summary = String(item.name || '').split(' — ').slice(1).join(' — ') || designerProductLabel();
+    await designerPushCartLine(rec, {
+      name: item.name || rec.name,
+      sku: item.sku,
+      unit_price: unit,
+      quantity: mapped.config.qty,
+      config: mapped.config,
+      summary: key === 'bc' ? `${bc.quantity} cards · ${summary}` : summary,
+      lock_quantity: Boolean(mapped.pack) || rec.pricing?.method === 'run_size'
+    });
+  } finally { designerCartBusy = false; }
+}
+
+// What the mockup prompt should know about the product (size in inches, material, summary).
+function designerMockupSpec() {
+  if (isGeneric(currentProduct)) {
+    const d = genDims();
+    return { size: { width: d.w, height: d.h }, material: gen.stock || null, summary: genSummary() };
+  }
+  const sel = legacySelection(currentProduct);
+  return {
+    size: sel.w && sel.h ? { width: sel.w, height: sel.h } : null,
+    material: sel.material ? String(sel.material).replace(/-/g, ' ') : null,
+    summary: document.getElementById('size-label')?.textContent?.replace(/\s+/g, ' ').trim() || null
+  };
+}
+
+async function initDesignerCatalog() {
+  await loadDesignerCatalog();
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('draft')) { await loadDesignDraftFromUrl(); return; }
+  if (restorePendingDesignerDraft()) return;
+  const slug = (params.get('product') || '').toLowerCase();
+  const pid = params.get('product_id') || '';
+  const rec = designerProducts.find(p => p.id === pid) || (slug ? designerProducts.find(p => String(p.slug).toLowerCase() === slug) : null);
+  if (rec) {
+    const key = legacyKeyFor(rec);
+    activeProductRecord = rec;
+    if (!key) { genStart(rec); return; }
+    if (currentProduct !== key) { selectProduct(key); return; }
+  }
+  if (currentTool === 'swap') setTool('swap');
+}
+
+// ===== AI mockups =====
+// "Photorealistic mockup": rasterize the current design to PNG in the browser,
+// POST it to /api/designer/mockup (Gemini image model, signed-in customers only,
+// daily limit), then show the results. Scenes mirror MOCKUP_SCENES in
+// lib/ai/mockup-prompts.ts.
+const MOCKUP_SCENES = [
+  { key: 'storefront_window', label: 'Storefront window' },
+  { key: 'event_booth', label: 'Event booth' },
+  { key: 'front_yard', label: 'Front yard / lawn' },
+  { key: 'office_wall', label: 'Office wall' },
+  { key: 'trade_show', label: 'Trade show' },
+  { key: 'outdoor_street', label: 'Outdoor street' },
+  { key: 'close_up', label: 'Close-up detail' },
+  { key: 'studio_white', label: 'Studio white' },
+];
+const DESIGNER_PENDING_KEY = 'ctrlp_designer_pending_draft';
+const mockupState = { open: false, scene: 'storefront_window', generating: false, startedAt: 0, timer: null, error: null, items: [], remaining: null, dailyLimit: null, unlimited: false, cartPreviewUrl: null, latestUrl: null, loadedFor: undefined };
+
+function ensureMockupDom() {
+  if (document.getElementById('mk-drawer')) return;
+  const style = document.createElement('style');
+  style.textContent = `
+    #mk-overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:900;display:none;}
+    #mk-drawer{position:fixed;top:0;right:0;bottom:0;width:min(460px,100vw);background:#fff;z-index:901;box-shadow:-8px 0 32px rgba(0,0,0,.18);transform:translateX(105%);transition:transform .22s ease;display:flex;flex-direction:column;font-family:Inter,system-ui,sans-serif;}
+    #mk-drawer.mk-open{transform:none;}
+    .mk-chip{padding:6px 11px;border-radius:99px;border:1.5px solid #e4e4e7;background:#fff;font-size:12px;font-weight:600;color:#3f3f46;cursor:pointer;}
+    .mk-chip.mk-on{border-color:#18181b;background:#18181b;color:#fff;}
+    .mk-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:11px;border-radius:9px;border:none;background:#18181b;color:#fff;font-size:13.5px;font-weight:700;cursor:pointer;}
+    .mk-btn[disabled]{background:#a1a1aa;cursor:not-allowed;}
+    .mk-small{padding:5px 9px;border-radius:6px;border:1.5px solid #e4e4e7;background:#fff;font-size:11.5px;font-weight:600;color:#18181b;cursor:pointer;text-decoration:none;}
+    @keyframes mk-spin{to{transform:rotate(360deg)}}
+    .mk-spin{width:18px;height:18px;border:2.5px solid #e4e4e7;border-top-color:#18181b;border-radius:50%;animation:mk-spin .8s linear infinite;flex-shrink:0;}`;
+  document.head.appendChild(style);
+  const overlay = document.createElement('div');
+  overlay.id = 'mk-overlay';
+  overlay.onclick = closeMockupPanel;
+  const drawer = document.createElement('div');
+  drawer.id = 'mk-drawer';
+  drawer.setAttribute('role', 'dialog');
+  drawer.setAttribute('aria-label', 'Photorealistic mockup');
+  document.body.appendChild(overlay);
+  document.body.appendChild(drawer);
+}
+
+function openMockupPanel() {
+  ensureMockupDom();
+  mockupState.open = true;
+  document.getElementById('mk-overlay').style.display = 'block';
+  document.getElementById('mk-drawer').classList.add('mk-open');
+  renderMockupPanel();
+  loadMockups();
+}
+function closeMockupPanel() {
+  mockupState.open = false;
+  const o = document.getElementById('mk-overlay'); if (o) o.style.display = 'none';
+  const d = document.getElementById('mk-drawer'); if (d) d.classList.remove('mk-open');
+}
+
+function renderMockupPanel() {
+  const el = document.getElementById('mk-drawer');
+  if (!el) return;
+  const signedIn = !!getCustomerAccessToken();
+  const rec = designerCurrentRecord();
+  const name = rec?.name || (currentProduct ? designerProductLabel() : 'your product');
+  const quota = mockupState.unlimited ? 'Unlimited mockups (staff)' : mockupState.remaining != null ? `${mockupState.remaining} of ${mockupState.dailyLimit ?? 20} mockups left today` : '';
+  const elapsed = mockupState.generating ? Math.floor((Date.now() - mockupState.startedAt) / 1000) : 0;
+  const steps = ['Placing your design on the product…', 'Matching lighting and perspective…', 'Adding real material texture…', 'Finishing the photo…'];
+  const step = steps[Math.min(steps.length - 1, Math.floor(elapsed / 7))];
+  let body;
+  if (!signedIn) {
+    body = `
+      <div style="padding:22px 18px;text-align:center;">
+        <div style="font-size:15px;font-weight:700;color:#18181b;margin-bottom:6px;">Sign in to create a photorealistic mockup.</div>
+        <p style="font-size:12.5px;color:#71717a;margin:0 0 16px;">See your design printed on the real ${escapeHtml(name)} in a real setting. Your design is kept while you sign in.</p>
+        <button class="mk-btn" onclick="mockupSignIn()">Sign in to continue</button>
+      </div>`;
+  } else {
+    body = `
+      <div style="padding:14px 18px;border-bottom:1px solid #f0f0f0;">
+        <div style="font-size:11px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">Scene</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">${MOCKUP_SCENES.map(s => `<button class="mk-chip${s.key === mockupState.scene ? ' mk-on' : ''}" onclick="mockupState.scene='${s.key}';renderMockupPanel()" ${mockupState.generating ? 'disabled' : ''}>${s.label}</button>`).join('')}</div>
+        <button class="mk-btn" onclick="generateMockup()" ${mockupState.generating || !currentProduct || (!mockupState.unlimited && mockupState.remaining === 0) ? 'disabled' : ''}>${mockupState.generating ? 'Generating…' : '✨ Generate mockup'}</button>
+        ${mockupState.generating ? `<div style="display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;background:#f4f4f5;border-radius:8px;"><div class="mk-spin"></div><div style="font-size:12px;color:#3f3f46;"><div style="font-weight:600;">${step}</div><div style="color:#71717a;">${elapsed}s · usually 10–30 seconds</div></div></div>` : ''}
+        ${mockupState.error ? `<div style="margin-top:10px;font-size:12px;color:#b91c1c;background:#fef2f2;border-radius:7px;padding:8px 10px;">${escapeHtml(mockupState.error)}</div>` : ''}
+        ${!currentProduct ? `<div style="margin-top:10px;font-size:12px;color:#71717a;">Choose a product first.</div>` : ''}
+        <div style="font-size:11px;color:#71717a;margin-top:8px;">${escapeHtml(quota)}</div>
+      </div>
+      <div style="padding:14px 18px;">
+        <div style="font-size:11px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">Your mockups</div>
+        ${mockupState.items.length ? `<div style="display:flex;flex-direction:column;gap:14px;">${mockupState.items.map((m, i) => `
+          <div style="border:1px solid #e4e4e7;border-radius:10px;overflow:hidden;">
+            <img src="${escapeHtml(m.image_url)}" alt="Mockup ${i + 1}" style="display:block;width:100%;background:#f4f4f5;">
+            <div style="display:flex;align-items:center;gap:6px;padding:8px 10px;flex-wrap:wrap;">
+              <span style="font-size:11px;color:#71717a;flex:1;">${escapeHtml(MOCKUP_SCENES.find(s => s.key === m.scene)?.label || '')}</span>
+              <button class="mk-small" onclick="downloadMockup(${i})">Download</button>
+              <button class="mk-small" onclick="useMockupAsPreview(${i})" style="${mockupState.cartPreviewUrl === m.image_url ? 'border-color:#16a34a;color:#16a34a;' : ''}">${mockupState.cartPreviewUrl === m.image_url ? '✓ Cart preview' : 'Use as cart preview'}</button>
+            </div>
+          </div>`).join('')}</div>` : `<div style="font-size:12px;color:#a1a1aa;padding:18px 0;text-align:center;">No mockups yet. Pick a scene and generate one.</div>`}
+      </div>`;
+  }
+  el.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 18px;border-bottom:1px solid #f0f0f0;flex-shrink:0;">
+      <div><div style="font-size:16px;font-weight:700;color:#18181b;">Photorealistic mockup</div><div style="font-size:11.5px;color:#71717a;">${escapeHtml(name)}</div></div>
+      <button onclick="closeMockupPanel()" style="width:32px;height:32px;border-radius:7px;border:none;background:none;cursor:pointer;color:#71717a;font-size:18px;" title="Close">✕</button>
+    </div>
+    <div style="flex:1;overflow-y:auto;" class="thin-scroll">${body}</div>`;
+}
+
+async function loadMockups() {
+  const token = getCustomerAccessToken();
+  if (!token) return;
+  const draftId = DESIGNER_UUID.test(String(activeDesignDraftId || '')) ? activeDesignDraftId : null;
+  if (mockupState.loadedFor === draftId && mockupState.items.length) return;
+  try {
+    const qs = draftId ? `design_draft_id=${encodeURIComponent(draftId)}` : 'limit=0';
+    const res = await fetch(`/api/designer/mockup?${qs}`, { headers: { Authorization: `Bearer ${token}` } });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(payload.error || 'Could not load your mockups.');
+    mockupState.items = draftId ? (payload.mockups || []) : mockupState.items;
+    mockupState.loadedFor = draftId;
+    mockupState.remaining = payload.remaining_today ?? null;
+    mockupState.dailyLimit = payload.daily_limit ?? mockupState.dailyLimit;
+    mockupState.unlimited = !!payload.unlimited;
+    if (!mockupState.latestUrl && mockupState.items[0]) mockupState.latestUrl = mockupState.items[0].image_url;
+  } catch (error) {
+    console.warn(error);
+  }
+  if (mockupState.open) renderMockupPanel();
+}
+
+function stashPendingDesignerDraft() {
+  try {
+    localStorage.setItem(DESIGNER_PENDING_KEY, JSON.stringify({ state: designerStatePayload(), productId: designerCurrentProductId(), draftId: activeDesignDraftId, savedAt: Date.now() }));
+  } catch (error) { console.warn('Could not keep the design while signing in.', error); }
+}
+function restorePendingDesignerDraft() {
+  let pending = null;
+  try { pending = JSON.parse(localStorage.getItem(DESIGNER_PENDING_KEY) || 'null'); } catch { pending = null; }
+  if (!pending?.state) return false;
+  localStorage.removeItem(DESIGNER_PENDING_KEY);
+  if (Date.now() - Number(pending.savedAt || 0) > 24 * 60 * 60 * 1000) return false;
+  if (pending.productId) activeProductRecord = designerProducts.find(p => p.id === pending.productId) || activeProductRecord;
+  if (DESIGNER_UUID.test(String(pending.draftId || ''))) activeDesignDraftId = pending.draftId;
+  restoreDesignerState(pending.state);
+  if (new URLSearchParams(window.location.search).get('mockup') === '1' && getCustomerAccessToken()) openMockupPanel();
+  return true;
+}
+function mockupSignIn() {
+  stashPendingDesignerDraft();
+  const params = new URLSearchParams(window.location.search);
+  params.set('mockup', '1');
+  const back = `${window.location.pathname}?${params.toString()}`;
+  if (typeof dnLeavingGracefully !== 'undefined') dnLeavingGracefully = true;
+  window.location.href = `/login?redirect=${encodeURIComponent(back)}`;
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); });
+}
+async function inlineSvgImages(root) {
+  const images = [...root.querySelectorAll('image')];
+  await Promise.all(images.map(async img => {
+    const href = img.getAttribute('href') || img.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '';
+    if (!href || href.startsWith('data:')) return;
+    try {
+      const res = await fetch(new URL(href, window.location.href).toString(), { mode: 'cors' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await blobToDataUrl(await res.blob());
+      img.setAttribute('href', data);
+      img.removeAttributeNS('http://www.w3.org/1999/xlink', 'href');
+    } catch (error) {
+      console.warn('Leaving out an image the browser could not copy:', href, error);
+      img.remove();
+    }
+  }));
+}
+const SYSTEM_FONTS = ['arial', 'georgia', 'times new roman', 'courier new', 'helvetica', 'verdana', 'sans-serif', 'serif', 'monospace', 'system-ui'];
+async function inlineSvgFonts(root) {
+  const families = new Set();
+  root.querySelectorAll('[font-family]').forEach(el => String(el.getAttribute('font-family')).split(',').forEach(f => families.add(f.replace(/["']/g, '').trim())));
+  root.querySelectorAll('[style*="font-family"]').forEach(el => String(el.style.fontFamily || '').split(',').forEach(f => families.add(f.replace(/["']/g, '').trim())));
+  const wanted = [...families].filter(f => f && !SYSTEM_FONTS.includes(f.toLowerCase())).slice(0, 6);
+  if (!wanted.length) return;
+  const css = [];
+  await Promise.all(wanted.map(async family => {
+    const fam = encodeURIComponent(family).replace(/%20/g, '+');
+    let text = '';
+    for (const url of [`https://fonts.googleapis.com/css2?family=${fam}:ital,wght@0,400;0,500;0,700;0,800;1,500;1,800&display=swap`, `https://fonts.googleapis.com/css2?family=${fam}&display=swap`]) {
+      try { const r = await fetch(url); if (r.ok) { text = await r.text(); break; } } catch { /* try the next form */ }
+    }
+    if (!text) return;
+    // Keep only the Latin subsets: enough for print text, a fraction of the download.
+    const blocks = text.split(/(?=\/\*)/).filter(b => /\/\*\s*latin\s*\*\//.test(b) || !/\/\*/.test(b));
+    for (const block of blocks) {
+      const m = /url\((https:[^)]+)\)/.exec(block);
+      if (!m) continue;
+      try {
+        const data = await blobToDataUrl(await (await fetch(m[1])).blob());
+        css.push(block.replace(/\/\*[^*]*\*\//, '').replace(m[1], data));
+      } catch { /* a missing weight falls back */ }
+    }
+  }));
+  if (!css.length) return;
+  const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+  style.textContent = css.join('\n');
+  root.insertBefore(style, root.firstChild);
+}
+
+// The current design (print area only, no guides) as a PNG data URL, ~1600 px on its longest side.
+async function rasterizeDesignPng(maxSide = 1600) {
+  const svg = document.getElementById('card-svg');
+  if (!svg) throw new Error('Nothing to render yet.');
+  const { ax, ay, aw, ah } = getPrintAreaBounds();
+  if (!(aw > 0 && ah > 0)) throw new Error('This product has no print area to render.');
+  const clone = svg.cloneNode(true);
+  clone.querySelectorAll('#selection-group,#designer-selection-overlay,[id$="-placeholder"],.dz-guide').forEach(el => el.remove());
+  const design = clone.querySelector('#canvas-design');
+  clone.querySelectorAll('[stroke-dasharray]').forEach(el => { if (!design || !design.contains(el)) el.remove(); });
+  clone.removeAttribute('style');
+  const scale = maxSide / Math.max(aw, ah);
+  const W = Math.max(1, Math.round(aw * scale)), H = Math.max(1, Math.round(ah * scale));
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+  clone.setAttribute('viewBox', `${ax} ${ay} ${aw} ${ah}`);
+  clone.setAttribute('width', String(W));
+  clone.setAttribute('height', String(H));
+  await inlineSvgImages(clone);
+  await inlineSvgFonts(clone).catch(error => console.warn('Fonts could not be embedded; using fallbacks.', error));
+  const markup = new XMLSerializer().serializeToString(clone);
+  const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml;charset=utf-8' }));
+  try {
+    const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = () => reject(new Error('Could not render the design.')); i.src = url; });
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = currentProduct === 'hat' ? getHatBaseColorHex(hat.baseColor) : currentProduct === 'bb' ? (BB_COLORS[bb.color]?.hex || '#ffffff') : '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(img, 0, 0, W, H);
+    return canvas.toDataURL('image/png');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function generateMockup() {
+  if (mockupState.generating) return;
+  const token = getCustomerAccessToken();
+  if (!token) { renderMockupPanel(); return; }
+  if (!currentProduct) { mockupState.error = 'Choose a product first.'; renderMockupPanel(); return; }
+  if (designerCatalogStatus !== 'ready') await loadDesignerCatalog(true);
+  const rec = designerCurrentRecord();
+  if (!rec) { mockupState.error = "Mockups aren't available for this product yet."; renderMockupPanel(); return; }
+  mockupState.error = null;
+  mockupState.generating = true;
+  mockupState.startedAt = Date.now();
+  clearInterval(mockupState.timer);
+  mockupState.timer = setInterval(() => { if (mockupState.open) renderMockupPanel(); }, 1000);
+  renderMockupPanel();
+  const ctrl = new AbortController();
+  const abortTimer = setTimeout(() => ctrl.abort(), 150000);
+  try {
+    let draftId = null;
+    try { draftId = await ensureDraftSaved(); } catch (error) { console.warn('Could not save the draft before the mockup.', error); }
+    const png = await rasterizeDesignPng();
+    if (png.length * 0.75 > 8 * 1024 * 1024) throw new Error('The design image is larger than 8 MB. Try smaller images.');
+    const spec = designerMockupSpec();
+    const res = await fetch('/api/designer/mockup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ product_id: rec.id, design_draft_id: draftId, scene: mockupState.scene, design_png: png, size: spec.size, material: spec.material, summary: spec.summary }),
+      signal: ctrl.signal
+    });
+    const payload = await res.json().catch(() => ({}));
+    if ('remaining_today' in payload) mockupState.remaining = payload.remaining_today;
+    if (payload.daily_limit) mockupState.dailyLimit = payload.daily_limit;
+    if ('unlimited' in payload) mockupState.unlimited = !!payload.unlimited;
+    if (!res.ok) throw new Error(payload.error || `Mockup failed (HTTP ${res.status}).`);
+    mockupState.items = [payload.mockup, ...mockupState.items.filter(m => m.id !== payload.mockup.id)];
+    mockupState.latestUrl = payload.mockup.image_url;
+    mockupState.loadedFor = draftId;
+    if (draftId) activeDraftPreviewUrl = payload.mockup.image_url;
+  } catch (error) {
+    mockupState.error = error?.name === 'AbortError' ? 'The mockup took too long. Please try again.' : (error?.message || 'Mockup failed.');
+  } finally {
+    clearTimeout(abortTimer);
+    clearInterval(mockupState.timer);
+    mockupState.generating = false;
+    renderMockupPanel();
+  }
+}
+
+async function downloadMockup(index) {
+  const m = mockupState.items[index];
+  if (!m) return;
+  try {
+    const blob = await (await fetch(m.image_url)).blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mockup-${(designerCurrentRecord()?.slug || 'design')}-${m.scene || 'scene'}.${blob.type.includes('jpeg') ? 'jpg' : 'png'}`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  } catch {
+    window.open(m.image_url, '_blank', 'noopener');
+  }
+}
+function useMockupAsPreview(index) {
+  const m = mockupState.items[index];
+  if (!m) return;
+  mockupState.cartPreviewUrl = m.image_url;
+  activeDraftPreviewUrl = m.image_url;
+  renderMockupPanel();
+  dnToast('This mockup will show in your cart.', 'success');
 }
 
 // ─── Init ───
@@ -5583,7 +6843,7 @@ function handleDone() {
 buildCanvas();
 setTool('swap');
 loadCustomerDesignDrafts();
-loadDesignDraftFromUrl();
+initDesignerCatalog(); // loads /api/designer/products, then ?product= / ?draft= / a draft kept across sign-in
 document.addEventListener('keydown', e => {
   const tag = (e.target && e.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
@@ -5721,10 +6981,14 @@ function dnUpdateCartBadge() {
   badge.textContent = count;
   badge.style.display = count > 0 ? 'flex' : 'none';
 }
+// Lines are keyed like lib/cart/cart-context.tsx: line_id when present (designer lines), else sku.
+function dnLineKey(item) { return item.line_id || item.sku; }
 function dnAddToCart(item) {
   const cart = dnReadCart();
-  const idx = cart.findIndex(c => c.sku === item.sku);
-  if (idx >= 0) cart[idx].quantity += item.quantity;
+  const idx = cart.findIndex(c => dnLineKey(c) === dnLineKey(item));
+  // A configured line (same product, config and design) is replaced, not doubled: its qty is part of the config.
+  if (idx >= 0 && item.config) cart[idx] = item;
+  else if (idx >= 0) cart[idx].quantity += item.quantity;
   else cart.push(item);
   dnWriteCart(cart);
   dnAddedToCart = true;
@@ -5733,13 +6997,13 @@ function dnAddToCart(item) {
   dnOpenCart();
 }
 function dnRemoveCartItem(sku) {
-  dnWriteCart(dnReadCart().filter(i => i.sku !== sku));
+  dnWriteCart(dnReadCart().filter(i => dnLineKey(i) !== sku));
   dnUpdateCartBadge();
   dnRenderCart();
 }
 function dnUpdateCartQty(sku, qty) {
   const cart = dnReadCart();
-  const idx = cart.findIndex(c => c.sku === sku);
+  const idx = cart.findIndex(c => dnLineKey(c) === sku);
   if (idx < 0) return;
   if (qty < 1) { dnRemoveCartItem(sku); return; }
   cart[idx].quantity = qty;
@@ -5781,14 +7045,15 @@ function dnRenderCart() {
       </div>
       <div style="flex:1;min-width:0;">
         <div style="font-size:13px;font-weight:600;color:#18181b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:3px;">${item.name}</div>
+        ${item.summary ? `<div style="font-size:11px;color:#a1a1aa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:3px;">${escapeHtml(item.summary)}</div>` : ''}
         <div style="font-size:12px;color:#71717a;margin-bottom:8px;">$${item.unit_price.toFixed(2)} each</div>
         <div style="display:flex;align-items:center;gap:8px;">
-          <div style="display:flex;align-items:center;border:1.5px solid #e4e4e7;border-radius:6px;overflow:hidden;">
-            <button onclick="dnUpdateCartQty('${item.sku}',${item.quantity-1})" style="width:28px;height:28px;border:none;background:none;cursor:pointer;color:#52525b;font-size:14px;display:flex;align-items:center;justify-content:center;" onmouseover="this.style.background='#f4f4f5'" onmouseout="this.style.background='none'">−</button>
+          ${item.config ? `<span style="font-size:12px;color:#52525b;">Qty ${item.quantity}</span>` : `<div style="display:flex;align-items:center;border:1.5px solid #e4e4e7;border-radius:6px;overflow:hidden;">
+            <button onclick="dnUpdateCartQty('${dnLineKey(item)}',${item.quantity-1})" style="width:28px;height:28px;border:none;background:none;cursor:pointer;color:#52525b;font-size:14px;display:flex;align-items:center;justify-content:center;" onmouseover="this.style.background='#f4f4f5'" onmouseout="this.style.background='none'">−</button>
             <span style="font-size:12.5px;font-weight:600;color:#18181b;padding:0 8px;min-width:20px;text-align:center;">${item.quantity}</span>
-            <button onclick="dnUpdateCartQty('${item.sku}',${item.quantity+1})" style="width:28px;height:28px;border:none;background:none;cursor:pointer;color:#52525b;font-size:14px;display:flex;align-items:center;justify-content:center;" onmouseover="this.style.background='#f4f4f5'" onmouseout="this.style.background='none'">+</button>
-          </div>
-          <button onclick="dnRemoveCartItem('${item.sku}')" style="background:none;border:none;cursor:pointer;color:#a1a1aa;padding:4px;border-radius:5px;display:flex;align-items:center;" onmouseover="this.style.color='#dc2626'" onmouseout="this.style.color='#a1a1aa'" title="Remove">
+            <button onclick="dnUpdateCartQty('${dnLineKey(item)}',${item.quantity+1})" style="width:28px;height:28px;border:none;background:none;cursor:pointer;color:#52525b;font-size:14px;display:flex;align-items:center;justify-content:center;" onmouseover="this.style.background='#f4f4f5'" onmouseout="this.style.background='none'">+</button>
+          </div>`}
+          <button onclick="dnRemoveCartItem('${dnLineKey(item)}')" style="background:none;border:none;cursor:pointer;color:#a1a1aa;padding:4px;border-radius:5px;display:flex;align-items:center;" onmouseover="this.style.color='#dc2626'" onmouseout="this.style.color='#a1a1aa'" title="Remove">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
           </button>
         </div>
@@ -5857,7 +7122,7 @@ async function dnSaveDesignFromModal() {
     const response = await fetch('/api/dashboard/customer/design-drafts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ title, product_key: currentProduct || 'custom', product_label: typeof designerProductLabel === 'function' ? designerProductLabel() : '', status: 'draft', state })
+      body: JSON.stringify({ title, product_id: typeof designerCurrentProductId === 'function' ? designerCurrentProductId() : null, product_key: currentProduct || 'custom', product_label: typeof designerProductLabel === 'function' ? designerProductLabel() : '', status: 'draft', state })
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || 'Could not save design.');
@@ -6166,6 +7431,9 @@ function dnToast(msg, type = 'info', duration = 3200) {
   </button>
   <button class="dn-mob-tool-row" onclick="showSpecs();closeMobToolsMenu()">
     <svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>Info / Specs
+  </button>
+  <button class="dn-mob-tool-row" onclick="closeMobToolsMenu();openMockupPanel()">
+    <svg width="20" height="20" viewBox="0 0 24 24"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>Photorealistic mockup
   </button>
 </div>
 

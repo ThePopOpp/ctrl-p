@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 
-import { CartProvider, useCart, type CartItem } from "@/lib/cart/cart-context";
+import { CartProvider, lineKey, useCart, type CartItem } from "@/lib/cart/cart-context";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,8 +72,8 @@ function CartItemRow({ item }: { item: CartItem }) {
     <div className="flex gap-4 py-5 border-b last:border-0">
       {/* Image / icon */}
       <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-secondary/40 flex items-center justify-center">
-        {item.image ? (
-          <img src={item.image} alt={item.name} className="h-full w-full object-cover" />
+        {item.mockup_url || item.image ? (
+          <img src={item.mockup_url || item.image || ""} alt={item.name} className="h-full w-full object-cover" />
         ) : (
           <Package className="h-8 w-8 text-muted-foreground/40" />
         )}
@@ -86,24 +86,31 @@ function CartItemRow({ item }: { item: CartItem }) {
             {isDesignerSession ? "Design Service" : item.sku}
           </p>
           <p className="font-semibold leading-snug line-clamp-2">{item.name}</p>
-          <p className="mt-0.5 text-sm text-muted-foreground">{money.format(item.unit_price)} each</p>
+          {item.summary && <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">{item.summary}</p>}
+          {item.design_draft_id && <p className="mt-0.5 text-xs font-medium text-primary">Your design is attached</p>}
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {money.format(item.unit_price)} each
+            {item.config && !item.lock_quantity && <span className="ml-1 text-xs">· final price confirmed at checkout</span>}
+          </p>
         </div>
 
         <div className="mt-3 flex items-center gap-3">
           {/* Quantity controls — designer sessions are fixed qty 1 */}
           {isDesignerSession ? (
             <span className="text-xs text-muted-foreground">1 session</span>
+          ) : item.lock_quantity ? (
+            <span className="text-xs text-muted-foreground">Qty {item.quantity.toLocaleString()} (set by the package)</span>
           ) : (
             <div className="flex items-center gap-1 rounded-lg border">
               <button
-                onClick={() => updateQuantity(item.product_id, item.quantity - 1)}
+                onClick={() => updateQuantity(lineKey(item), item.quantity - 1)} disabled={item.lock_quantity} aria-disabled={item.lock_quantity}
                 className="grid h-8 w-8 place-items-center text-muted-foreground hover:text-foreground transition-colors"
               >
                 <Minus className="h-3.5 w-3.5" />
               </button>
               <span className="w-8 text-center text-sm font-medium">{item.quantity}</span>
               <button
-                onClick={() => updateQuantity(item.product_id, item.quantity + 1)}
+                onClick={() => updateQuantity(lineKey(item), item.quantity + 1)} disabled={item.lock_quantity} aria-disabled={item.lock_quantity}
                 className="grid h-8 w-8 place-items-center text-muted-foreground hover:text-foreground transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -111,7 +118,7 @@ function CartItemRow({ item }: { item: CartItem }) {
             </div>
           )}
           <button
-            onClick={() => removeItem(item.product_id)}
+            onClick={() => removeItem(lineKey(item))}
             className="flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive transition-colors"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -357,7 +364,7 @@ function CartContent() {
             {/* Cart items */}
             <div className="rounded-xl border bg-card px-5">
               {items.map((item) => (
-                <CartItemRow key={item.product_id} item={item} />
+                <CartItemRow key={lineKey(item)} item={item} />
               ))}
             </div>
 

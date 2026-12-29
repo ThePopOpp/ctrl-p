@@ -68,14 +68,26 @@ export function AdminProductCards() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [sessionError, setSessionError] = useState<string | null>(null);
+
   useEffect(() => {
     const client = getSupabaseBrowserClient();
-    if (!client) return;
+    if (!client) {
+      // NEXT_PUBLIC_SUPABASE_* weren't present when this build was made.
+      setSessionError("This build is missing its Supabase settings, so it can't check your session. Rebuild with the NEXT_PUBLIC_SUPABASE_* build variables set.");
+      return;
+    }
     client.auth
       .getSession()
-      .then((result: { data: { session: { access_token: string } | null } }) =>
-        setToken(result.data.session?.access_token ?? null),
-      );
+      .then((result: { data: { session: { access_token: string } | null } }) => {
+        const accessToken = result.data.session?.access_token ?? null;
+        if (!accessToken) {
+          window.location.href = `/login?redirect=${encodeURIComponent("/admin/product-cards")}`;
+          return;
+        }
+        setToken(accessToken);
+      })
+      .catch(() => setSessionError("Couldn't check your session. Refresh the page to try again."));
   }, []);
 
   const headers = useMemo(
@@ -131,6 +143,10 @@ export function AdminProductCards() {
   );
 
   const staleCards = useMemo(() => cards.filter((card) => card.costIsStale), [cards]);
+
+  if (sessionError) {
+    return <p className="p-8 text-sm text-destructive">{sessionError}</p>;
+  }
 
   if (!token) {
     return (
