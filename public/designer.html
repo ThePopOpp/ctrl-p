@@ -2830,10 +2830,6 @@ function renderImage() {
 
 let designStyleTab = 'business';
 let designSearch = '';
-let aiDesignStyle = 'Minimal';
-let aiPromptHistory = [];
-let aiLastDesign = null;
-let aiGenerating = false;
 
 const designTemplates = [
   // ── Business ──────────────────────────────────────────────────────────────
@@ -3215,7 +3211,7 @@ function getTemplatePreview(tpl) {
 
 function renderDesigns() {
   const tabs = [['business','Business'],['promo','Promo'],['signage','Signage'],['luxury','Luxury'],['food','Food'],['health','Health'],['realestate','Real Estate'],['events','Events'],['trades','Trades'],['dark','Dark'],['ai','AI ✦']];
-  const list = designStyleTab === 'ai' ? [] : designTemplates.filter(t =>
+  const list = designTemplates.filter(t =>
     t.category === designStyleTab && (!designSearch || t.name.toLowerCase().includes(designSearch.toLowerCase()))
   );
   return `
@@ -3229,51 +3225,7 @@ function renderDesigns() {
       </div>
     </div>
     <div style="padding:8px;overflow-y:auto;flex:1;" class="thin-scroll">
-      ${designStyleTab === 'ai' ? `
-        <div style="padding:2px 2px 6px;">
-          <div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;">Describe your design</div>
-          <textarea id="ai-design-prompt" placeholder="e.g. Bold card for a photographer — dark bg, white text, lime accent line..." style="width:100%;box-sizing:border-box;height:76px;border:1.5px solid #e4e4e7;border-radius:7px;padding:8px 10px;font-size:12px;color:#18181b;resize:none;outline:none;font-family:Inter,sans-serif;line-height:1.4;display:block;" onfocus="this.style.borderColor='#18181b'" onblur="this.style.borderColor='#e4e4e7'"></textarea>
-          ${aiPromptHistory.length > 0 ? `
-          <div style="margin-top:5px;">
-            <div style="font-size:9px;color:#a1a1aa;margin-bottom:3px;">Recent:</div>
-            <div style="display:flex;flex-direction:column;gap:3px;">
-              ${aiPromptHistory.slice(0,3).map((p,i)=>`<button onclick="document.getElementById('ai-design-prompt').value=${JSON.stringify(p)}" style="text-align:left;padding:4px 7px;border:1px solid #e4e4e7;border-radius:5px;background:white;font-size:10px;color:#52525b;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escAttr(p.length>52?p.slice(0,52)+'…':p)}</button>`).join('')}
-            </div>
-          </div>` : ''}
-          <div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.06em;margin:9px 0 5px;">Style</div>
-          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:9px;">
-            ${['Minimal','Bold','Luxury','Playful','Corporate','Retro','Modern','Elegant'].map(s=>`<button onclick="aiDesignStyle='${s}';setTool('designs');" class="opt-btn${aiDesignStyle===s?' active':''}" style="font-size:10.5px;padding:4px 8px;">${s}</button>`).join('')}
-          </div>
-          <button onclick="generateAIDesign()" id="ai-gen-btn" style="width:100%;padding:10px;border-radius:7px;background:#18181b;color:white;border:none;cursor:pointer;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:7px;">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-            <span id="ai-gen-label">Generate Design</span>
-          </button>
-          ${aiLastDesign ? `
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:7px;">
-            <button onclick="generateAIDesign(true)" style="padding:8px;border-radius:6px;border:1.5px solid #e4e4e7;background:white;font-size:11px;font-weight:600;color:#52525b;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
-              Regenerate
-            </button>
-            <button onclick="openAIRefine()" style="padding:8px;border-radius:6px;border:1.5px solid #e4e4e7;background:white;font-size:11px;font-weight:600;color:#52525b;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4z"/></svg>
-              Refine
-            </button>
-          </div>
-          <div id="ai-refine-box" style="display:none;margin-top:6px;">
-            <textarea id="ai-refine-prompt" placeholder="e.g. Make the headline larger and use a blue accent color instead..." style="width:100%;box-sizing:border-box;height:60px;border:1.5px solid #e4e4e7;border-radius:7px;padding:7px 10px;font-size:12px;color:#18181b;resize:none;outline:none;font-family:Inter,sans-serif;line-height:1.4;display:block;"></textarea>
-            <button onclick="refineAIDesign()" style="width:100%;margin-top:5px;padding:8px;border-radius:6px;background:#18181b;color:white;border:none;cursor:pointer;font-size:12px;font-weight:600;">Apply Refinement</button>
-          </div>` : ''}
-          <div id="ai-design-status" style="margin-top:8px;font-size:11.5px;color:#71717a;text-align:center;min-height:16px;"></div>
-          <details style="margin-top:10px;">
-            <summary style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.06em;cursor:pointer;user-select:none;padding:2px 0;">Business Info Shortcuts</summary>
-            <div style="margin-top:7px;display:flex;flex-direction:column;gap:5px;">
-              <input id="ai-biz-name" placeholder="Business name..." style="width:100%;box-sizing:border-box;border:1px solid #e4e4e7;border-radius:5px;padding:5px 8px;font-size:11.5px;outline:none;color:#18181b;"/>
-              <input id="ai-biz-tag" placeholder="Tagline..." style="width:100%;box-sizing:border-box;border:1px solid #e4e4e7;border-radius:5px;padding:5px 8px;font-size:11.5px;outline:none;color:#18181b;"/>
-              <input id="ai-biz-contact" placeholder="Phone / email / website..." style="width:100%;box-sizing:border-box;border:1px solid #e4e4e7;border-radius:5px;padding:5px 8px;font-size:11.5px;outline:none;color:#18181b;"/>
-              <button onclick="insertBizInfo()" style="padding:6px;border-radius:5px;border:1.5px solid #e4e4e7;background:white;font-size:11px;font-weight:600;color:#52525b;cursor:pointer;">Add to Prompt</button>
-            </div>
-          </details>
-        </div>` : `
+      ${`
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
           ${list.map(tpl=>`
             <div onclick="applyDesign('${tpl.id}')" id="dc-${tpl.id}" class="design-card" style="height:80px;flex-direction:column;gap:5px;padding:7px 5px;">
@@ -4573,72 +4525,6 @@ function _applyTemplate(tpl) {
   document.getElementById('btn-undo').disabled = false;
   hideProductPlaceholder();
   selectLayer(0);
-}
-
-async function generateAIDesign(regenerate = false) {
-  if (aiGenerating) return;
-  const promptEl = document.getElementById('ai-design-prompt');
-  const prompt = regenerate && aiLastDesign?.prompt ? aiLastDesign.prompt : promptEl?.value?.trim();
-  if (!prompt) { dnToast('Please describe your design first.', 'info'); return; }
-  aiGenerating = true;
-  const statusEl = document.getElementById('ai-design-status');
-  const label = document.getElementById('ai-gen-label');
-  if (statusEl) statusEl.textContent = 'Generating…';
-  if (label) label.textContent = 'Generating…';
-  const productNames = { bc:'Business Card', 'bc-h':'Business Card (Horizontal)', af:'A-Frame Sign', bn:'Banner', rs:'Rigid Sign', wa:'Wall Art', hat:'Hat', fl:'Flag' };
-  const productType = productNames[currentProduct] || 'Print Product';
-  try {
-    const res = await fetch('/api/ai-design', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ prompt, productType, style: aiDesignStyle }) });
-    if (!res.ok) throw new Error('API ' + res.status);
-    const design = await res.json();
-    if (design.error) throw new Error(design.error);
-    _applyTemplate({ id:'ai-generated', name: design.name || 'AI Design', elements: design.elements || [] });
-    aiLastDesign = { prompt, style: aiDesignStyle };
-    if (!aiPromptHistory.includes(prompt)) {
-      aiPromptHistory.unshift(prompt);
-      if (aiPromptHistory.length > 5) aiPromptHistory.pop();
-    }
-    setTool('designs');
-    closeMobileFlyout();
-    dnToast('AI design applied! Tap any element to edit.', 'success');
-  } catch(err) {
-    if (statusEl) statusEl.textContent = '';
-    dnToast('Generation failed — please try again.', 'error');
-  } finally {
-    aiGenerating = false;
-    if (label) label.textContent = 'Generate Design';
-    if (statusEl) statusEl.textContent = '';
-  }
-}
-
-function openAIRefine() {
-  const box = document.getElementById('ai-refine-box');
-  if (box) { box.style.display = box.style.display === 'none' ? 'block' : 'none'; }
-}
-
-async function refineAIDesign() {
-  if (aiGenerating || !aiLastDesign) return;
-  const refineEl = document.getElementById('ai-refine-prompt');
-  const refinement = refineEl?.value?.trim();
-  if (!refinement) { dnToast('Describe what to change.', 'info'); return; }
-  const combinedPrompt = `${aiLastDesign.prompt}. Refinement: ${refinement}`;
-  const promptEl = document.getElementById('ai-design-prompt');
-  if (promptEl) promptEl.value = combinedPrompt;
-  await generateAIDesign();
-}
-
-function insertBizInfo() {
-  const name = document.getElementById('ai-biz-name')?.value?.trim();
-  const tag = document.getElementById('ai-biz-tag')?.value?.trim();
-  const contact = document.getElementById('ai-biz-contact')?.value?.trim();
-  const parts = [name && `Business: ${name}`, tag && `Tagline: "${tag}"`, contact && `Contact: ${contact}`].filter(Boolean);
-  if (!parts.length) { dnToast('Fill in at least one field.', 'info'); return; }
-  const promptEl = document.getElementById('ai-design-prompt');
-  if (promptEl) {
-    const existing = promptEl.value.trim();
-    promptEl.value = existing ? `${existing}. ${parts.join(', ')}` : parts.join('. ') + '.';
-    promptEl.focus();
-  }
 }
 
 function addTextLayer() {
@@ -6742,7 +6628,7 @@ async function ai2RecordNote() {
 }
 
 function ai2CurrentSize() {
-  try { return designerMockupSpec(); } catch { return { size: null, material: null }; }
+  try { return designerMockupSpec(); } catch { return { size: null, material: null, summary: null }; }
 }
 
 async function ai2Generate() {
@@ -6776,7 +6662,7 @@ async function ai2Generate() {
     const res = await fetch('/api/designer/ai', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ mode: ai2.output, product_id: rec?.id || null, design_draft_id: draftId, prompt: ai2.prompt, style: ai2.style, size: spec.size, material: spec.material, examples: ai2.examples.map(e => e.dataUrl), current_design: current }),
+      body: JSON.stringify({ mode: ai2.output, product_id: rec?.id || null, design_draft_id: draftId, prompt: ai2.prompt, style: ai2.style, size: spec.size, material: spec.material, summary: spec.summary || null, examples: ai2.examples.map(e => e.dataUrl), current_design: current }),
       signal: ctrl.signal,
     });
     const data = await res.json().catch(() => ({}));

@@ -34,6 +34,8 @@ type Body = {
   style?: string | null;
   size?: { width?: number; height?: number } | null;
   material?: string | null;
+  /** The designer's spec summary (size, stock, sides, finishing…). */
+  summary?: string | null;
   audio?: string | null;
   examples?: unknown;
   current_design?: string | null;
@@ -99,12 +101,14 @@ export async function POST(request: Request) {
   if (!requestText && !images.examples.length) return jsonError("Describe your design, record a voice note, or attach an example.");
 
   let productName = "print product";
+  let category: string | null = null;
   let productId: string | null = null;
   let surface: { width: number; height: number } | null = null;
   if (body.product_id && UUID.test(String(body.product_id))) {
-    const product = await db.from("products").select("id, name, designer_surfaces, active, deleted_at").eq("id", body.product_id).maybeSingle();
+    const product = await db.from("products").select("id, name, category, designer_surfaces, active, deleted_at").eq("id", body.product_id).maybeSingle();
     if (product.data && product.data.active && !product.data.deleted_at) {
       productName = product.data.name;
+      category = product.data.category ?? null;
       productId = product.data.id;
       surface = normalizeSurfaces(product.data.designer_surfaces)[0] ?? null;
     }
@@ -116,6 +120,8 @@ export async function POST(request: Request) {
     widthIn: width,
     heightIn: height,
     material: typeof body.material === "string" ? body.material.trim().slice(0, 120) || null : null,
+    category,
+    details: typeof body.summary === "string" ? body.summary.trim().slice(0, 300) || null : null,
     style: isAiDesignStyle(body.style) ? body.style : null,
     request: requestText || "Make a design in the style of the attached examples.",
     exampleCount: images.examples.length,

@@ -17,6 +17,10 @@ export type DesignContext = {
   widthIn?: number | null;
   heightIn?: number | null;
   material?: string | null;
+  /** The product's catalog category slug (e.g. "banners", "custom-merch"). */
+  category?: string | null;
+  /** The options the customer picked in the designer (size, stock, sides, finishing…). */
+  details?: string | null;
   style?: AiDesignStyle | null;
   /** What the customer asked for (typed or transcribed). */
   request: string;
@@ -63,15 +67,88 @@ function shapeLine(c: DesignContext): string {
   return `The artwork is ${shape}.${big}`;
 }
 
+type ProductKind = "sign" | "banner" | "display" | "card" | "apparel" | "hat" | "drinkware" | "flag" | "window" | "floor" | "wall" | "poster" | "table" | "vehicle" | "art";
+
+/** What kind of product this is, from its category and name. */
+export function productKind(c: Pick<DesignContext, "category" | "productName">): ProductKind | null {
+  const cat = (c.category ?? "").toLowerCase();
+  const name = c.productName.toLowerCase();
+  if (/\bhat|cap\b|beanie/.test(name)) return "hat";
+  if (/shirt|tee\b|hoodie|apparel/.test(name)) return "apparel";
+  if (/bottle|tumbler|mug/.test(name)) return "drinkware";
+  if (/business card|counter card/.test(name) || cat === "print") return "card";
+  if (["displays", "banner-stands", "tents"].includes(cat) || /stand|tent|seg|backdrop/.test(name)) return "display";
+  if (cat === "banners" || /banner|step & repeat/.test(name)) return "banner";
+  if (cat === "flags" || /flag/.test(name)) return "flag";
+  if (cat === "window-graphics" || /window/.test(name)) return "window";
+  if (cat === "floor-graphics" || /floor|sidewalk/.test(name)) return "floor";
+  if (cat === "wall-graphics" || /decal/.test(name)) return "wall";
+  if (cat === "posters" || /poster/.test(name)) return "poster";
+  if (cat === "table-covers" || /tablecloth|table runner/.test(name)) return "table";
+  if (cat === "magnets" || /magnet/.test(name)) return "vehicle";
+  if (["wall-art", "canvas", "custom-art"].includes(cat) || /canvas|framed|art chart|metal print/.test(name)) return "art";
+  if (["rigid-signs", "signage", "real-estate", "yard-signs"].includes(cat) || /sign/.test(name)) return "sign";
+  if (cat === "custom-merch") return "apparel";
+  return null;
+}
+
+const KIND_GUIDANCE: Record<ProductKind, string> = {
+  sign: "It's an outdoor/indoor sign read from across a street or room in a few seconds: one big headline, very few words, strong contrast, simple shapes.",
+  banner: "It's a banner hung on a fence, wall or building and read from a distance: a short, huge headline, high contrast, no small print or fine detail.",
+  display: "It's a trade-show or event display seen standing up close and from across a hall: put the brand and headline in the upper half (the bottom is often hidden by tables or people) and keep text big.",
+  card: "It's a small card held in the hand: clean, uncluttered, generous margins, refined type; small text is fine but keep it crisp and legible.",
+  apparel: "It's a graphic printed on a garment: a self-contained emblem or graphic on a plain or transparent background (no full-bleed rectangle, no photo of a shirt), bold shapes that print well on fabric.",
+  hat: "It's a small hat decoration (patch or embroidery): a compact, simple emblem with thick shapes, few colors and very little text; no fine detail or tiny lettering.",
+  drinkware: "It's an imprint on a bottle: a simple one- or two-color logo-style graphic with bold shapes on a plain background.",
+  flag: "It's a feather/teardrop flag read while it moves: few large words that read vertically along the flag, high contrast.",
+  window: "It's a window graphic seen from the sidewalk: bold, high-contrast, short text, readable from a distance.",
+  floor: "It's a floor graphic seen from above while walking: a bold, simple message or directional graphic, high contrast.",
+  wall: "It's a wall decal: a clean graphic with strong shapes; keep the background simple.",
+  poster: "It's a poster read at a few feet: a clear headline, supporting details and strong visual hierarchy.",
+  table: "It's a tablecloth or runner: the logo and message go on the front panel facing visitors; keep the rest clean.",
+  vehicle: "It's a vehicle magnet read from a moving car: name, what they do and one contact line, very large and high contrast.",
+  art: "It's wall art or a decorative print viewed up close: rich, detailed, gallery-quality composition.",
+};
+
+/** Product type and the customer's chosen options, for both prompts. */
+function productLines(c: DesignContext, opts: { stripSizes: boolean }): string {
+  const lines: string[] = [];
+  const kind = productKind(c);
+  if (kind) lines.push(KIND_GUIDANCE[kind]);
+  let details = (c.details ?? "").replace(/\s+/g, " ").trim();
+  // The image model draws any inches it sees onto the artwork, so it never gets sizes.
+  if (opts.stripSizes) details = stripSizes(details);
+  if (details) lines.push(`The customer's chosen options: ${details}.`);
+  if (/double|both sides|2 sides|2-sided|two-sided/i.test(details)) lines.push("It's printed on two sides: this is the front.");
+  return lines.join("\n");
+}
+
+/** Garment, hat and bottle prints: a standalone graphic, not a full-bleed panel. */
+const isEmblem = (c: DesignContext) => ["apparel", "hat", "drinkware"].includes(productKind(c) ?? "");
+
+/** Remove measurements ("24×36 in", 18", 3.5 x 2 inches) from a spec summary. */
+export function stripSizes(text: string): string {
+  return text
+    .replace(/\d+(?:\.\d+)?\s*(?:["″']|in\b|inch(?:es)?\b)?\s*[×xX]\s*\d+(?:\.\d+)?\s*(?:["″']|in\b|inch(?:es)?\b|ft\b|feet\b)?/g, "")
+    .replace(/\d+(?:\.\d+)?\s*(?:["″]|in\b|inch(?:es)?\b|ft\b|feet\b)/g, "")
+    .replace(/\s*(?:·\s*){2,}/g, " · ")
+    .replace(/^\s*[·,|-]\s*|\s*[·,|-]\s*$/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 /** Flat, print-ready artwork from the Gemini image model. */
 export function artworkPrompt(c: DesignContext): string {
   return [
     `Design print-ready artwork for a ${c.productName}${c.material ? ` (${c.material})` : ""}.`,
     shapeLine(c),
+    productLines(c, { stripSizes: true }),
     c.style ? `Visual style: ${c.style}.` : "",
     `The customer's request: """${c.request.trim()}"""`,
     imagesLine(c),
-    "Output only the flat 2D artwork itself. The design's background must fill the whole image edge to edge: no white margin, no mockup, no photo of a product, no perspective, no frame, drop shadow, hands, wall or scene around it.",
+    isEmblem(c)
+      ? "Output only the flat 2D graphic itself, centered on a plain white background: no mockup, no photo of the product, no perspective, no frame, drop shadow, hands, model or scene around it."
+      : "Output only the flat 2D artwork itself. The design's background must fill the whole image edge to edge: no white margin, no mockup, no photo of a product, no perspective, no frame, drop shadow, hands, wall or scene around it.",
     "Never draw rulers, dimension lines, size labels, measurements, crop marks or captions.",
     "Spell every word exactly as the customer wrote it. Keep important text and logos well inside the edges (a safe margin of about 5%). Use bold, high-contrast, legible typography sized for the product's viewing distance.",
     "Do not add any text, phone numbers, web addresses or brand names the customer didn't ask for.",
@@ -95,6 +172,8 @@ export function layoutPrompt(c: DesignContext): string {
   return [
     `Product: ${c.productName}${c.material ? ` (${c.material})` : ""}.`,
     sizeLine(c),
+    productLines(c, { stripSizes: false }),
+    isEmblem(c) ? "This prints on a garment or item, so leave out the full-bleed background rect: the item's color shows through." : "",
     c.style ? `Visual style: ${c.style}.` : "",
     imagesLine(c),
     `The customer's request: """${c.request.trim()}"""`,

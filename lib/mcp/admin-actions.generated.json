@@ -2774,7 +2774,8 @@
         "product_id",
         "prompt",
         "size",
-        "style"
+        "style",
+        "summary"
       ],
       "query_params": [],
       "tables": [

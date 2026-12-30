@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { artworkPrompt, isAiDesignStyle, layoutPrompt, parseLayout, type DesignContext } from "./design-prompts";
+import { artworkPrompt, isAiDesignStyle, layoutPrompt, parseLayout, productKind, stripSizes, type DesignContext } from "./design-prompts";
 
 const ctx = (over: Partial<DesignContext> = {}): DesignContext => ({
   productName: "A-Frame Signs",
@@ -39,6 +39,46 @@ describe("artworkPrompt", () => {
 describe("layoutPrompt", () => {
   it("mentions a single example image", () => {
     expect(layoutPrompt(ctx({ exampleCount: 1 }))).toContain("Image 1 is an example");
+  });
+  it("keeps sizes in the chosen options for the layout model", () => {
+    const p = layoutPrompt(ctx({ category: "signage", details: "24×36 in · Coroplast · Double-sided" }));
+    expect(p).toContain("The customer's chosen options: 24×36 in · Coroplast · Double-sided.");
+    expect(p).toContain("this is the front");
+    expect(p).toMatch(/read from across a street/);
+  });
+  it("drops the background rect for apparel", () => {
+    expect(layoutPrompt(ctx({ productName: "Custom T-Shirts", category: "custom-merch" }))).toMatch(/leave out the full-bleed background/);
+  });
+});
+
+describe("product awareness", () => {
+  it("recognises product types from category and name", () => {
+    expect(productKind({ productName: "Custom Hats", category: "custom-merch" })).toBe("hat");
+    expect(productKind({ productName: "Custom T-Shirts", category: "custom-merch" })).toBe("apparel");
+    expect(productKind({ productName: "Business Cards", category: "print" })).toBe("card");
+    expect(productKind({ productName: "Mesh Banners", category: "banners" })).toBe("banner");
+    expect(productKind({ productName: "Teardrop Flags", category: "flags" })).toBe("flag");
+    expect(productKind({ productName: "Retractable Banner Stands", category: "displays" })).toBe("display");
+    expect(productKind({ productName: "Real Estate Rider Signs", category: "real-estate" })).toBe("sign");
+    expect(productKind({ productName: "Vision Art Chart", category: "custom-art" })).toBe("art");
+    expect(productKind({ productName: "Mystery", category: null })).toBeNull();
+  });
+  it("gives the image model the options without any sizes", () => {
+    const p = artworkPrompt(ctx({ category: "signage", details: '24×36 in · 4mm Coroplast · 18" stake · Double-sided · 2 business days' }));
+    expect(p).toContain("4mm Coroplast");
+    expect(p).toContain("Double-sided");
+    expect(p).not.toMatch(/24×36|18"/);
+    expect(p).toContain("this is the front");
+  });
+  it("asks for a standalone graphic on garments and hats", () => {
+    const p = artworkPrompt(ctx({ productName: "Custom Hats", category: "custom-merch" }));
+    expect(p).toMatch(/patch or embroidery/);
+    expect(p).toMatch(/plain white background/);
+    expect(p).not.toMatch(/edge to edge/);
+  });
+  it("strips measurements in common forms", () => {
+    expect(stripSizes("3.5 x 2 inches · 16pt Matte")).toBe("16pt Matte");
+    expect(stripSizes('Size 18" x 24" · Gloss')).toBe("Size · Gloss");
   });
 });
 
