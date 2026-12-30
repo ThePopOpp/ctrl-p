@@ -5700,7 +5700,45 @@ function genBaseSurfaces(rec = genRecord()) {
 function genSurfaces(rec = genRecord()) {
   const base = genBaseSurfaces(rec);
   if (base.length === 1 && isDoubleSidedSpec(gen.colorspec)) return [...base, { ...base[0], key: 'back', label: 'Back' }];
-  return base;
+  const extra = genApparelSurfaces(rec, base);
+  return extra.length ? [...base, ...extra] : base;
+}
+
+// Apparel wording and decoration areas. Hats: Hat Style / Decoration; garments:
+// Garment / Print Method (matches the product page configurator's labels).
+function genApparelKind(rec = genRecord()) {
+  if (String(rec?.category || '') !== 'custom-merch') return null;
+  const name = String(rec?.name || '');
+  if (/bottle|tumbler|mug/i.test(name)) return null;
+  return /\b(hats?|caps?|beanies?)\b/i.test(name) ? 'hat' : 'garment';
+}
+function genSpecLabels(rec = genRecord()) {
+  const kind = genApparelKind(rec);
+  if (kind === 'hat') return { stock: 'Hat Style', colorspec: 'Decoration', apparel: true };
+  if (kind === 'garment') return { stock: 'Garment', colorspec: 'Print Method', apparel: true };
+  return { stock: 'Material', colorspec: 'Printed Sides', apparel: false };
+}
+// A paid decoration option (back print, sleeve, side logo…) adds an area to design, in inches.
+const APPAREL_AREAS = [
+  { re: /^back/i, key: 'back', label: 'Back', garment: [12, 14], hat: [4, 1.75] },
+  { re: /^sleeve/i, key: 'sleeve', label: 'Sleeve', garment: [3.5, 3.5] },
+  { re: /^neck/i, key: 'neck', label: 'Neck label', garment: [3, 2] },
+  { re: /^side/i, key: 'side', label: 'Side', hat: [2.25, 1] },
+  { re: /^under-?bill/i, key: 'under-bill', label: 'Under bill', hat: [5, 3] },
+];
+function genApparelSurfaces(rec, base) {
+  const kind = genApparelKind(rec);
+  if (!kind || !base.length) return [];
+  const priced = new Set();
+  (genMatrix(rec).lines || []).forEach(l => (l.addons || []).forEach(a => { if (Number(a.price) > 0) priced.add(a.key); }));
+  const out = [];
+  Object.entries(gen.addons || {}).forEach(([group, key]) => {
+    if (!priced.has(key)) return;
+    const area = APPAREL_AREAS.find(a => a.re.test(group) && a[kind]);
+    if (!area || base.some(b => b.key === area.key) || out.some(o => o.key === area.key)) return;
+    out.push({ key: area.key, label: area.label, unit: 'in', shape: 'rect', width: area[kind][0], height: area[kind][1] });
+  });
+  return out;
 }
 function genSurface() {
   const list = genSurfaces();
@@ -5715,7 +5753,7 @@ function genIsCustomSize() {
 function genDims() {
   const s = genSurface() || { width: 12, height: 18 };
   if (genIsCustomSize() && gen.width > 0 && gen.height > 0) return { w: gen.width, h: gen.height };
-  if (gen.size) { const d = parseSizeLabel(gen.size); if (d) return d; }
+  if (gen.size && !genApparelKind()) { const d = parseSizeLabel(gen.size); if (d) return d; }
   return { w: s.width, h: s.height };
 }
 function genLinesFor(stock = gen.stock, colorspec = gen.colorspec) {
@@ -5873,7 +5911,16 @@ function genApply(mutate) {
     const next = gen.surfaceKey;
     gen.surfaceKey = before;
     if (genSurfaces().some(s => s.key === before)) { genSetSurface(next); return; }
+    // The area being edited went away (its option was removed): keep its layers, show the next one's.
+    gen.surfaceSnapshots[before] = snapshotDesign();
     gen.surfaceKey = next;
+    layers = [];
+    selLayer = -1;
+    buildCanvas();
+    const snap = gen.surfaceSnapshots[next];
+    if (snap) restoreDesign(snap);
+    setTool('swap');
+    return;
   }
   buildCanvas();
   setTool('swap');
@@ -6034,7 +6081,7 @@ function genSpecsText() {
   const o = genOptions();
   const addons = Object.values(gen.addons || {}).map(k => o.line?.addons.find(a => a.key === k)).filter(Boolean).map(a => `${a.group}: ${a.label}`);
   const ta = gen.turnaround ? o.line?.turnaround.find(t => t.key === gen.turnaround)?.label : null;
-  return `${rec?.name || 'Product'} Specs\n\nSize: ${+g.w.toFixed(3)}" × ${+g.h.toFixed(3)}"${genSurfaces().length > 1 ? `\nSurfaces: ${genSurfaces().map(s => s.label).join(', ')}` : ''}${gen.stock ? `\nMaterial: ${gen.stock}` : ''}${gen.colorspec ? `\nPrint: ${gen.colorspec}` : ''}\nQuantity: ${gen.qty}${addons.length ? `\nOptions: ${addons.join(', ')}` : ''}${ta ? `\nTurnaround: ${ta}` : ''}\n\nBleed: ${g.constraints.bleed_in}"  ·  Safe area: ${g.constraints.safe_in}"  ·  Min. resolution: ${g.constraints.min_dpi} DPI\n\n${q.ok ? `Total: ${designerMoney(q.total)}` : q.error}`;
+  return `${rec?.name || 'Product'} Specs\n\nSize: ${+g.w.toFixed(3)}" × ${+g.h.toFixed(3)}"${genSurfaces().length > 1 ? `\nSurfaces: ${genSurfaces().map(s => s.label).join(', ')}` : ''}${gen.stock ? `\n${genSpecLabels(rec).stock}: ${gen.stock}` : ''}${gen.colorspec ? `\n${genSpecLabels(rec).apparel ? genSpecLabels(rec).colorspec : 'Print'}: ${gen.colorspec}` : ''}\nQuantity: ${gen.qty}${addons.length ? `\nOptions: ${addons.join(', ')}` : ''}${ta ? `\nTurnaround: ${ta}` : ''}\n\nBleed: ${g.constraints.bleed_in}"  ·  Safe area: ${g.constraints.safe_in}"  ·  Min. resolution: ${g.constraints.min_dpi} DPI\n\n${q.ok ? `Total: ${designerMoney(q.total)}` : q.error}`;
 }
 
 // ── Generic option panel ──
@@ -6052,10 +6099,11 @@ function renderGeneric() {
   const d = genDims();
   const surfaces = genSurfaces();
   const g = genGeometry();
+  const labels = genSpecLabels(rec);
   const parts = [];
 
   if (surfaces.length > 1) {
-    parts.push(sec('Side / Surface', `<div style="display:flex;gap:6px;flex-wrap:wrap;">${surfaces.map((s, si) => `<button onclick="genSetSurface(genSurfaces()[${si}].key)" class="opt-btn${s.key === gen.surfaceKey ? ' active' : ''}" style="flex:1;min-width:70px;">${escapeHtml(s.label)}</button>`).join('')}</div><div style="font-size:10.5px;color:#71717a;margin-top:6px;">Each side has its own layers.</div>`));
+    parts.push(sec(labels.apparel ? 'Print Area' : 'Side / Surface', `<div style="display:flex;gap:6px;flex-wrap:wrap;">${surfaces.map((s, si) => `<button onclick="genSetSurface(genSurfaces()[${si}].key)" class="opt-btn${s.key === gen.surfaceKey ? ' active' : ''}" style="flex:1;min-width:70px;">${escapeHtml(s.label)}</button>`).join('')}</div><div style="font-size:10.5px;color:#71717a;margin-top:6px;">Each ${labels.apparel ? 'print area' : 'side'} has its own layers.</div>`));
   }
 
   if (o.range) {
@@ -6074,10 +6122,10 @@ function renderGeneric() {
   }
 
   if (o.stocks.length > 1 || (o.stocks.length === 1 && o.stocks[0])) {
-    parts.push(sec('Material', list(o.stocks.map((s, i) => choice(s === gen.stock, `genSetOption('stock', ${i})`, s)))));
+    parts.push(sec(labels.stock, list(o.stocks.map((s, i) => choice(s === gen.stock, `genSetOption('stock', ${i})`, s)))));
   }
   if (o.colorspecs.length) {
-    parts.push(sec('Printed Sides', list(o.colorspecs.map((c, i) => choice(c === gen.colorspec, `genSetOption('colorspec', ${i})`, c, isDoubleSidedSpec(c) ? 'Printed front and back' : 'Printed on the front')))));
+    parts.push(sec(labels.colorspec, list(o.colorspecs.map((c, i) => choice(c === gen.colorspec, `genSetOption('colorspec', ${i})`, c, labels.apparel ? '' : isDoubleSidedSpec(c) ? 'Printed front and back' : 'Printed on the front')))));
   }
 
   if (o.runs.length) {
@@ -6091,7 +6139,7 @@ function renderGeneric() {
   }
 
   if (o.groups.length) {
-    parts.push(sec('Options', o.groups.map((grp, gi) => `
+    parts.push(sec(labels.apparel ? 'Extras' : 'Options', o.groups.map((grp, gi) => `
       <div style="${lbl}margin-top:${gi ? 10 : 0}px;">${escapeHtml(grp.group)}</div>
       ${list([choice(!gen.addons[grp.group], `genSetAddon(${gi}, -1)`, 'None'), ...grp.options.map((a, ai) => choice(gen.addons[grp.group] === a.key, `genSetAddon(${gi}, ${ai})`, a.label, '', `+${designerMoney(a.price)}${a.unit === 'each' ? ' ea' : a.unit === 'sq_ft' ? '/ft²' : ''}`))])}`).join('')));
   }
