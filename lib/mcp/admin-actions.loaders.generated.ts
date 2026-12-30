@@ -57,6 +57,7 @@ export const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
   "/api/admin/products/[id]": () => import("@/app/api/admin/products/[id]/route"),
   "/api/admin/products/[id]/generate-photo": () => import("@/app/api/admin/products/[id]/generate-photo/route"),
   "/api/admin/products/[id]/placements": () => import("@/app/api/admin/products/[id]/placements/route"),
+  "/api/admin/products/[id]/price-lines": () => import("@/app/api/admin/products/[id]/price-lines/route"),
   "/api/admin/products/ai-import": () => import("@/app/api/admin/products/ai-import/route"),
   "/api/admin/products/bulk": () => import("@/app/api/admin/products/bulk/route"),
   "/api/admin/products/cost-age": () => import("@/app/api/admin/products/cost-age/route"),
@@ -84,6 +85,7 @@ export const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
   "/api/cards/[cardId]/publish": () => import("@/app/api/cards/[cardId]/publish/route"),
   "/api/cards/[cardId]/refresh-cost": () => import("@/app/api/cards/[cardId]/refresh-cost/route"),
   "/api/cards/bulk-markup": () => import("@/app/api/cards/bulk-markup/route"),
+  "/api/designer/ai": () => import("@/app/api/designer/ai/route"),
   "/api/designer/mockup": () => import("@/app/api/designer/mockup/route"),
   "/api/designer/products": () => import("@/app/api/designer/products/route"),
 };

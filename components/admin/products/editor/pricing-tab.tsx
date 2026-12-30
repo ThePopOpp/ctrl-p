@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { History } from "lucide-react";
+import { History, Plus, Trash2 } from "lucide-react";
 
 import { fmtDateTime, human, SelectField, usd } from "@/components/admin/pipeline/pipeline-ui";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +12,7 @@ import { quoteProductPrice, retailFromCost, type VendorPriceRow } from "@/lib/pr
 import { ROUNDING_RULE_LABELS, ROUNDING_RULES, type RoundingRule } from "@/lib/pricing/types";
 import { cn } from "@/lib/utils";
 
-import type { PriceHistoryRow } from "./api";
+import { addPriceLine, removePriceLine, updatePriceLine, type PriceHistoryRow, type PriceLineFields } from "./api";
 import { Field, NumberInput, Section, Select, StructuredRows, TextInput } from "./fields";
 import { blankTier, parseNum, type TierRow } from "./model";
 import { describeVendorRow, lineCost, lineRetail, lineUnit, livePricing, marginPct, markupToMargin, saleState, type LivePricing } from "./pricing";
@@ -41,7 +41,104 @@ function MarginText({ value }: { value: number | null }) {
   return <span className={cn("tabular-nums", tone)}>{pct(value)}</span>;
 }
 
-function VendorTable({ rows, live }: { rows: VendorPriceRow[]; live: LivePricing }) {
+/** Saves in-house price lines; null when the product isn't saved yet. */
+type LineEditor = { productId: string; markupPct: number; onRows: (rows: VendorPriceRow[]) => void };
+
+const isInHouse = (row: VendorPriceRow) => row.vendor === "in_house";
+/** Retail typed by staff → stored cost, using the markup on the form. */
+const costFromRetail = (retail: number, markupPct: number) => Math.round((retail / (1 + markupPct / 100)) * 10000) / 10000;
+
+/** Text cell that saves on Enter or blur; Escape puts the old value back. */
+function InlineInput({ value, onSave, label, prefix, className, placeholder }: { value: string; onSave: (v: string) => Promise<void>; label: string; prefix?: string; className?: string; placeholder?: string }) {
+  const [draft, setDraft] = useState(value);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lastValue, setLastValue] = useState(value);
+  if (value !== lastValue) {
+    setLastValue(value);
+    setDraft(value);
+  }
+  const commit = async () => {
+    if (draft.trim() === value.trim()) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(draft.trim());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't save.");
+      setDraft(value);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className={cn("relative", className)}>
+      {prefix && <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground">{prefix}</span>}
+      <Input
+        aria-label={label}
+        value={draft}
+        placeholder={placeholder}
+        disabled={saving}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          if (e.key === "Escape") setDraft(value);
+        }}
+        className={cn("h-7 text-xs tabular-nums", prefix && "pl-5", error && "border-destructive")}
+        title={error ?? undefined}
+      />
+    </div>
+  );
+}
+
+/** Add a size (fixed-size products priced in-house). */
+function AddSize({ editor, rows }: { editor: LineEditor; rows: VendorPriceRow[] }) {
+  const [size, setSize] = useState("");
+  const [price, setPrice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const template = rows.find(isInHouse);
+  const add = async () => {
+    const retail = price.trim() ? Number(price) : null;
+    if (!size.trim()) return setError("Enter a size, e.g. 18\" x 24\".");
+    if (retail !== null && (!Number.isFinite(retail) || retail < 0)) return setError("Enter a price, or leave it empty to price it later.");
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await addPriceLine(editor.productId, {
+        fixed_size_label: size.trim(),
+        price_each: retail === null ? null : costFromRetail(retail, editor.markupPct),
+        copy_from: template?.id ?? null,
+      });
+      editor.onRows(result.vendor_prices);
+      setSize("");
+      setPrice("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't add the size.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="grid gap-1 text-xs">
+          <span className="text-muted-foreground">New size</span>
+          <Input value={size} onChange={(e) => setSize(e.target.value)} placeholder={'18" x 24"'} className="h-8 w-40 text-xs" />
+        </label>
+        <label className="grid gap-1 text-xs">
+          <span className="text-muted-foreground">Retail price (optional)</span>
+          <Input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="Set later" className="h-8 w-32 text-xs" />
+        </label>
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={add}><Plus className="h-3.5 w-3.5" /> Add size</Button>
+      </div>
+      {error && <p className="text-xs text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+function VendorTable({ rows, live, editor }: { rows: VendorPriceRow[]; live: LivePricing; editor: LineEditor | null }) {
   const [stock, setStock] = useState("");
   const [color, setColor] = useState("");
   const [all, setAll] = useState(false);
@@ -50,6 +147,30 @@ function VendorTable({ rows, live }: { rows: VendorPriceRow[]; live: LivePricing
   const retailById = useMemo(() => new Map(live.retail.lines.map((l) => [l.id, l])), [live.retail]);
   const filtered = rows.filter((r) => (!stock || r.stock === stock) && (!color || r.colorspec === color));
   const shown = all ? filtered : filtered.slice(0, 40);
+  const editable = !!editor && rows.some(isInHouse);
+
+  const save = async (row: VendorPriceRow, changes: PriceLineFields) => {
+    if (!editor) return;
+    const result = await updatePriceLine(editor.productId, row.id, changes);
+    editor.onRows(result.vendor_prices);
+  };
+  const remove = async (row: VendorPriceRow) => {
+    if (!editor) return;
+    if (!window.confirm(`Remove the ${describeVendorRow(row).size} line? Customers won't be able to order it.`)) return;
+    try {
+      const result = await removePriceLine(editor.productId, row.id);
+      editor.onRows(result.vendor_prices);
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : "Couldn't remove the line.");
+    }
+  };
+  const saveRetail = async (row: VendorPriceRow, value: string) => {
+    if (!editor) return;
+    if (!value) return save(row, { price_each: null });
+    const retail = Number(value.replace(/[$,]/g, ""));
+    if (!Number.isFinite(retail) || retail < 0) throw new Error("Enter a price, or clear it to stop selling this line online.");
+    return save(row, { price_each: costFromRetail(retail, editor.markupPct) });
+  };
 
   return (
     <div className="space-y-2">
@@ -66,7 +187,9 @@ function VendorTable({ rows, live }: { rows: VendorPriceRow[]; live: LivePricing
             {colors.map((s) => <option key={s} value={s}>{s}</option>)}
           </SelectField>
         )}
-        <span className="text-xs text-muted-foreground">{filtered.length} line{filtered.length === 1 ? "" : "s"} · read-only, from the vendor import</span>
+        <span className="text-xs text-muted-foreground">
+          {filtered.length} line{filtered.length === 1 ? "" : "s"} · {editable ? "in-house: edit a size or retail price, then press Enter" : "read-only, from the vendor import"}
+        </span>
       </div>
       <div className="overflow-x-auto rounded-lg border">
         <table className="w-full min-w-[640px] text-xs">
@@ -80,6 +203,7 @@ function VendorTable({ rows, live }: { rows: VendorPriceRow[]; live: LivePricing
               <th scope="col" className="px-2 py-1.5 text-right font-medium">Cost</th>
               <th scope="col" className="px-2 py-1.5 text-right font-medium">Retail</th>
               <th scope="col" className="px-2 py-1.5 text-right font-medium">Margin</th>
+              {editable && <th scope="col" className="w-8 px-2 py-1.5"><span className="sr-only">Remove</span></th>}
             </tr>
           </thead>
           <tbody>
@@ -87,15 +211,34 @@ function VendorTable({ rows, live }: { rows: VendorPriceRow[]; live: LivePricing
               const { size, qty } = describeVendorRow(row);
               const cost = lineCost(row);
               const retail = lineRetail(retailById.get(row.id));
+              const own = editable && isInHouse(row);
+              const fixed = row.pricing_method === "fixed";
               return (
                 <tr key={row.id} className="border-t">
                   <td className="px-2 py-1.5">{row.stock || "—"}</td>
                   <td className="px-2 py-1.5">{row.colorspec || "—"}</td>
-                  <td className="px-2 py-1.5">{size}</td>
+                  <td className="px-2 py-1.5">
+                    {own && fixed ? (
+                      <InlineInput label="Size" value={row.fixed_size_label ?? ""} className="w-32" onSave={async (v) => { if (!v) throw new Error("A size can't be empty."); await save(row, { fixed_size_label: v }); }} />
+                    ) : size}
+                  </td>
                   <td className="px-2 py-1.5 tabular-nums">{qty}</td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{money(cost)}<span className="text-muted-foreground">{lineUnit(row.pricing_method)}</span></td>
-                  <td className="px-2 py-1.5 text-right font-medium tabular-nums">{money(retail)}</td>
+                  <td className="px-2 py-1.5 text-right font-medium tabular-nums">
+                    {own && fixed ? (
+                      <InlineInput label="Retail price" prefix="$" placeholder="Not priced" value={retail === null || !cost ? "" : retail.toFixed(2)} className="ml-auto w-24" onSave={(v) => saveRetail(row, v)} />
+                    ) : money(retail)}
+                  </td>
                   <td className="px-2 py-1.5 text-right"><MarginText value={marginPct(retail, cost)} /></td>
+                  {editable && (
+                    <td className="px-2 py-1.5 text-right">
+                      {own && (
+                        <Button type="button" size="icon" variant="ghost" className="h-7 w-7" aria-label={`Remove ${size}`} onClick={() => remove(row)}>
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               );
             })}
@@ -105,6 +248,7 @@ function VendorTable({ rows, live }: { rows: VendorPriceRow[]; live: LivePricing
       {filtered.length > shown.length && (
         <Button type="button" size="xs" variant="ghost" onClick={() => setAll(true)}>Show all {filtered.length} lines</Button>
       )}
+      {editable && live.retail.method === "fixed" && editor && <AddSize editor={editor} rows={rows} />}
     </div>
   );
 }
@@ -242,9 +386,11 @@ function HistoryList({ rows }: { rows: PriceHistoryRow[] }) {
   );
 }
 
-export function PricingTab({ form, set, openTab, vendorPrices, history }: TabProps & { vendorPrices: VendorPriceRow[]; history: PriceHistoryRow[] }) {
+export function PricingTab({ form, set, openTab, vendorPrices, history, onVendorPrices }: TabProps & { vendorPrices: VendorPriceRow[]; history: PriceHistoryRow[]; onVendorPrices?: (rows: VendorPriceRow[]) => void }) {
   const live = useMemo(() => livePricing(form, vendorPrices), [form, vendorPrices]);
   const markup = parseNum(form.markup_pct);
+  const editor: LineEditor | null = form.id && onVendorPrices ? { productId: form.id, markupPct: markup ?? 0, onRows: onVendorPrices } : null;
+  const inHouse = form.vendor === "in_house";
   const sale = saleState(live.product);
   const cost = parseNum(form.base_cost);
   const price = parseNum(form.base_price);
@@ -289,8 +435,24 @@ export function PricingTab({ form, set, openTab, vendorPrices, history }: TabPro
           </div>
         </Section>
       ) : (
-        <Section title="Vendor costs" description="Wholesale cost lines from the vendor import. Retail and margin update as you change the markup and rounding.">
-          {vendorPrices.length ? <VendorTable rows={vendorPrices} live={live} /> : <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">No vendor price lines yet. Import them from the vendor price list.</p>}
+        <Section
+          title={inHouse ? "Price lines" : "Vendor costs"}
+          description={inHouse
+            ? "Your prices for each size and quantity. Retail is what the customer pays; cost is retail ÷ (1 + markup), so changing the markup later moves every retail price."
+            : "Wholesale cost lines from the vendor import. Retail and margin update as you change the markup and rounding."}
+        >
+          {vendorPrices.length ? (
+            <VendorTable rows={vendorPrices} live={live} editor={inHouse ? editor : null} />
+          ) : inHouse && editor && form.pricing_method === "fixed" ? (
+            <div className="space-y-3">
+              <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">No sizes yet. Add the first one below.</p>
+              <AddSize editor={editor} rows={vendorPrices} />
+            </div>
+          ) : (
+            <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+              {inHouse && form.pricing_method === "fixed" ? "Save the product first, then add sizes here." : "No vendor price lines yet. Import them from the vendor price list."}
+            </p>
+          )}
         </Section>
       )}
 

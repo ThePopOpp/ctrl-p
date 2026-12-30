@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { errorMessage } from "@/lib/pipeline/client";
+import type { VendorPriceRow } from "@/lib/pricing/product-price";
 import type { AdminProduct, Json } from "@/lib/products/admin-types";
 import { cn } from "@/lib/utils";
 
@@ -112,6 +113,11 @@ export function ProductEditor({ id, onName }: { id: string; onName?: (name: stri
 
   const dirty = useMemo(() => Boolean(form && baselineForm && JSON.stringify(form) !== JSON.stringify(baselineForm)), [form, baselineForm]);
   const vendorPrices = useMemo(() => data?.vendor_prices ?? [], [data]);
+  // In-house price line saved: show the new lines and the history row it logged.
+  const onVendorPrices = useCallback((rows: VendorPriceRow[]) => {
+    setData((d) => (d ? { ...d, vendor_prices: rows } : d));
+    if (!isNew) loadEditor(id).then((fresh) => setData((d) => (d ? { ...d, history: fresh.history } : d))).catch(() => undefined);
+  }, [id, isNew]);
   const live = useMemo(() => (form ? livePricing(form, vendorPrices) : null), [form, vendorPrices]);
 
   useEffect(() => {
@@ -334,7 +340,7 @@ export function ProductEditor({ id, onName }: { id: string; onName?: (name: stri
           </div>
           <TabsContent value="overview"><OverviewTab {...tabProps} categories={data.categories} productTypes={data.product_types} /></TabsContent>
           <TabsContent value="media"><MediaTab {...tabProps} onGenerate={() => setPhotoOpen(true)} canGenerate={!isNew} /></TabsContent>
-          <TabsContent value="pricing"><PricingTab {...tabProps} vendorPrices={vendorPrices} history={data.history} /></TabsContent>
+          <TabsContent value="pricing"><PricingTab {...tabProps} vendorPrices={vendorPrices} history={data.history} onVendorPrices={onVendorPrices} /></TabsContent>
           <TabsContent value="options"><OptionsTab {...tabProps} /></TabsContent>
           <TabsContent value="content"><ContentTab {...tabProps} /></TabsContent>
           <TabsContent value="designer"><DesignerTab {...tabProps} /></TabsContent>

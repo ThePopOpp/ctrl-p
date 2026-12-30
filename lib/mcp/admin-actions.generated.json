@@ -1894,6 +1894,51 @@
       "multipart": false
     },
     {
+      "path": "/api/admin/products/[id]/price-lines",
+      "file": "app/api/admin/products/[id]/price-lines/route.ts",
+      "domain": "products",
+      "description": "In-house price lines for one product (product_vendor_prices rows with vendor \"in_house\"): add a size, change a line's cost, remove a line. Lines imported from a vendor (4over…) are read-only here: re-import them. price_each is COST, like every other price line;",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "POST: add an in-house fixed-size line. `copy_from` (a line id of this product) supplies stock, color spec, turnaround and add-ons."
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "PATCH: change one in-house line. Body: { line_id, ...fields }."
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes",
+          "note": "DELETE ?line=<id>: remove one in-house line."
+        }
+      },
+      "body_fields": [
+        "colorspec",
+        "copy_from",
+        "fixed_size_label",
+        "line_id",
+        "price_each",
+        "qty_from",
+        "qty_to",
+        "stock"
+      ],
+      "query_params": [
+        "line"
+      ],
+      "tables": [
+        "product_price_history",
+        "product_vendor_prices",
+        "products"
+      ],
+      "multipart": false
+    },
+    {
       "path": "/api/admin/products/ai-import",
       "file": "app/api/admin/products/ai-import/route.ts",
       "domain": "products",
@@ -2704,6 +2749,39 @@
       "query_params": [],
       "tables": [
         "product_cards"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/designer/ai",
+      "file": "app/api/designer/ai/route.ts",
+      "domain": "designer",
+      "description": "AI Design for the product designer (public/designer.html, \"AI Design\" tool). Signed-in users only.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "calls a paid AI model"
+        }
+      },
+      "body_fields": [
+        "audio",
+        "current_design",
+        "design_draft_id",
+        "examples",
+        "material",
+        "mode",
+        "product_id",
+        "prompt",
+        "size",
+        "style"
+      ],
+      "query_params": [],
+      "tables": [
+        "ai_mockups",
+        "artwork",
+        "design_drafts",
+        "products"
       ],
       "multipart": false
     },

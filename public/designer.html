@@ -431,6 +431,9 @@
     <button onclick="setTool('designs')" id="tool-designs" class="tool-btn">
       <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>Designs
     </button>
+    <button onclick="setTool('ai')" id="tool-ai" class="tool-btn" title="Describe, speak or show examples and Gemini designs it">
+      <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/><path d="M5 16l.6 1.4L7 18l-1.4.6L5 20l-.6-1.4L3 18l1.4-.6L5 16z"/></svg>AI Design
+    </button>
     <button onclick="setTool('text')" id="tool-text" class="tool-btn">
       <svg viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>Add Text
     </button>
@@ -3222,7 +3225,7 @@ function renderDesigns() {
         <input value="${escAttr(designSearch)}" oninput="designSearch=this.value;setTool('designs');" placeholder="Search designs..." style="border:none;outline:none;font-size:12px;color:#52525b;width:100%;background:none;"/>
       </div>
       <div style="display:flex;gap:5px;overflow-x:auto;margin-top:8px;padding-bottom:2px;" class="thin-scroll">
-        ${tabs.map(([k,l])=>`<button onclick="designStyleTab='${k}';designSearch='';setTool('designs');" style="padding:5px 9px;border:1px solid ${designStyleTab===k?'#18181b':'#e4e4e7'};border-radius:5px;background:${designStyleTab===k?'#18181b':'white'};color:${designStyleTab===k?'white':'#52525b'};font-size:11px;font-weight:${designStyleTab===k?'600':'400'};white-space:nowrap;cursor:pointer;">${l}</button>`).join('')}
+        ${tabs.map(([k,l])=>`<button onclick="${k === 'ai' ? "setTool('ai')" : `designStyleTab='${k}';designSearch='';setTool('designs');`}" style="padding:5px 9px;border:1px solid ${designStyleTab===k?'#18181b':'#e4e4e7'};border-radius:5px;background:${designStyleTab===k?'#18181b':'white'};color:${designStyleTab===k?'white':'#52525b'};font-size:11px;font-weight:${designStyleTab===k?'600':'400'};white-space:nowrap;cursor:pointer;">${l}</button>`).join('')}
       </div>
     </div>
     <div style="padding:8px;overflow-y:auto;flex:1;" class="thin-scroll">
@@ -4489,7 +4492,7 @@ function setTool(tool) {
   document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
   const btn = document.getElementById('tool-' + tool);
   if (btn) btn.classList.add('active');
-  const map = { swap: renderSwap, image: renderImage, designs: renderDesigns, text: renderText, shapes: renderShapes, icons: renderIcons, patterns: renderPatterns, layers: renderLayers, saved: renderSaved };
+  const map = { swap: renderSwap, image: renderImage, designs: renderDesigns, ai: renderAiDesign, text: renderText, shapes: renderShapes, icons: renderIcons, patterns: renderPatterns, layers: renderLayers, saved: renderSaved };
   const _html = map[tool]?.() || '';
   if (window.innerWidth < 1024) {
     openMobileFlyout(_html);
@@ -6512,6 +6515,307 @@ async function initDesignerCatalog() {
 }
 
 // ===== AI mockups =====
+// ===== AI Design (Gemini) =====
+// Left-rail tool on every product: describe the design (type, or speak it),
+// attach examples (upload, drag in, or paste a screenshot), optionally start
+// from the current canvas, then either
+//   • "Full artwork": Gemini image model paints flat print artwork, placed on
+//     the canvas as an image layer (shares the daily mockup allowance), or
+//   • "Editable layout": Gemini lays out real text and shape layers.
+// Server: POST /api/designer/ai (signed-in users). Styles mirror
+// AI_DESIGN_STYLES in lib/ai/design-prompts.ts.
+const AI2_STYLES = ['Minimal','Bold','Luxury','Playful','Corporate','Retro','Modern','Elegant'];
+const AI2_MAX_EXAMPLES = 4;
+const ai2 = { prompt: '', style: null, output: 'artwork', useCurrent: false, examples: [], busy: false, startedAt: 0, timer: null, status: '', error: null, results: [], listening: false, recognizer: null, recorder: null, recordStop: null, remaining: null, dailyLimit: null, unlimited: false };
+
+function ai2Render() {
+  if (currentTool !== 'ai') return;
+  const html = renderAiDesign();
+  if (window.innerWidth < 1024) openMobileFlyout(html);
+  else { const panel = document.getElementById('tool-panel'); if (panel) panel.innerHTML = html; }
+}
+
+function ai2SpeechSupported() { return !!(window.SpeechRecognition || window.webkitSpeechRecognition) || !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder); }
+
+function renderAiDesign() {
+  ensureMockupDom(); // shared .mk-spin / .mk-small styles
+  const signedIn = !!getCustomerAccessToken();
+  const lbl = (t) => `<div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.06em;margin:12px 0 6px;">${t}</div>`;
+  const chip = (on, onclick, text) => `<button type="button" onclick="${onclick}" class="opt-btn${on ? ' active' : ''}" style="font-size:10.5px;padding:4px 8px;">${text}</button>`;
+  const elapsed = ai2.busy ? Math.round((Date.now() - ai2.startedAt) / 1000) : 0;
+  const allowance = ai2.unlimited ? 'Unlimited (staff)' : ai2.remaining !== null && ai2.dailyLimit ? `${ai2.remaining} of ${ai2.dailyLimit} AI images left today` : '';
+  return `
+  <div style="padding:12px;" ondragover="event.preventDefault();" ondrop="ai2Drop(event)">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <div style="font-size:14px;font-weight:700;color:#18181b;">AI Design</div>
+      <span style="font-size:10px;font-weight:600;color:#6d28d9;background:#f5f3ff;border-radius:99px;padding:2px 7px;">Gemini</span>
+    </div>
+    <div style="font-size:11.5px;color:#71717a;margin-top:3px;line-height:1.45;">Describe it, say it, or show examples. We'll design it for your ${escapeHtml(ai2ProductName())}.</div>
+
+    ${lbl('Describe your design')}
+    <textarea id="ai2-prompt" oninput="ai2.prompt=this.value" placeholder="e.g. Grand opening sign for Sunny Side Café — warm yellow and navy, big “NOW OPEN”, coffee cup icon, our hours 7am–3pm" style="width:100%;box-sizing:border-box;height:96px;border:1.5px solid #e4e4e7;border-radius:8px;padding:8px 10px;font-size:12.5px;color:#18181b;resize:vertical;outline:none;font-family:Inter,sans-serif;line-height:1.45;display:block;" onfocus="this.style.borderColor='#18181b'" onblur="this.style.borderColor='#e4e4e7'">${escapeHtml(ai2.prompt)}</textarea>
+    <div style="display:flex;gap:6px;margin-top:6px;">
+      ${ai2SpeechSupported() ? `<button type="button" onclick="ai2ToggleVoice()" style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;border-radius:7px;border:1.5px solid ${ai2.listening ? '#dc2626' : '#e4e4e7'};background:${ai2.listening ? '#fef2f2' : 'white'};color:${ai2.listening ? '#dc2626' : '#18181b'};font-size:12px;font-weight:600;cursor:pointer;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>${ai2.listening ? 'Stop' : 'Speak'}</button>` : ''}
+      <button type="button" onclick="document.getElementById('ai2-file').click()" style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;border-radius:7px;border:1.5px solid #e4e4e7;background:white;color:#18181b;font-size:12px;font-weight:600;cursor:pointer;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>Add examples</button>
+      <input id="ai2-file" type="file" accept="image/png,image/jpeg,image/webp" multiple style="display:none" onchange="ai2AddFiles(this.files);this.value='';"/>
+    </div>
+    <div style="font-size:10.5px;color:#a1a1aa;margin-top:5px;">${ai2.listening ? '<span style="color:#dc2626;font-weight:600;">● Listening…</span> speak your request, then tap Stop.' : 'Tip: paste a screenshot (Ctrl/⌘+V) or drag images here.'}</div>
+    ${ai2.examples.length ? `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px;">${ai2.examples.map((ex, i) => `
+      <div style="position:relative;aspect-ratio:1;border-radius:6px;overflow:hidden;border:1px solid #e4e4e7;background:#fafafa;">
+        <img src="${ex.dataUrl}" alt="${escapeHtml(ex.name)}" style="width:100%;height:100%;object-fit:cover;display:block;"/>
+        <button type="button" onclick="ai2RemoveExample(${i})" aria-label="Remove example" style="position:absolute;top:2px;right:2px;width:18px;height:18px;border-radius:50%;border:none;background:rgba(0,0,0,.65);color:white;font-size:11px;line-height:18px;cursor:pointer;padding:0;">×</button>
+      </div>`).join('')}</div>` : ''}
+
+    <label style="display:flex;align-items:center;gap:7px;margin-top:10px;font-size:12px;color:#3f3f46;cursor:pointer;">
+      <input type="checkbox" ${ai2.useCurrent ? 'checked' : ''} onchange="ai2.useCurrent=this.checked"/> Start from my current design
+    </label>
+
+    ${lbl('Style (optional)')}
+    <div style="display:flex;gap:4px;flex-wrap:wrap;">${AI2_STYLES.map(s => chip(ai2.style === s, `ai2.style=ai2.style==='${s}'?null:'${s}';ai2Render();`, s)).join('')}</div>
+
+    ${lbl('What should Gemini make?')}
+    <div style="display:grid;gap:6px;">
+      ${[['artwork', 'Full artwork', 'A finished, print-ready image placed on your design.'], ['layout', 'Editable layout', 'Real text and shapes you can click and edit.']].map(([k, t, d]) => `
+        <button type="button" onclick="ai2.output='${k}';ai2Render();" style="text-align:left;padding:9px 11px;border-radius:8px;border:1.5px solid ${ai2.output === k ? '#18181b' : '#e4e4e7'};background:${ai2.output === k ? '#fafafa' : 'white'};cursor:pointer;">
+          <div style="font-size:12.5px;font-weight:600;color:#18181b;">${t}</div><div style="font-size:11px;color:#71717a;margin-top:1px;">${d}</div>
+        </button>`).join('')}
+    </div>
+
+    <div style="margin-top:12px;">
+      ${signedIn ? `<button type="button" onclick="ai2Generate()" ${ai2.busy ? 'disabled' : ''} style="width:100%;padding:11px;border-radius:8px;border:none;background:${ai2.busy ? '#a1a1aa' : '#18181b'};color:white;font-size:13.5px;font-weight:700;cursor:${ai2.busy ? 'not-allowed' : 'pointer'};display:flex;align-items:center;justify-content:center;gap:8px;">
+          ${ai2.busy ? `<span class="mk-spin" style="border-color:#d4d4d8;border-top-color:white;"></span> ${escapeHtml(ai2.status || 'Designing…')} ${elapsed}s` : '✨ Generate with Gemini'}</button>`
+        : `<button type="button" onclick="ai2SignIn()" style="width:100%;padding:11px;border-radius:8px;border:none;background:#18181b;color:white;font-size:13.5px;font-weight:700;cursor:pointer;">Sign in to use AI Design</button>
+           <div style="font-size:11px;color:#71717a;margin-top:6px;text-align:center;">Free with an account. Your design is kept while you sign in.</div>`}
+      ${ai2.error ? `<div role="alert" style="margin-top:8px;padding:8px 10px;border-radius:7px;background:#fef2f2;color:#b91c1c;font-size:11.5px;line-height:1.4;">${escapeHtml(ai2.error)}</div>` : ''}
+      ${allowance && ai2.output === 'artwork' ? `<div style="font-size:10.5px;color:#a1a1aa;margin-top:6px;text-align:center;">${escapeHtml(allowance)}</div>` : ''}
+    </div>
+
+    ${ai2.results.length ? `${lbl('Your AI designs')}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${ai2.results.map((r, i) => `
+        <div style="border:1px solid #e4e4e7;border-radius:8px;overflow:hidden;background:#fafafa;">
+          <img src="${r.url}" alt="AI design ${i + 1}" style="width:100%;aspect-ratio:1;object-fit:contain;display:block;background:white;"/>
+          <div style="display:flex;gap:4px;padding:5px;">
+            <button type="button" onclick="ai2Place(${i})" class="mk-small" style="flex:1;">Place</button>
+            <a href="${r.url}" target="_blank" rel="noopener" download class="mk-small" style="text-align:center;">↓</a>
+          </div>
+        </div>`).join('')}</div>` : ''}
+
+    <div style="border-top:1px solid #f0f0f0;margin-top:14px;padding-top:12px;">
+      <button type="button" onclick="openMockupPanel()" style="width:100%;padding:9px;border-radius:7px;font-size:12.5px;font-weight:600;background:white;color:#18181b;border:1.5px solid #e4e4e7;cursor:pointer;">📷 Photorealistic mockup</button>
+      <div style="font-size:10.5px;color:#a1a1aa;margin-top:5px;text-align:center;">See your design photographed on the real product.</div>
+    </div>
+  </div>`;
+}
+
+function ai2ProductName() {
+  const rec = typeof designerCurrentRecord === 'function' ? designerCurrentRecord() : null;
+  return rec?.name || 'product';
+}
+
+function ai2SignIn() {
+  stashPendingDesignerDraft();
+  const params = new URLSearchParams(window.location.search);
+  params.set('ai', '1');
+  const back = `${window.location.pathname}?${params.toString()}`;
+  if (typeof dnLeavingGracefully !== 'undefined') dnLeavingGracefully = true;
+  window.location.href = `/login?redirect=${encodeURIComponent(back)}`;
+}
+
+/** Shrink an image file to at most 1536 px (JPEG) so requests stay small. */
+function ai2ShrinkImage(src, maxSide = 1536) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL('image/jpeg', 0.88));
+    };
+    img.onerror = () => reject(new Error("That image couldn't be opened. Use a PNG, JPG or WebP."));
+    img.src = src;
+  });
+}
+
+async function ai2AddFiles(fileList) {
+  const files = [...(fileList || [])].filter(f => /^image\//.test(f.type));
+  if (!files.length) { dnToast('Choose PNG, JPG or WebP images.', 'info'); return; }
+  for (const file of files) {
+    if (ai2.examples.length >= AI2_MAX_EXAMPLES) { dnToast(`Up to ${AI2_MAX_EXAMPLES} examples.`, 'info'); break; }
+    try {
+      const raw = await blobToDataUrl(file);
+      ai2.examples.push({ name: file.name || 'Screenshot', dataUrl: await ai2ShrinkImage(raw) });
+    } catch (error) {
+      dnToast(error?.message || "That image couldn't be added.", 'error');
+    }
+  }
+  ai2Render();
+}
+function ai2RemoveExample(i) { ai2.examples.splice(i, 1); ai2Render(); }
+function ai2Drop(event) { event.preventDefault(); if (event.dataTransfer?.files?.length) ai2AddFiles(event.dataTransfer.files); }
+
+// Paste a screenshot while the AI Design panel is open.
+document.addEventListener('paste', (event) => {
+  if (currentTool !== 'ai') return;
+  const files = [...(event.clipboardData?.items || [])].filter(it => it.kind === 'file' && /^image\//.test(it.type)).map(it => it.getAsFile()).filter(Boolean);
+  if (!files.length) return;
+  event.preventDefault();
+  ai2AddFiles(files);
+});
+
+// ── Voice: live dictation where the browser has speech recognition; otherwise
+// record a voice note and let Gemini transcribe it on the server.
+function ai2ToggleVoice() {
+  if (ai2.listening) { ai2StopVoice(); return; }
+  ai2.error = null;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (SR) {
+    const rec = new SR();
+    rec.lang = navigator.language || 'en-US';
+    rec.interimResults = true;
+    rec.continuous = true;
+    const base = ai2.prompt ? ai2.prompt.replace(/\s*$/, ' ') : '';
+    let finalText = '';
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) finalText += e.results[i][0].transcript;
+        else interim += e.results[i][0].transcript;
+      }
+      ai2.prompt = (base + finalText + interim).trimStart();
+      const ta = document.getElementById('ai2-prompt');
+      if (ta) ta.value = ai2.prompt;
+    };
+    rec.onerror = (e) => { if (e.error !== 'no-speech' && e.error !== 'aborted') ai2.error = e.error === 'not-allowed' ? 'Allow microphone access to speak your request.' : 'Voice input stopped. You can type instead.'; };
+    rec.onend = () => { ai2.listening = false; ai2.recognizer = null; ai2Render(); };
+    try { rec.start(); } catch { ai2.error = 'Voice input could not start.'; ai2Render(); return; }
+    ai2.recognizer = rec;
+    ai2.listening = true;
+    ai2Render();
+    return;
+  }
+  ai2RecordNote();
+}
+
+function ai2StopVoice() {
+  if (ai2.recognizer) { try { ai2.recognizer.stop(); } catch {} return; }
+  if (ai2.recordStop) ai2.recordStop();
+}
+
+async function ai2RecordNote() {
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch { ai2.error = 'Allow microphone access to record your request.'; ai2Render(); return; }
+  const mime = ['audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(m => window.MediaRecorder.isTypeSupported?.(m)) || '';
+  const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  const chunks = [];
+  recorder.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
+  const autoStop = setTimeout(() => ai2.recordStop?.(), 120000);
+  ai2.recordStop = () => { clearTimeout(autoStop); if (recorder.state !== 'inactive') recorder.stop(); };
+  recorder.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop());
+    ai2.listening = false; ai2.recordStop = null;
+    const blob = new Blob(chunks, { type: (recorder.mimeType || mime || 'audio/webm').split(';')[0] });
+    if (!blob.size) { ai2Render(); return; }
+    ai2.busy = true; ai2.status = 'Listening to your note…'; ai2.startedAt = Date.now(); ai2Render();
+    try {
+      const res = await fetch('/api/designer/ai', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getCustomerAccessToken()}` }, body: JSON.stringify({ mode: 'transcribe', audio: await blobToDataUrl(blob) }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Transcription failed (HTTP ${res.status}).`);
+      if (data.text) ai2.prompt = ai2.prompt ? `${ai2.prompt.trim()} ${data.text}` : data.text;
+      else ai2.error = "We didn't catch that. Try again or type your request.";
+    } catch (error) {
+      ai2.error = error?.message || 'Transcription failed.';
+    } finally {
+      ai2.busy = false; ai2.status = ''; ai2Render();
+    }
+  };
+  if (!getCustomerAccessToken()) { stream.getTracks().forEach(t => t.stop()); ai2SignIn(); return; }
+  recorder.start();
+  ai2.listening = true;
+  ai2Render();
+}
+
+function ai2CurrentSize() {
+  try { return designerMockupSpec(); } catch { return { size: null, material: null }; }
+}
+
+async function ai2Generate() {
+  if (ai2.busy) return;
+  const token = getCustomerAccessToken();
+  if (!token) { ai2SignIn(); return; }
+  if (ai2.listening) ai2StopVoice();
+  const ta = document.getElementById('ai2-prompt');
+  if (ta) ai2.prompt = ta.value;
+  if (!ai2.prompt.trim() && !ai2.examples.length) { ai2.error = 'Describe your design, speak it, or add an example first.'; ai2Render(); return; }
+  if (!currentProduct) { ai2.error = 'Choose a product first.'; ai2Render(); return; }
+  if (designerCatalogStatus !== 'ready') await loadDesignerCatalog(true);
+  const rec = designerCurrentRecord();
+  ai2.error = null;
+  ai2.busy = true;
+  ai2.status = ai2.output === 'artwork' ? 'Designing artwork…' : 'Laying out your design…';
+  ai2.startedAt = Date.now();
+  clearInterval(ai2.timer);
+  ai2.timer = setInterval(ai2Render, 1000);
+  ai2Render();
+  const ctrl = new AbortController();
+  const abortTimer = setTimeout(() => ctrl.abort(), 150000);
+  try {
+    const spec = ai2CurrentSize();
+    let current = null;
+    if (ai2.useCurrent) {
+      try { current = await rasterizeDesignPng(1280); } catch (error) { console.warn('Could not capture the current design.', error); }
+    }
+    let draftId = null;
+    if (ai2.output === 'artwork') { try { draftId = await ensureDraftSaved(); } catch {} }
+    const res = await fetch('/api/designer/ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ mode: ai2.output, product_id: rec?.id || null, design_draft_id: draftId, prompt: ai2.prompt, style: ai2.style, size: spec.size, material: spec.material, examples: ai2.examples.map(e => e.dataUrl), current_design: current }),
+      signal: ctrl.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if ('remaining_today' in data) ai2.remaining = data.remaining_today;
+    if (data.daily_limit) ai2.dailyLimit = data.daily_limit;
+    if ('unlimited' in data) ai2.unlimited = !!data.unlimited;
+    if (!res.ok) throw new Error(data.error || `AI Design failed (HTTP ${res.status}).`);
+    if (ai2.output === 'layout') {
+      _applyTemplate({ id: 'ai-generated', name: data.layout?.name || 'AI Design', elements: data.layout?.elements || [] });
+      dnToast('AI layout added. Click any text to edit it.', 'success');
+    } else {
+      ai2.results.unshift({ url: data.image_url });
+      await ai2Place(0);
+    }
+  } catch (error) {
+    ai2.error = error?.name === 'AbortError' ? 'That took too long. Please try again.' : (error?.message || 'AI Design failed.');
+  } finally {
+    clearTimeout(abortTimer);
+    clearInterval(ai2.timer);
+    ai2.busy = false;
+    ai2.status = '';
+    ai2Render();
+  }
+}
+
+/** Put a generated artwork on the canvas, filling the print area. */
+async function ai2Place(i) {
+  const r = ai2.results[i];
+  if (!r) return;
+  let src = r.url;
+  try {
+    const res = await fetch(r.url);
+    if (res.ok) src = await blobToDataUrl(await res.blob());
+  } catch {}
+  addImageToCanvas(src, 'AI design');
+  if (typeof hideProductPlaceholder === 'function') hideProductPlaceholder();
+  dnToast('AI design placed. Drag the corners to resize, or use Layers to reorder.', 'success');
+}
+
 // "Photorealistic mockup": rasterize the current design to PNG in the browser,
 // POST it to /api/designer/mockup (Gemini image model, signed-in customers only,
 // daily limit), then show the results. Scenes mirror MOCKUP_SCENES in
@@ -6656,6 +6960,7 @@ function restorePendingDesignerDraft() {
   if (DESIGNER_UUID.test(String(pending.draftId || ''))) activeDesignDraftId = pending.draftId;
   restoreDesignerState(pending.state);
   if (new URLSearchParams(window.location.search).get('mockup') === '1' && getCustomerAccessToken()) openMockupPanel();
+  if (new URLSearchParams(window.location.search).get('ai') === '1') setTool('ai');
   return true;
 }
 function mockupSignIn() {
@@ -7431,6 +7736,9 @@ function dnToast(msg, type = 'info', duration = 3200) {
   </button>
   <button class="dn-mob-tool-row" onclick="showSpecs();closeMobToolsMenu()">
     <svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>Info / Specs
+  </button>
+  <button class="dn-mob-tool-row" onclick="closeMobToolsMenu();setTool('ai')">
+    <svg width="20" height="20" viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>AI Design (Gemini)
   </button>
   <button class="dn-mob-tool-row" onclick="closeMobToolsMenu();openMockupPanel()">
     <svg width="20" height="20" viewBox="0 0 24 24"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>Photorealistic mockup

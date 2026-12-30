@@ -59,6 +59,8 @@ export type VendorPriceRow = {
   turnaround: PriceTurnaround[] | null;
   addons: PriceAddon[] | null;
   sort_order?: number | null;
+  /** "in_house" lines can be edited in the admin; vendor imports can't. */
+  vendor?: string | null;
 };
 
 /** The product fields pricing needs. */

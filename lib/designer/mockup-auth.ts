@@ -39,7 +39,7 @@ export function dailyMockupLimit() {
 
 export type MockupQuota = { unlimited: boolean; limit: number; used: number; remaining: number | null; resets_at: string | null };
 
-/** Customer mockups in the last 24 hours (failed attempts don't count). Staff are unlimited. */
+/** Customer mockups and AI Design artwork in the last 24 hours (failed attempts don't count). Staff are unlimited. */
 export async function mockupQuota(actor: MockupActor, now = new Date()): Promise<MockupQuota> {
   const limit = dailyMockupLimit();
   if (actor.isStaff) return { unlimited: true, limit, used: 0, remaining: null, resets_at: null };
@@ -48,7 +48,8 @@ export async function mockupQuota(actor: MockupActor, now = new Date()): Promise
     .from("ai_mockups")
     .select("created_at")
     .eq("user_id", actor.userId)
-    .eq("kind", "customer_mockup")
+    // Mockups and AI Design artwork share one allowance (both are paid image calls).
+    .in("kind", ["customer_mockup", "ai_design"])
     .neq("status", "failed")
     .gte("created_at", since)
     .order("created_at", { ascending: true })

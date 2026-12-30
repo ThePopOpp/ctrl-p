@@ -35,6 +35,17 @@ export const createProduct = (payload: Record<string, Json>) =>
 export const updateProduct = (id: string, changes: Record<string, Json>) =>
   apiRequest<{ product: AdminProduct }>("/api/admin/products", { method: "PATCH", body: { ...changes, id } });
 
+// In-house price lines (sizes / tiers we price ourselves, not a vendor import).
+export type PriceLineFields = { fixed_size_label?: string | null; stock?: string | null; colorspec?: string | null; qty_from?: number; qty_to?: number | null; price_each?: number | null };
+type PriceLinesResult = { vendor_prices: VendorPriceRow[] };
+const linesUrl = (id: string) => `/api/admin/products/${encodeURIComponent(id)}/price-lines`;
+export const addPriceLine = (id: string, body: PriceLineFields & { copy_from?: string | null }) =>
+  apiRequest<PriceLinesResult>(linesUrl(id), { method: "POST", body });
+export const updatePriceLine = (id: string, lineId: string, changes: PriceLineFields) =>
+  apiRequest<PriceLinesResult>(linesUrl(id), { method: "PATCH", body: { ...changes, line_id: lineId } });
+export const removePriceLine = (id: string, lineId: string) =>
+  apiRequest<PriceLinesResult>(`${linesUrl(id)}?line=${encodeURIComponent(lineId)}`, { method: "DELETE" });
+
 export type BulkAction = "duplicate" | "archive" | "delete";
 export type BulkResult = { id: string; ok: boolean; error?: string; mode?: "hard" | "soft"; new_id?: string };
 
