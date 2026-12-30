@@ -4447,7 +4447,9 @@ function setTool(tool) {
   const map = { swap: renderSwap, image: renderImage, designs: renderDesigns, ai: renderAiDesign, text: renderText, shapes: renderShapes, icons: renderIcons, patterns: renderPatterns, layers: renderLayers, saved: renderSaved };
   const _html = map[tool]?.() || '';
   if (window.innerWidth < 1024) {
-    openMobileFlyout(_html);
+    // Phones: the options open in a flyout when the customer taps a tool, not
+    // while the page is starting (the flyout code is in the second script).
+    if (!designerBooting && typeof openMobileFlyout === 'function') openMobileFlyout(_html);
   } else {
     document.getElementById('tool-panel').innerHTML = _html;
   }
@@ -5341,8 +5343,9 @@ function drawRulers() {
   const ox = (svgRect.left - bgRect.left) + (-vb.x) * pxPerSvgX;
   const oy = (svgRect.top  - bgRect.top)  + (-vb.y) * pxPerSvgY;
   // Product dimensions on screen
-  const pxW = (vb.width  + vb.x * 2) * pxPerSvgX;
-  const pxH = (vb.height + vb.y * 2) * pxPerSvgY;
+  let pxW = (vb.width  + vb.x * 2) * pxPerSvgX;
+  let pxH = (vb.height + vb.y * 2) * pxPerSvgY;
+  if (isGeneric(currentProduct)) { const gg = genGeometry(); pxW = gg.cw * pxPerSvgX; pxH = gg.ch * pxPerSvgY; }
 
   // Real product dimensions in inches
   let realW = 3.5, realH = 2;
@@ -5996,12 +5999,15 @@ function genGeometry() {
   const rec = genRecord();
   const { w, h } = genDims();
   const maxW = 460, maxH = 330;
-  const ppi = Math.min(maxW / w, maxH / h);
+  const outline = genOutline(genSurface(), w, h);
+  const ppi = outline
+    ? Math.min(620 / (outline.maxX - outline.minX), 540 / (outline.maxY - outline.minY))
+    : Math.min(maxW / w, maxH / h);
   const cw = Math.max(40, Math.round(w * ppi)), ch = Math.max(40, Math.round(h * ppi));
   const c = rec?.constraints || { bleed_in: 0.125, safe_in: 0.125, min_dpi: 150 };
   const bleed = c.bleed_in > 0 ? Math.max(2, c.bleed_in * ppi) : 0;
   const safe = c.safe_in > 0 ? Math.max(2, Math.min(c.safe_in * ppi, Math.min(cw, ch) / 3)) : 0;
-  return { w, h, ppi, cw, ch, bleed, safe, pad: Math.max(8, Math.ceil(bleed) + 3), shape: genSurface()?.shape || 'rect', constraints: c };
+  return { w, h, ppi, cw, ch, bleed, safe, pad: Math.max(8, Math.ceil(bleed) + 3), shape: genSurface()?.shape || 'rect', constraints: c, outline };
 }
 function genShapePath(shape, cw, ch) {
   if (shape === 'rounded') {
@@ -6027,6 +6033,113 @@ function genMaterialLook(rec) {
   if (/kraft/.test(words)) return { fill: '#e8d8b8', defs: '' };
   return { fill: '#ffffff', defs: '' };
 }
+// ── Apparel outlines ──
+// A shirt or hat drawn around the print area so customers see where their
+// design sits. Screen-only: every element is a .dz-guide, which exports and
+// print files strip (rasterizeDesignPng also crops to the print area).
+// Shapes are in inches with the print area at (0,0)–(w,h).
+function genOutline(surface, w, h) {
+  const kind = genApparelKind();
+  if (!kind || !surface) return null;
+  const key = surface.key;
+  const cx = w / 2;
+  const style = String(gen.stock || '');
+  const shapes = []; // { d: [[cmd, x, y, ...]], fill, stroke, width }
+  const body = (d, fill) => shapes.push({ d, fill, stroke: '#a1a1aa', width: 1.25 });
+  const seam = d => shapes.push({ d, fill: 'none', stroke: '#c4c4cc', width: 1 });
+  const hole = d => shapes.push({ d, fill: '#e4e4e7', stroke: '#a1a1aa', width: 1 });
+
+  if (kind === 'garment' && (key === 'front' || key === 'back')) {
+    const k = Math.max(w / 12, h / 14);
+    const X = x => cx + x * k, Y = y => y * k;
+    const front = key === 'front';
+    const longSleeve = /long sleeve/i.test(style);
+    const sleeve = longSleeve
+      ? [['L', X(18.5), Y(20.5)], ['L', X(15.6), Y(21.6)], ['L', X(10.6), Y(4.5)]]
+      : [['L', X(15.5), Y(2.2)], ['L', X(12.6), Y(4.6)], ['L', X(10.6), Y(2.0)]];
+    const neckDip = front ? -1.6 : -4.0;
+    body([
+      ['M', X(-3.6), Y(-5.2)], ['Q', X(0), Y(neckDip), X(3.6), Y(-5.2)],
+      ['L', X(9.6), Y(-4.2)], ...sleeve,
+      ['L', X(10.8), Y(21.5)], ['Q', X(0), Y(22.1), X(-10.8), Y(21.5)],
+      ['L', X(-10.6), Y(longSleeve ? 4.5 : 2.0)],
+      ...(longSleeve ? [['L', X(-15.6), Y(21.6)], ['L', X(-18.5), Y(20.5)]] : [['L', X(-12.6), Y(4.6)], ['L', X(-15.5), Y(2.2)]]),
+      ['L', X(-9.6), Y(-4.2)], ['Z']
+    ], '#ffffff');
+    // Collar rib and shoulder/sleeve seams.
+    seam([['M', X(-4.1), Y(-5.0)], ['Q', X(0), Y(front ? -0.2 : -3.0), X(4.1), Y(-5.0)]]);
+    seam([['M', X(9.6), Y(-4.2)], ['L', X(10.6), Y(longSleeve ? 4.5 : 2.0)]]);
+    seam([['M', X(-9.6), Y(-4.2)], ['L', X(-10.6), Y(longSleeve ? 4.5 : 2.0)]]);
+    seam([['M', X(10.75), Y(20.4)], ['Q', X(0), Y(21.0), X(-10.75), Y(20.4)]]);
+  } else if (kind === 'garment' && key === 'sleeve') {
+    body([['M', -1.4, -2.4], ['Q', cx, -3.4, w + 1.4, -2.4], ['L', w + 2.3, h + 2.6], ['L', -2.3, h + 2.6], ['Z']], '#ffffff');
+    seam([['M', -2.1, h + 1.9], ['L', w + 2.1, h + 1.9]]);
+  } else if (kind === 'garment' && key === 'neck') {
+    body([['M', cx - 7.5, h + 3], ['L', cx - 7, -0.6], ['Q', cx, -3.6, cx + 7, -0.6], ['L', cx + 7.5, h + 3], ['Z']], '#ffffff');
+    hole([['M', cx - 6.2, -0.9], ['Q', cx, -4.2, cx + 6.2, -0.9], ['Q', cx, -2.6, cx - 6.2, -0.9], ['Z']]);
+    seam([['M', cx - 6.6, -0.5], ['Q', cx, -2.0, cx + 6.6, -0.5]]);
+  } else if (kind === 'hat' && (key === 'front' || key === 'back')) {
+    const k = Math.max(w / 4, h / 2.25);
+    const X = x => cx + x * k, Y = y => y * k;
+    const dad = /dad|unstructured/i.test(style);
+    const base = key === 'front' ? h / k + 0.7 : h / k + 1.75;
+    const top = dad ? -2.2 : -2.9;
+    body([['M', X(-3.9), Y(base)], ['C', X(-3.9), Y(top + 1.7), X(-2.4), Y(top + 0.1), X(0), Y(top)],
+      ['C', X(2.4), Y(top + 0.1), X(3.9), Y(top + 1.7), X(3.9), Y(base)], ['Z']], '#f4f4f5');
+    shapes.push({ d: [['M', X(0.18), Y(top)], ['A', 0.18 * k, 0.18 * k, 0, 1, 1, X(-0.18), Y(top)], ['A', 0.18 * k, 0.18 * k, 0, 1, 1, X(0.18), Y(top)]], fill: '#d4d4d8', stroke: '#a1a1aa', width: 1 });
+    seam([['M', X(0), Y(top)], ['C', X(-1.6), Y(top + 0.6), X(-2.6), Y(top + 2.2), X(-2.6), Y(base)]]);
+    seam([['M', X(0), Y(top)], ['C', X(1.6), Y(top + 0.6), X(2.6), Y(top + 2.2), X(2.6), Y(base)]]);
+    if (key === 'front') {
+      const curved = !/flat/i.test(style);
+      const b0 = base - 0.1, b1 = base + (curved ? 1.3 : 0.9);
+      body([['M', X(-4.3), Y(b0)], ['L', X(4.3), Y(b0)], ['Q', X(4.9), Y(b0 + 0.4), X(4.4), Y(b1)],
+        ['Q', X(0), Y(curved ? b1 + 0.5 : b1), X(-4.4), Y(b1)], ['Q', X(-4.9), Y(b0 + 0.4), X(-4.3), Y(b0)], ['Z']], '#e4e4e7');
+      if (/rope/i.test(style)) shapes.push({ d: [['M', X(-3.6), Y(b0 + 0.32)], ['Q', X(0), Y(b0 + 0.45), X(3.6), Y(b0 + 0.32)]], fill: 'none', stroke: '#a1a1aa', width: 2.5 });
+    } else if (!/flexfit|fitted/i.test(style)) {
+      // Snapback opening and strap under the back panel.
+      hole([['M', X(-1.4), Y(base)], ['C', X(-1.4), Y(base - 1.5), X(1.4), Y(base - 1.5), X(1.4), Y(base)], ['Z']]);
+      shapes.push({ d: [['M', X(-1.9), Y(base - 0.55)], ['L', X(1.9), Y(base - 0.55)], ['L', X(1.9), Y(base - 0.2)], ['L', X(-1.9), Y(base - 0.2)], ['Z']], fill: '#d4d4d8', stroke: '#a1a1aa', width: 1 });
+    }
+  } else if (kind === 'hat' && key === 'side') {
+    body([['M', -2.2, h + 0.9], ['C', -2.4, -0.6, -0.6, -1.9, cx, -1.9], ['C', w + 1.2, -1.9, w + 2.6, -0.6, w + 2.4, h + 0.9], ['Z']], '#f4f4f5');
+    body([['M', w + 2.3, h + 0.7], ['L', w + 6.5, h + 1.0], ['Q', w + 6.9, h + 1.35, w + 6.3, h + 1.5], ['L', w + 2.2, h + 1.25], ['Z']], '#e4e4e7');
+    seam([['M', cx, -1.9], ['C', cx - 0.4, -0.6, cx - 0.2, h * 0.5, cx + 0.3, h + 0.9]]);
+  } else if (kind === 'hat' && key === 'under-bill') {
+    body([['M', -1.3, -0.3], ['L', w + 1.3, -0.3], ['C', w + 1.6, h + 1.0, w * 0.75, h + 1.6, cx, h + 1.6], ['C', w * 0.25, h + 1.6, -1.6, h + 1.0, -1.3, -0.3], ['Z']], '#e4e4e7');
+    seam([['M', -0.8, 0.1], ['L', w + 0.8, 0.1]]);
+  } else {
+    return null;
+  }
+  const xs = [], ys = [];
+  shapes.forEach(s => s.d.forEach(seg => {
+    if (seg[0] === 'A') { xs.push(seg[6]); ys.push(seg[7]); return; }
+    for (let i = 1; i + 1 < seg.length; i += 2) { xs.push(seg[i]); ys.push(seg[i + 1]); }
+  }));
+  xs.push(0, w); ys.push(0, h);
+  return { shapes, minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+}
+function genOutlineMarkup(outline, ppi) {
+  const f = n => +(n * ppi).toFixed(1);
+  const path = d => d.map(seg => seg[0] === 'A'
+    ? `A${f(seg[1])} ${f(seg[2])} ${seg[3]} ${seg[4]} ${seg[5]} ${f(seg[6])} ${f(seg[7])}`
+    : seg[0] + seg.slice(1).map(f).join(' ')).join(' ');
+  return outline.shapes.map(s => `<path class="dz-guide" d="${path(s.d)}" fill="${s.fill}" stroke="${s.stroke}" stroke-width="${s.width}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`).join('');
+}
+
+// Zoom out so the whole canvas fits on screen (phones, garments) when the
+// product, print area or its size changes; manual zoom is left alone otherwise.
+let genFitKey = null;
+function genAutoFit(key, w, h) {
+  if (key === genFitKey) return;
+  genFitKey = key;
+  requestAnimationFrame(() => {
+    const area = document.getElementById('card-svg')?.closest('.canvas-bg');
+    if (!area || !area.clientWidth) return;
+    const fit = Math.min(1, (area.clientWidth - 110) / w, (area.clientHeight - 90) / h); // room for the zoom bar
+    setZoom(Math.max(0.25, Math.floor(fit * 100) / 100));
+  });
+}
+
 function getGenericPrintArea() {
   const g = genGeometry();
   return { ox: 0, oy: 0, ix: 0, iy: 0, iw: g.cw, ih: g.ch };
@@ -6038,10 +6151,15 @@ function buildGenericSVG(surface = genSurface()) {
   const d = genShapePath(g.shape, cw, ch);
   const look = genMaterialLook(rec);
   const svgEl = document.getElementById('card-svg');
-  const vbW = cw + pad * 2, vbH = ch + pad * 2;
-  svgEl.setAttribute('viewBox', `${-pad} ${-pad} ${vbW} ${vbH}`);
+  // Apparel: the garment around the print area widens the view box.
+  const o = g.outline;
+  const vbX = o ? Math.min(-pad, Math.floor(o.minX * g.ppi) - 6) : -pad;
+  const vbY = o ? Math.min(-pad, Math.floor(o.minY * g.ppi) - 6) : -pad;
+  const vbW = (o ? Math.max(cw + pad, Math.ceil(o.maxX * g.ppi) + 6) : cw + pad) - vbX;
+  const vbH = (o ? Math.max(ch + pad, Math.ceil(o.maxY * g.ppi) + 6) : ch + pad) - vbY;
+  svgEl.setAttribute('viewBox', `${vbX} ${vbY} ${vbW} ${vbH}`);
   svgEl.setAttribute('width', String(vbW)); svgEl.setAttribute('height', String(vbH));
-  svgEl.style.filter = 'drop-shadow(0 8px 28px rgba(0,0,0,0.2))';
+  svgEl.style.filter = o ? 'drop-shadow(0 6px 18px rgba(0,0,0,0.12))' : 'drop-shadow(0 8px 28px rgba(0,0,0,0.2))';
   const sizeText = `${+g.w.toFixed(2)}" × ${+g.h.toFixed(2)}"`;
   const sub = [sizeText, surface && genSurfaces().length > 1 ? surface.label : null, gen.stock].filter(Boolean).join('  ·  ');
   svgEl.innerHTML = `
@@ -6049,8 +6167,9 @@ function buildGenericSVG(surface = genSurface()) {
       <clipPath id="gen-clip"><path d="${d}"/></clipPath>
       <clipPath id="gen-clip-bleed"><path d="${d}" transform="${genScaleAbout(cw, ch, bleed)}"/></clipPath>
     </defs>
+    ${o ? genOutlineMarkup(o, g.ppi) : ''}
     ${bleed ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, bleed)}" fill="#ffd7d7" opacity=".28"/>` : ''}
-    <path d="${d}" fill="${look.fill}"/>
+    ${o ? `<path class="dz-guide" d="${d}" fill="#3b82f6" fill-opacity=".04" stroke="#60a5fa" stroke-width="1" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>` : `<path d="${d}" fill="${look.fill}"/>`}
     ${look.defs.includes('gen-tex') ? `<path d="${d}" fill="url(#gen-tex)"/>` : ''}
     ${bleed ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, bleed)}" fill="none" stroke="#ff9999" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" opacity=".7"/>` : ''}
     ${safe ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, -safe)}" fill="none" stroke="#93c5fd" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" opacity=".8"/>` : ''}
@@ -6059,8 +6178,9 @@ function buildGenericSVG(surface = genSurface()) {
       <text x="${cw / 2}" y="${ch / 2 - 8}" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(10, Math.min(16, cw * .065))}" fill="#b0b0b0" font-weight="500">Add your design</text>
       <text x="${cw / 2}" y="${ch / 2 + 12}" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(8, Math.min(12, cw * .04))}" fill="#c8c8c8">${escapeHtml(sub)}</text>
     </g>
-    <path class="dz-guide" d="${d}" fill="none" stroke="#d0d0d0" stroke-width="1"/>`;
+    ${o ? '' : `<path class="dz-guide" d="${d}" fill="none" stroke="#d0d0d0" stroke-width="1"/>`}`;
   updateSizeLabel();
+  genAutoFit(`${rec?.id}:${surface?.key}:${vbW}x${vbH}`, vbW, vbH);
 }
 
 function genSizeLabelText() {
@@ -6465,7 +6585,7 @@ const ai2 = { prompt: '', style: null, output: 'artwork', useCurrent: false, exa
 function ai2Render() {
   if (currentTool !== 'ai') return;
   const html = renderAiDesign();
-  if (window.innerWidth < 1024) openMobileFlyout(html);
+  if (window.innerWidth < 1024) { if (typeof openMobileFlyout === 'function') openMobileFlyout(html); }
   else { const panel = document.getElementById('tool-panel'); if (panel) panel.innerHTML = html; }
 }
 
@@ -7066,6 +7186,8 @@ function useMockupAsPreview(index) {
 }
 
 // ─── Init ───
+// True until the catalog and any ?product= / ?draft= have loaded (see setTool).
+var designerBooting = true;
 // Read ?product= URL param and resolve to a designer product key
 (function initProductFromUrl() {
   const slug = new URLSearchParams(window.location.search).get('product') || '';
@@ -7082,7 +7204,7 @@ function useMockupAsPreview(index) {
 buildCanvas();
 setTool('swap');
 loadCustomerDesignDrafts();
-initDesignerCatalog(); // loads /api/designer/products, then ?product= / ?draft= / a draft kept across sign-in
+initDesignerCatalog().catch(error => console.error('Designer catalog failed to load.', error)).finally(() => { designerBooting = false; }); // loads /api/designer/products, then ?product= / ?draft= / a draft kept across sign-in
 document.addEventListener('keydown', e => {
   const tag = (e.target && e.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
