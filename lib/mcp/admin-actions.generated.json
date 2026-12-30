@@ -2766,9 +2766,11 @@
       },
       "body_fields": [
         "audio",
+        "base_id",
         "current_design",
         "design_draft_id",
         "examples",
+        "instruction",
         "material",
         "mode",
         "product_id",
@@ -2813,6 +2815,7 @@
       ],
       "query_params": [
         "design_draft_id",
+        "kind",
         "limit"
       ],
       "tables": [

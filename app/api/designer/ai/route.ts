@@ -3,18 +3,22 @@ import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/admin/server-auth";
 import { GeminiImageError, generateImage, geminiConfigured, geminiImageModel, nearestAspectRatio, parseDataUrl, type InlineImage } from "@/lib/ai/gemini-image";
 import { generateText } from "@/lib/ai/gemini-text";
-import { artworkPrompt, isAiDesignStyle, LAYOUT_SYSTEM, layoutPrompt, parseLayout, TRANSCRIBE_SYSTEM, type DesignContext } from "@/lib/ai/design-prompts";
+import { artworkPrompt, isAiDesignStyle, LAYOUT_SYSTEM, layoutPrompt, parseLayout, refinePrompt, TRANSCRIBE_SYSTEM, type DesignContext } from "@/lib/ai/design-prompts";
+import { aiTextLimiter } from "@/lib/designer/ai-rate-limit";
 import { normalizeSurfaces } from "@/lib/designer/designer-products";
 import { mockupQuota, verifyMockupUser } from "@/lib/designer/mockup-auth";
 
 // AI Design for the product designer (public/designer.html, "AI Design" tool).
-// Signed-in users only. One endpoint, three modes:
+// Signed-in users only. One endpoint, four modes:
 //   transcribe: a voice note (audio data URL) → the request as text
 //   layout:     request + example images → editable layout JSON (text/shapes)
 //   artwork:    request + example images (+ current design) → a flat artwork
 //               image from the Gemini image model, saved to
 //               artwork/ai-designs/<userId>/<id>.<ext> and logged in ai_mockups
 //               (kind 'ai_design'). Counts against the daily mockup allowance.
+//   refine:     a previous artwork (base_id, the user's own ai_design row) +
+//               what to change → a new version, saved and counted the same way.
+// Transcribe and layout calls are rate-limited per user (lib/designer/ai-rate-limit).
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -39,6 +43,10 @@ type Body = {
   audio?: string | null;
   examples?: unknown;
   current_design?: string | null;
+  /** refine: id of the user's earlier ai_design row to edit. */
+  base_id?: string | null;
+  /** refine: what to change. */
+  instruction?: string | null;
 };
 
 const bytesOf = (m: InlineImage) => Math.floor((m.data.length * 3) / 4);
@@ -78,8 +86,14 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as Body | null;
   if (!body) return jsonError("A request body is required.");
   const mode = body.mode;
-  if (mode !== "transcribe" && mode !== "layout" && mode !== "artwork") return jsonError("Unknown AI Design mode.");
+  if (mode !== "transcribe" && mode !== "layout" && mode !== "artwork" && mode !== "refine") return jsonError("Unknown AI Design mode.");
   if (!geminiConfigured()) return jsonError("AI Design isn't available yet: the AI service isn't configured on the server.", 501);
+  if ((mode === "transcribe" || mode === "layout") && !actor.isStaff) {
+    const limited = aiTextLimiter.check(userId);
+    if (!limited.ok) {
+      return NextResponse.json({ error: `You're going a little fast. Try again in ${limited.retryAfterSec} seconds.` }, { status: 429, headers: { "Retry-After": String(limited.retryAfterSec) } });
+    }
+  }
 
   // ── Voice note → text ────────────────────────────────────────────────────
   if (mode === "transcribe") {
@@ -98,7 +112,31 @@ export async function POST(request: Request) {
   const requestText = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 2000) : "";
   const images = readImages(body);
   if (typeof images === "string") return jsonError(images);
-  if (!requestText && !images.examples.length) return jsonError("Describe your design, record a voice note, or attach an example.");
+  const instruction = typeof body.instruction === "string" ? body.instruction.trim().slice(0, 600) : "";
+  if (mode === "refine") {
+    if (!instruction) return jsonError("Say what you'd like to change.");
+    if (!body.base_id || !UUID.test(String(body.base_id))) return jsonError("Choose the design to adjust.");
+  } else if (!requestText && !images.examples.length) {
+    return jsonError("Describe your design, record a voice note, or attach an example.");
+  }
+
+  // refine: the earlier version, only from this user's own AI designs.
+  let base: InlineImage | null = null;
+  if (mode === "refine") {
+    const row = await db
+      .from("ai_mockups")
+      .select("id, storage_path, status")
+      .eq("id", String(body.base_id))
+      .eq("user_id", userId)
+      .eq("kind", "ai_design")
+      .maybeSingle();
+    if (row.error) return jsonError(row.error.message, 500);
+    if (!row.data || row.data.status !== "succeeded" || !row.data.storage_path) return jsonError("That design can't be found. Generate a new one instead.", 404);
+    const file = await db.storage.from("artwork").download(String(row.data.storage_path));
+    if (file.error || !file.data) return jsonError("That design couldn't be loaded. Please try again.", 502);
+    const mimeType = file.data.type && IMAGE_MIME.test(file.data.type) ? file.data.type : /\.png$/i.test(String(row.data.storage_path)) ? "image/png" : "image/jpeg";
+    base = { mimeType, data: Buffer.from(await file.data.arrayBuffer()).toString("base64") };
+  }
 
   let productName = "print product";
   let category: string | null = null;
@@ -123,11 +161,11 @@ export async function POST(request: Request) {
     category,
     details: typeof body.summary === "string" ? body.summary.trim().slice(0, 300) || null : null,
     style: isAiDesignStyle(body.style) ? body.style : null,
-    request: requestText || "Make a design in the style of the attached examples.",
+    request: requestText || (mode === "refine" ? "" : "Make a design in the style of the attached examples."),
     exampleCount: images.examples.length,
-    hasCurrentDesign: !!images.current,
+    hasCurrentDesign: mode !== "refine" && !!images.current,
   };
-  const media = [...(images.current ? [images.current] : []), ...images.examples];
+  const media = base ? [base, ...images.examples] : [...(images.current ? [images.current] : []), ...images.examples];
 
   // ── Editable layout ──────────────────────────────────────────────────────
   if (mode === "layout") {
@@ -158,10 +196,10 @@ export async function POST(request: Request) {
     if (draft.data) draftId = draft.data.id;
   }
 
-  const prompt = artworkPrompt(ctx);
+  const prompt = mode === "refine" ? refinePrompt(ctx, instruction) : artworkPrompt(ctx);
   const inserted = await db
     .from("ai_mockups")
-    .insert({ user_id: userId, product_id: productId, design_draft_id: draftId, kind: "ai_design", scene: "ai_design", prompt, model: geminiImageModel(), status: "pending" })
+    .insert({ user_id: userId, product_id: productId, design_draft_id: draftId, kind: "ai_design", scene: mode === "refine" ? "ai_refine" : "ai_design", prompt, model: geminiImageModel(), status: "pending" })
     .select("id")
     .single();
   if (inserted.error) return jsonError(inserted.error.message, 500);

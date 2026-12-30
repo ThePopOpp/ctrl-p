@@ -191,12 +191,14 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const draftId = url.searchParams.get("design_draft_id");
   const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit")) || 12));
+  // kind=ai_design lists the user's AI Design artwork (designer "Recent AI designs").
+  const kind = url.searchParams.get("kind") === "ai_design" ? "ai_design" : "customer_mockup";
 
   let query = actor.db
     .from("ai_mockups")
     .select(MOCKUP_COLUMNS)
     .eq("user_id", actor.userId)
-    .eq("kind", "customer_mockup")
+    .eq("kind", kind)
     .eq("status", "succeeded")
     .order("created_at", { ascending: false })
     .limit(limit);

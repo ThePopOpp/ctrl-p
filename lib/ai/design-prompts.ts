@@ -155,6 +155,31 @@ export function artworkPrompt(c: DesignContext): string {
   ].filter(Boolean).join("\n");
 }
 
+/**
+ * Edit a generated artwork: image 1 is the previous version, the customer says
+ * what to change, and everything else stays as it was.
+ */
+export function refinePrompt(c: DesignContext, instruction: string): string {
+  const examples = c.exampleCount > 0
+    ? `${c.exampleCount === 1 ? "Image 2 is an example" : `Images 2–${c.exampleCount + 1} are examples`} the customer likes: use them only for the change they asked for, and never copy someone else's logo or trademark.`
+    : "";
+  return [
+    `Image 1 is a print design for a ${c.productName}${c.material ? ` (${c.material})` : ""}. Edit it.`,
+    `The change the customer wants: """${instruction.trim()}"""`,
+    "Change only that. Keep everything else exactly as it is: the same layout, wording, spelling, colors, fonts, imagery and composition.",
+    c.request.trim() ? `For context, the original request was: """${c.request.trim()}"""` : "",
+    examples,
+    shapeLine(c),
+    productLines(c, { stripSizes: true }),
+    isEmblem(c)
+      ? "Output only the flat 2D graphic itself, centered on a plain white background: no mockup, no photo of the product, no perspective, no frame or scene."
+      : "Output only the flat 2D artwork itself, filling the whole image edge to edge: no white margin, no mockup, no photo of a product, no perspective, no frame or scene.",
+    "Never draw rulers, dimension lines, size labels, measurements, crop marks or captions.",
+    "Spell every word exactly as it appears in image 1 or as the customer wrote it. Keep important text well inside the edges.",
+    "Do not add any text, phone numbers, web addresses or brand names the customer didn't ask for.",
+  ].filter(Boolean).join("\n");
+}
+
 export const LAYOUT_SYSTEM = `You are a print design layout assistant inside an online product designer. Return ONLY a JSON object with this structure:
 {
   "name": "Short design name",

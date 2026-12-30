@@ -500,7 +500,7 @@
     <!-- Zoom controls -->
     <div id="zoom-control" style="position:absolute;right:18px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;background:rgba(255,255,255,0.94);border:1px solid #e4e4e7;border-radius:10px;padding:10px 7px;box-shadow:0 6px 18px rgba(0,0,0,0.1);z-index:12;">
       <button onclick="zoomCanvas(0.15)" title="Zoom in" style="width:24px;height:24px;border-radius:6px;border:none;background:#f4f4f5;cursor:pointer;font-size:16px;line-height:1;color:#18181b;display:flex;align-items:center;justify-content:center;padding:0;">+</button>
-      <input id="zoom-slider" type="range" min="25" max="400" value="100" orient="vertical" oninput="setZoom(this.value/100)" style="writing-mode:bt-lr;-webkit-appearance:slider-vertical;width:24px;height:136px;accent-color:#18181b;cursor:pointer;">
+      <input id="zoom-slider" type="range" min="25" max="400" value="100" orient="vertical" oninput="setZoom(this.value/100)" aria-label="Zoom" style="writing-mode:vertical-lr;direction:rtl;appearance:auto;width:20px;height:136px;margin:0;padding:0;accent-color:#18181b;cursor:pointer;">
       <button onclick="zoomCanvas(-0.15)" title="Zoom out" style="width:24px;height:24px;border-radius:6px;border:none;background:#f4f4f5;cursor:pointer;font-size:16px;line-height:1;color:#18181b;display:flex;align-items:center;justify-content:center;padding:0;">−</button>
       <span id="zoom-label" onclick="resetZoom()" title="Reset zoom" style="font-size:10.5px;font-weight:700;color:#18181b;cursor:pointer;min-width:36px;text-align:center;">100%</span>
     </div>
@@ -4469,13 +4469,17 @@ function applyDesign(templateId) {
   _applyTemplate(tpl);
 }
 
-function _applyTemplate(tpl) {
+// opts.ai: an AI Design layout. Its layers are tagged _aiLayout (not _tpl), so a
+// new AI version replaces only the earlier AI layout and keeps template layers.
+// opts.keepTool: stay on the current panel instead of opening Layers.
+function _applyTemplate(tpl, opts = {}) {
   const g = document.getElementById('canvas-design');
   if (!g) return;
   saveHistory();
   // Remove any existing template layers, preserve user-added layers
-  layers.filter(l => l._tpl).forEach(l => { try { l.el?.parentNode?.removeChild(l.el); } catch(e){} });
-  layers = layers.filter(l => !l._tpl);
+  const tag = opts.ai ? '_aiLayout' : '_tpl';
+  layers.filter(l => l[tag]).forEach(l => { try { l.el?.parentNode?.removeChild(l.el); } catch(e){} });
+  layers = layers.filter(l => !l[tag]);
   const { ax, ay, aw, ah } = getPrintAreaBounds();
   const ns = 'http://www.w3.org/2000/svg';
   const newLayers = [];
@@ -4518,6 +4522,7 @@ function _applyTemplate(tpl) {
       wrapper = document.createElementNS(ns, 'g'); wrapper.appendChild(rect); g.appendChild(wrapper);
       layer = { name: el.name||'Background', type:'shape', color: el.color||'#18181b', visible:true, el:wrapper, x:cx, y:cy, w:rw, h:rh, scale:1, scaleX:1, scaleY:1, opacity:1, rotation:0, _tpl:true };
     }
+    if (layer && opts.ai) { delete layer._tpl; layer._aiLayout = true; }
     if (layer) newLayers.push(layer);
   }
   // Insert in reverse so newLayers[0] (back) ends deepest in array; newLayers[last] (front) is layers[0]
@@ -4526,7 +4531,7 @@ function _applyTemplate(tpl) {
   newLayers.forEach(layer => { const idx = layers.indexOf(layer); registerLayerElement(layer, idx); applyLayerTransform(layer); });
   document.getElementById('btn-undo').disabled = false;
   hideProductPlaceholder();
-  selectLayer(0);
+  selectLayer(0, !opts.keepTool);
 }
 
 function addTextLayer() {
@@ -4638,7 +4643,7 @@ function validateArtworkFile(file) {
   }
 }
 
-function addImageToCanvas(dataUrl, name) {
+function addImageToCanvas(dataUrl, name, opts = {}) {
   const g = document.getElementById('canvas-design');
   if (!g) return;
   saveHistory();
@@ -4683,12 +4688,13 @@ function addImageToCanvas(dataUrl, name) {
 
   const label = name ? name.replace(/\.[^.]+$/, '') : 'Image';
   const layer = { name: label, type: 'image', color: '#8b5cf6', opacity: 1, visible: true, scale: 1.0, el: wrapper, x: cx, y: cy, w: iw, h: ih };
+  if (opts.ai) layer._ai = true; // AI Design artwork (replaced in place by new versions)
   layers.unshift(layer);
   refreshLayerIndexes();
   registerLayerElement(layer, 0);
   applyLayerTransform(layer);
   document.getElementById('btn-undo').disabled = false;
-  selectLayer(0);
+  selectLayer(0, !opts.keepTool);
 }
 
 function scaleSelectedLayer(val) {
@@ -5171,6 +5177,7 @@ function designerStatePayload() {
     po: clonePlain(po),
     bb: clonePlain(bb),
     gen: clonePlain(gen),
+    ai2: ai2PersistState(),
     productRecordId: designerCurrentProductId(),
     layers: snapshotDesign().layers,
     selLayer,
@@ -5204,6 +5211,7 @@ function restoreDesignerState(state) {
   canvasZoom = Number(state.canvasZoom || 1);
   buildCanvas();
   restoreDesign({ layers: state.layers || [], selLayer: state.selLayer ?? -1 });
+  ai2RestoreState(state.ai2);
   setZoom(canvasZoom);
   updatePrice();
   setTool('layers');
@@ -6729,7 +6737,10 @@ async function initDesignerCatalog() {
 // AI_DESIGN_STYLES in lib/ai/design-prompts.ts.
 const AI2_STYLES = ['Minimal','Bold','Luxury','Playful','Corporate','Retro','Modern','Elegant'];
 const AI2_MAX_EXAMPLES = 4;
-const ai2 = { prompt: '', style: null, output: 'artwork', useCurrent: false, examples: [], busy: false, startedAt: 0, timer: null, status: '', error: null, results: [], listening: false, recognizer: null, recorder: null, recordStop: null, remaining: null, dailyLimit: null, unlimited: false };
+// stage: 'compose' (request form) → 'result' (Keep / Adjust / Start over) → 'kept' (next steps).
+// versions: every result, oldest first; current: the one on the canvas; before: the
+// canvas before the first AI design (for "Start over", not saved with the draft).
+const ai2 = { prompt: '', style: null, output: 'artwork', useCurrent: false, examples: [], busy: false, startedAt: 0, timer: null, status: '', error: null, versions: [], current: -1, stage: 'compose', adjustOpen: false, adjustText: '', before: null, past: null, pastLoading: false, listening: false, recognizer: null, recorder: null, recordStop: null, remaining: null, dailyLimit: null, unlimited: false };
 
 function ai2Render() {
   if (currentTool !== 'ai') return;
@@ -6742,7 +6753,9 @@ function ai2SpeechSupported() { return !!(window.SpeechRecognition || window.web
 
 function renderAiDesign() {
   ensureMockupDom(); // shared .mk-spin / .mk-small styles
+  if (ai2.stage !== 'compose' && ai2Cur()) return renderAiResult();
   const signedIn = !!getCustomerAccessToken();
+  if (signedIn && ai2.past === null) setTimeout(ai2LoadPast, 0);
   const lbl = (t) => `<div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.06em;margin:12px 0 6px;">${t}</div>`;
   const chip = (on, onclick, text) => `<button type="button" onclick="${onclick}" class="opt-btn${on ? ' active' : ''}" style="font-size:10.5px;padding:4px 8px;">${text}</button>`;
   const elapsed = ai2.busy ? Math.round((Date.now() - ai2.startedAt) / 1000) : 0;
@@ -6795,15 +6808,7 @@ function renderAiDesign() {
       ${allowance && ai2.output === 'artwork' ? `<div style="font-size:10.5px;color:#a1a1aa;margin-top:6px;text-align:center;">${escapeHtml(allowance)}</div>` : ''}
     </div>
 
-    ${ai2.results.length ? `${lbl('Your AI designs')}
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${ai2.results.map((r, i) => `
-        <div style="border:1px solid #e4e4e7;border-radius:8px;overflow:hidden;background:#fafafa;">
-          <img src="${r.url}" alt="AI design ${i + 1}" style="width:100%;aspect-ratio:1;object-fit:contain;display:block;background:white;"/>
-          <div style="display:flex;gap:4px;padding:5px;">
-            <button type="button" onclick="ai2Place(${i})" class="mk-small" style="flex:1;">Place</button>
-            <a href="${r.url}" target="_blank" rel="noopener" download class="mk-small" style="text-align:center;">↓</a>
-          </div>
-        </div>`).join('')}</div>` : ''}
+    ${renderAiVersionsList(lbl)}
 
     <div style="border-top:1px solid #f0f0f0;margin-top:14px;padding-top:12px;">
       <button type="button" onclick="openMockupPanel()" style="width:100%;padding:9px;border-radius:7px;font-size:12.5px;font-weight:600;background:white;color:#18181b;border:1.5px solid #e4e4e7;cursor:pointer;">📷 Photorealistic mockup</button>
@@ -6948,20 +6953,92 @@ function ai2CurrentSize() {
   try { return designerMockupSpec(); } catch { return { size: null, material: null, summary: null }; }
 }
 
-async function ai2Generate() {
-  if (ai2.busy) return;
+// ── After Gemini answers: one clear next step ───────────────────────────────
+// Every result is a numbered version (v1, v2…). The panel stays on AI Design and
+// shows the result with three choices:
+//   Keep it     → next steps (edit text & layers, preview on product, add to cart)
+//   Adjust it   → say what to change; Gemini edits that version (mode 'refine')
+//   Start over  → put the canvas back the way it was and write a new request
+// Versions are saved with the draft, so they survive a reload.
+
+function ai2Cur() { return ai2.current >= 0 ? ai2.versions[ai2.current] || null : null; }
+
+/** The part of ai2 saved with the draft (no data URLs, no in-memory snapshot). */
+function ai2PersistState() {
+  return {
+    prompt: ai2.prompt, style: ai2.style, output: ai2.output, stage: ai2.stage, current: ai2.current,
+    versions: ai2.versions.slice(-20).map(v => ({ id: v.id || null, kind: v.kind, url: v.url || null, layout: v.layout || null, prompt: v.prompt || '', instruction: v.instruction || '', at: v.at || null })),
+  };
+}
+
+function ai2RestoreState(saved) {
+  ai2.before = null;
+  ai2.adjustOpen = false;
+  if (!saved || typeof saved !== 'object') { ai2.versions = []; ai2.current = -1; ai2.stage = 'compose'; return; }
+  ai2.prompt = typeof saved.prompt === 'string' ? saved.prompt : ai2.prompt;
+  ai2.style = AI2_STYLES.includes(saved.style) ? saved.style : null;
+  ai2.output = saved.output === 'layout' ? 'layout' : 'artwork';
+  ai2.versions = Array.isArray(saved.versions) ? saved.versions.filter(v => v && (v.kind === 'layout' ? v.layout : v.url)) : [];
+  ai2.current = Number.isInteger(saved.current) && saved.current < ai2.versions.length ? saved.current : -1;
+  ai2.stage = ai2.current >= 0 && ['result', 'kept'].includes(saved.stage) ? saved.stage : 'compose';
+}
+
+/** Remove AI layers of one kind ('_ai' artwork or '_aiLayout' layout) without a history step. */
+function ai2DropLayers(tag) {
+  const drop = layers.filter(l => l[tag]);
+  if (!drop.length) return;
+  drop.forEach(l => { try { l.el?.remove(); } catch {} });
+  layers = layers.filter(l => !l[tag]);
+  selLayer = -1;
+  refreshLayerIndexes();
+  updateSelectionBox();
+}
+
+async function ai2ImageSrc(url) {
+  try {
+    const res = await fetch(url);
+    if (res.ok) return await blobToDataUrl(await res.blob());
+  } catch {}
+  return url;
+}
+
+/** Put version i on the canvas: artwork replaces the earlier AI artwork in place (keeping its size and position); a layout replaces the earlier AI layout. */
+async function ai2ApplyVersion(i) {
+  const v = ai2.versions[i];
+  if (!v) return;
+  if (v.kind === 'layout') {
+    _applyTemplate({ id: 'ai-generated', name: v.layout?.name || 'AI Design', elements: v.layout?.elements || [] }, { ai: true, keepTool: true });
+    ai2DropLayers('_ai');
+    if (!v.thumb) { try { v.thumb = await rasterizeDesignPng(360); } catch {} }
+  } else {
+    const src = await ai2ImageSrc(v.url);
+    const existing = layers.find(l => l._ai && l.el?.querySelector('image'));
+    if (existing) {
+      saveHistory();
+      existing.el.querySelector('image').setAttribute('href', src);
+      existing.name = `AI design v${i + 1}`;
+      if (currentTool === 'layers') setTool('layers');
+    } else {
+      addImageToCanvas(src, `AI design v${i + 1}`, { ai: true, keepTool: true });
+    }
+    ai2DropLayers('_aiLayout');
+    if (typeof hideProductPlaceholder === 'function') hideProductPlaceholder();
+  }
+  ai2.current = i;
+  ai2.stage = 'result';
+}
+
+/**
+ * Shared POST to /api/designer/ai with the busy timer, quota and error handling.
+ * buildBody runs after the panel shows "busy" (it may save the draft or capture
+ * the canvas first), so a second click can't start another request. Returns the JSON or null.
+ */
+async function ai2Request(buildBody, status) {
   const token = getCustomerAccessToken();
-  if (!token) { ai2SignIn(); return; }
-  if (ai2.listening) ai2StopVoice();
-  const ta = document.getElementById('ai2-prompt');
-  if (ta) ai2.prompt = ta.value;
-  if (!ai2.prompt.trim() && !ai2.examples.length) { ai2.error = 'Describe your design, speak it, or add an example first.'; ai2Render(); return; }
-  if (!currentProduct) { ai2.error = 'Choose a product first.'; ai2Render(); return; }
-  if (designerCatalogStatus !== 'ready') await loadDesignerCatalog(true);
-  const rec = designerCurrentRecord();
+  if (!token) { ai2SignIn(); return null; }
   ai2.error = null;
   ai2.busy = true;
-  ai2.status = ai2.output === 'artwork' ? 'Designing artwork…' : 'Laying out your design…';
+  ai2.status = status;
   ai2.startedAt = Date.now();
   clearInterval(ai2.timer);
   ai2.timer = setInterval(ai2Render, 1000);
@@ -6969,17 +7046,11 @@ async function ai2Generate() {
   const ctrl = new AbortController();
   const abortTimer = setTimeout(() => ctrl.abort(), 150000);
   try {
-    const spec = ai2CurrentSize();
-    let current = null;
-    if (ai2.useCurrent) {
-      try { current = await rasterizeDesignPng(1280); } catch (error) { console.warn('Could not capture the current design.', error); }
-    }
-    let draftId = null;
-    if (ai2.output === 'artwork') { try { draftId = await ensureDraftSaved(); } catch {} }
+    const body = await buildBody();
     const res = await fetch('/api/designer/ai', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ mode: ai2.output, product_id: rec?.id || null, design_draft_id: draftId, prompt: ai2.prompt, style: ai2.style, size: spec.size, material: spec.material, summary: spec.summary || null, examples: ai2.examples.map(e => e.dataUrl), current_design: current }),
+      body: JSON.stringify(body),
       signal: ctrl.signal,
     });
     const data = await res.json().catch(() => ({}));
@@ -6987,36 +7058,283 @@ async function ai2Generate() {
     if (data.daily_limit) ai2.dailyLimit = data.daily_limit;
     if ('unlimited' in data) ai2.unlimited = !!data.unlimited;
     if (!res.ok) throw new Error(data.error || `AI Design failed (HTTP ${res.status}).`);
-    if (ai2.output === 'layout') {
-      _applyTemplate({ id: 'ai-generated', name: data.layout?.name || 'AI Design', elements: data.layout?.elements || [] });
-      dnToast('AI layout added. Click any text to edit it.', 'success');
-    } else {
-      ai2.results.unshift({ url: data.image_url });
-      await ai2Place(0);
-    }
+    return data;
   } catch (error) {
     ai2.error = error?.name === 'AbortError' ? 'That took too long. Please try again.' : (error?.message || 'AI Design failed.');
+    return null;
   } finally {
     clearTimeout(abortTimer);
     clearInterval(ai2.timer);
     ai2.busy = false;
     ai2.status = '';
-    ai2Render();
   }
 }
 
-/** Put a generated artwork on the canvas, filling the print area. */
-async function ai2Place(i) {
-  const r = ai2.results[i];
-  if (!r) return;
-  let src = r.url;
+/** The product and size fields every request sends. */
+async function ai2BaseBody(kind) {
+  if (designerCatalogStatus !== 'ready') await loadDesignerCatalog(true);
+  const rec = designerCurrentRecord();
+  const spec = ai2CurrentSize();
+  let draftId = null;
+  if (kind !== 'layout') { try { draftId = await ensureDraftSaved(); } catch {} }
+  return { product_id: rec?.id || null, design_draft_id: draftId, style: ai2.style, size: spec.size, material: spec.material, summary: spec.summary || null, examples: ai2.examples.map(e => e.dataUrl) };
+}
+
+/** New design from the request (also "Try another version": same request, new result). */
+async function ai2Generate() {
+  if (ai2.busy) return;
+  if (!getCustomerAccessToken()) { ai2SignIn(); return; }
+  if (ai2.listening) ai2StopVoice();
+  const ta = document.getElementById('ai2-prompt');
+  if (ta) ai2.prompt = ta.value;
+  if (!ai2.prompt.trim() && !ai2.examples.length) { ai2.error = 'Describe your design, speak it, or add an example first.'; ai2Render(); return; }
+  if (!currentProduct) { ai2.error = 'Choose a product first.'; ai2Render(); return; }
+  const kind = ai2.output;
+  // "Start over" returns the canvas to how it was before the first AI design.
+  if (!ai2.before && ai2.stage === 'compose') ai2.before = snapshotDesign();
+  const useCurrent = ai2.useCurrent && ai2.stage === 'compose';
+  const data = await ai2Request(async () => {
+    let current = null;
+    if (useCurrent) {
+      try { current = await rasterizeDesignPng(1280); } catch (error) { console.warn('Could not capture the current design.', error); }
+    }
+    return { mode: kind, prompt: ai2.prompt, current_design: current, ...(await ai2BaseBody(kind)) };
+  }, kind === 'artwork' ? 'Designing artwork…' : 'Laying out your design…');
+  if (data) {
+    ai2.versions.push(kind === 'layout'
+      ? { id: null, kind: 'layout', layout: data.layout, prompt: ai2.prompt, at: new Date().toISOString() }
+      : { id: data.id || null, kind: 'artwork', url: data.image_url, prompt: ai2.prompt, at: new Date().toISOString() });
+    ai2.adjustOpen = false;
+    await ai2ApplyVersion(ai2.versions.length - 1);
+    dnToast(`Version ${ai2.versions.length} is on your design. Keep it, adjust it, or start over.`, 'success');
+  }
+  ai2Render();
+}
+
+/** "Adjust": Gemini edits the current version (artwork), or re-lays out the current design (layout). */
+async function ai2Refine() {
+  if (ai2.busy) return;
+  const v = ai2Cur();
+  if (!v) return;
+  const ta = document.getElementById('ai2-adjust');
+  if (ta) ai2.adjustText = ta.value;
+  const instruction = ai2.adjustText.trim();
+  if (!instruction) { ai2.error = 'Say what you would like to change, or tap a suggestion.'; ai2Render(); return; }
+  if (v.kind !== 'layout' && !v.id) { ai2.error = 'This version can\'t be adjusted. Try "Another version" or start over.'; ai2Render(); return; }
+  const data = await ai2Request(async () => {
+    if (v.kind === 'layout') {
+      let current = null;
+      try { current = await rasterizeDesignPng(1280); } catch {}
+      return { mode: 'layout', prompt: `${v.prompt || ai2.prompt}\n\nChange the current design: ${instruction}`, current_design: current, ...(await ai2BaseBody('layout')) };
+    }
+    return { mode: 'refine', base_id: v.id, instruction, prompt: v.prompt || ai2.prompt, ...(await ai2BaseBody('artwork')) };
+  }, 'Applying your changes…');
+  if (data) {
+    const at = new Date().toISOString();
+    ai2.versions.push(v.kind === 'layout'
+      ? { id: null, kind: 'layout', layout: data.layout, prompt: v.prompt, instruction, at }
+      : { id: data.id || null, kind: 'artwork', url: data.image_url, prompt: v.prompt, instruction, at });
+    ai2.adjustText = '';
+    ai2.adjustOpen = false;
+    await ai2ApplyVersion(ai2.versions.length - 1);
+    dnToast(`Version ${ai2.versions.length} is ready. Undo or tap v${ai2.current} to go back.`, 'success');
+  }
+  ai2Render();
+}
+
+async function ai2ShowVersion(i) {
+  if (ai2.busy || i === ai2.current) return;
+  await ai2ApplyVersion(i);
+  ai2Render();
+}
+
+/** Reuse an earlier AI design from the list. */
+async function ai2Use(i) {
+  if (ai2.busy) return;
+  if (!ai2.before && ai2.stage === 'compose') ai2.before = snapshotDesign();
+  await ai2ApplyVersion(i);
+  ai2Render();
+}
+
+async function ai2UsePast(id) {
+  const row = (ai2.past || []).find(r => r.id === id);
+  if (!row) return;
+  let i = ai2.versions.findIndex(v => v.id === id);
+  if (i < 0) { ai2.versions.push({ id: row.id, kind: 'artwork', url: row.image_url, prompt: '', at: row.created_at }); i = ai2.versions.length - 1; }
+  await ai2Use(i);
+}
+
+function ai2Keep() {
+  ai2.stage = 'kept';
+  ai2.adjustOpen = false;
+  ai2.before = null;
+  ai2.error = null;
+  ai2Render();
+}
+
+function ai2StartOver() {
+  if (ai2.busy) return;
+  if (!confirm('Remove the AI design from your canvas and write a new request?\n\nYour earlier versions stay in "Your AI designs" if you want one back.')) return;
+  saveHistory();
+  if (ai2.before) {
+    const before = ai2.before;
+    restoreDesign(before);
+  } else {
+    ai2DropLayers('_ai');
+    ai2DropLayers('_aiLayout');
+    syncLayerStack();
+  }
+  ai2.before = null;
+  ai2.current = -1;
+  ai2.stage = 'compose';
+  ai2.adjustOpen = false;
+  ai2.adjustText = '';
+  ai2.error = null;
+  ai2Render();
+  setTimeout(() => document.getElementById('ai2-prompt')?.focus(), 50);
+}
+
+/** From "kept": write a new request while keeping what's on the canvas. */
+function ai2NewDesign() {
+  ai2.stage = 'compose';
+  ai2.current = -1;
+  ai2.before = null;
+  ai2.error = null;
+  ai2Render();
+}
+
+function ai2OpenAdjust(open = true) {
+  ai2.adjustOpen = open;
+  ai2.error = null;
+  if (ai2.stage === 'kept') ai2.stage = 'result';
+  ai2Render();
+  if (open) setTimeout(() => document.getElementById('ai2-adjust')?.focus(), 50);
+}
+
+function ai2Suggest(text) {
+  const ta = document.getElementById('ai2-adjust');
+  const cur = (ta ? ta.value : ai2.adjustText).trim();
+  ai2.adjustText = cur ? `${cur.replace(/[.\s]*$/, '')}. ${text}` : text;
+  if (ta) { ta.value = ai2.adjustText; ta.focus(); }
+}
+
+/** The customer's earlier AI designs (other sessions), for "Recent AI designs". */
+async function ai2LoadPast() {
+  if (ai2.past !== null || ai2.pastLoading) return;
+  const token = getCustomerAccessToken();
+  if (!token) return;
+  ai2.pastLoading = true;
   try {
-    const res = await fetch(r.url);
-    if (res.ok) src = await blobToDataUrl(await res.blob());
-  } catch {}
-  addImageToCanvas(src, 'AI design');
-  if (typeof hideProductPlaceholder === 'function') hideProductPlaceholder();
-  dnToast('AI design placed. Drag the corners to resize, or use Layers to reorder.', 'success');
+    const res = await fetch('/api/designer/mockup?kind=ai_design&limit=8', { headers: { Authorization: `Bearer ${token}` } });
+    const data = await res.json().catch(() => ({}));
+    ai2.past = res.ok && Array.isArray(data.mockups) ? data.mockups.filter(m => m.image_url) : [];
+    if ('remaining_today' in data && data.remaining_today !== null) ai2.remaining = data.remaining_today;
+    if (data.daily_limit) ai2.dailyLimit = data.daily_limit;
+    if (data.unlimited) ai2.unlimited = true;
+  } catch { ai2.past = []; }
+  ai2.pastLoading = false;
+  ai2Render();
+}
+
+const AI2_SUGGESTIONS = ['Change the colors', 'Make the headline bigger', 'Simpler background', 'Fewer words', 'More modern', 'Fix the spelling'];
+
+/** The result card: what Gemini made and the three choices. */
+function renderAiResult() {
+  const v = ai2Cur();
+  const n = ai2.versions.length;
+  const lbl = (t) => `<div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.06em;margin:14px 0 6px;">${t}</div>`;
+  const elapsed = ai2.busy ? Math.round((Date.now() - ai2.startedAt) / 1000) : 0;
+  const allowance = ai2.unlimited ? 'Unlimited (staff)' : ai2.remaining !== null && ai2.dailyLimit ? `${ai2.remaining} of ${ai2.dailyLimit} AI images left today` : '';
+  const thumb = v.kind === 'layout' ? v.thumb : v.url;
+  const caption = v.instruction ? `Adjusted: “${v.instruction}”` : v.prompt ? `“${v.prompt}”` : 'From your earlier AI designs';
+  const kept = ai2.stage === 'kept';
+  const dis = ai2.busy ? 'disabled' : '';
+  const choice = (onclick, icon, title, desc, primary) => `
+    <button type="button" onclick="${onclick}" ${dis} style="width:100%;display:flex;align-items:flex-start;gap:10px;text-align:left;padding:11px 12px;border-radius:10px;border:1.5px solid ${primary ? '#18181b' : '#e4e4e7'};background:${primary ? '#18181b' : 'white'};color:${primary ? 'white' : '#18181b'};cursor:${ai2.busy ? 'not-allowed' : 'pointer'};opacity:${ai2.busy ? .55 : 1};margin-bottom:7px;">
+      <span style="font-size:16px;line-height:18px;width:18px;text-align:center;flex-shrink:0;">${icon}</span>
+      <span><span style="display:block;font-size:13px;font-weight:700;">${title}</span><span style="display:block;font-size:11px;margin-top:2px;color:${primary ? '#d4d4d8' : '#71717a'};line-height:1.4;">${desc}</span></span>
+    </button>`;
+
+  const preview = `
+    <div style="position:relative;border:1px solid #e4e4e7;border-radius:10px;overflow:hidden;background:repeating-conic-gradient(#f4f4f5 0% 25%, #fff 0% 50%) 50% / 16px 16px;">
+      ${thumb ? `<img src="${escapeHtml(thumb)}" alt="AI design version ${ai2.current + 1}" style="width:100%;max-height:260px;object-fit:contain;display:block;"/>`
+        : `<div style="height:140px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#71717a;">Editable layout · on your canvas</div>`}
+      ${ai2.busy ? `<div style="position:absolute;inset:0;background:rgba(255,255,255,.78);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:12px;font-weight:600;color:#18181b;"><span class="mk-spin"></span>${escapeHtml(ai2.status || 'Working…')} ${elapsed}s</div>` : ''}
+      <span style="position:absolute;top:6px;left:6px;font-size:10.5px;font-weight:700;background:#18181b;color:white;border-radius:99px;padding:2px 8px;">v${ai2.current + 1}${n > 1 ? ` of ${n}` : ''}</span>
+    </div>
+    <div style="font-size:11px;color:#71717a;margin-top:6px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${escapeHtml(caption)}</div>
+    ${n > 1 ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:8px;" aria-label="Versions">${ai2.versions.map((_, i) => `
+      <button type="button" onclick="ai2ShowVersion(${i})" ${dis} class="opt-btn${i === ai2.current ? ' active' : ''}" style="font-size:10.5px;padding:3px 9px;" title="Show version ${i + 1}">v${i + 1}</button>`).join('')}</div>` : ''}`;
+
+  const adjustBox = ai2.adjustOpen ? `
+    <div style="border:1.5px solid #18181b;border-radius:10px;padding:10px;margin-bottom:7px;">
+      <div style="font-size:12.5px;font-weight:700;color:#18181b;">What should change?</div>
+      <div style="font-size:11px;color:#71717a;margin:2px 0 7px;">Gemini changes only what you ask. Version ${ai2.current + 1} stays saved.</div>
+      <textarea id="ai2-adjust" oninput="ai2.adjustText=this.value" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter')ai2Refine()" placeholder="e.g. Make the background dark navy and the headline gold" style="width:100%;box-sizing:border-box;height:70px;border:1.5px solid #e4e4e7;border-radius:8px;padding:7px 9px;font-size:12.5px;resize:vertical;outline:none;font-family:Inter,sans-serif;">${escapeHtml(ai2.adjustText)}</textarea>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;">${AI2_SUGGESTIONS.map(t => `<button type="button" onclick="ai2Suggest('${t}')" class="opt-btn" style="font-size:10.5px;padding:3px 8px;">+ ${t}</button>`).join('')}</div>
+      <div style="display:flex;gap:6px;margin-top:9px;">
+        <button type="button" onclick="ai2Refine()" ${dis} style="flex:1;padding:9px;border-radius:8px;border:none;background:${ai2.busy ? '#a1a1aa' : '#18181b'};color:white;font-size:12.5px;font-weight:700;cursor:pointer;">✨ Apply changes</button>
+        <button type="button" onclick="ai2OpenAdjust(false)" ${dis} style="padding:9px 12px;border-radius:8px;border:1.5px solid #e4e4e7;background:white;font-size:12.5px;font-weight:600;cursor:pointer;">Cancel</button>
+      </div>
+    </div>` : '';
+
+  const next = (onclick, num, title, desc) => `
+    <button type="button" onclick="${onclick}" style="width:100%;display:flex;align-items:center;gap:10px;text-align:left;padding:10px 12px;border-radius:10px;border:1.5px solid #e4e4e7;background:white;cursor:pointer;margin-bottom:7px;">
+      <span style="width:22px;height:22px;border-radius:50%;background:#18181b;color:white;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;">${num}</span>
+      <span style="flex:1;"><span style="display:block;font-size:13px;font-weight:700;color:#18181b;">${title}</span><span style="display:block;font-size:11px;color:#71717a;margin-top:1px;">${desc}</span></span>
+      <span style="color:#a1a1aa;font-size:14px;">›</span>
+    </button>`;
+
+  const actions = kept ? `
+    <div style="display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:9px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;font-size:12.5px;font-weight:600;margin-top:12px;">✓ Design kept. Here's what to do next:</div>
+    ${lbl('Next steps')}
+    ${next("setTool('layers')", 1, 'Edit text & layers', v.kind === 'layout' ? 'Click any text to change the words, font or color.' : 'Add your own text on top, or move and resize the artwork.')}
+    ${next('openMockupPanel()', 2, 'Preview on the product', 'See a photo of it printed on the real product.')}
+    ${next('handleDone()', 3, 'Add to cart', 'Choose quantity and options, then check out.')}
+    <div style="display:flex;gap:6px;margin-top:4px;">
+      <button type="button" onclick="ai2OpenAdjust(true)" class="mk-small" style="flex:1;">✎ Change something</button>
+      <button type="button" onclick="ai2NewDesign()" class="mk-small" style="flex:1;">＋ Make another design</button>
+    </div>`
+  : `
+    ${lbl('What would you like to do?')}
+    ${choice('ai2Keep()', '✓', 'Keep this design', 'Use it. Then edit text, preview it on the product, or add to cart.', true)}
+    ${adjustBox || choice('ai2OpenAdjust(true)', '✎', 'Adjust it', 'Tell Gemini what to change. This version stays saved.', false)}
+    ${choice('ai2StartOver()', '↺', 'Start over', 'Remove it from your design and write a new request.', false)}
+    <div style="display:flex;gap:6px;margin-top:2px;">
+      <button type="button" onclick="ai2Generate()" ${dis} class="mk-small" style="flex:1;" title="Same request, a new design">↻ Another version</button>
+      ${v.kind !== 'layout' ? `<a href="${escapeHtml(v.url)}" target="_blank" rel="noopener" download class="mk-small" style="flex:1;text-align:center;">↓ Download</a>` : ''}
+    </div>`;
+
+  return `
+  <div style="padding:12px;">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <div style="font-size:14px;font-weight:700;color:#18181b;">AI Design</div>
+      <span style="font-size:10px;font-weight:600;color:#6d28d9;background:#f5f3ff;border-radius:99px;padding:2px 7px;">Gemini</span>
+    </div>
+    <div style="font-size:11.5px;color:#71717a;margin:3px 0 10px;line-height:1.45;">${kept ? 'Your design is on the canvas.' : 'Here’s your design. It’s already on the canvas.'}</div>
+    ${preview}
+    ${actions}
+    ${ai2.error ? `<div role="alert" style="margin-top:8px;padding:8px 10px;border-radius:7px;background:#fef2f2;color:#b91c1c;font-size:11.5px;line-height:1.4;">${escapeHtml(ai2.error)}</div>` : ''}
+    ${allowance && v.kind !== 'layout' && !kept ? `<div style="font-size:10.5px;color:#a1a1aa;margin-top:8px;text-align:center;">${escapeHtml(allowance)}</div>` : ''}
+  </div>`;
+}
+
+/** "Your AI designs" (this draft) and "Recent AI designs" (earlier sessions) on the request form. */
+function renderAiVersionsList(lbl) {
+  const mine = ai2.versions.map((v, i) => ({ v, i })).reverse();
+  const known = new Set(ai2.versions.map(v => v.id).filter(Boolean));
+  const past = (ai2.past || []).filter(r => !known.has(r.id)).slice(0, 6);
+  const tile = (img, label, onclick, extra = '') => `
+    <div style="border:1px solid #e4e4e7;border-radius:8px;overflow:hidden;background:#fafafa;">
+      ${img ? `<img src="${escapeHtml(img)}" alt="${escapeHtml(label)}" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:contain;display:block;background:white;"/>` : `<div style="aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:11px;color:#71717a;background:white;">Editable layout</div>`}
+      <div style="display:flex;gap:4px;padding:5px;align-items:center;">
+        <button type="button" onclick="${onclick}" class="mk-small" style="flex:1;">Use ${escapeHtml(label)}</button>${extra}
+      </div>
+    </div>`;
+  let html = '';
+  if (mine.length) html += `${lbl('Your AI designs')}<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${mine.map(({ v, i }) => tile(v.kind === 'layout' ? v.thumb : v.url, `v${i + 1}`, `ai2Use(${i})`, v.kind !== 'layout' ? `<a href="${escapeHtml(v.url)}" target="_blank" rel="noopener" download class="mk-small" aria-label="Download">↓</a>` : '')).join('')}</div>`;
+  if (past.length) html += `${lbl('Recent AI designs')}<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${past.map(r => tile(r.image_url, 'this', `ai2UsePast('${r.id}')`)).join('')}</div>`;
+  return html;
 }
 
 // "Photorealistic mockup": rasterize the current design to PNG in the browser,

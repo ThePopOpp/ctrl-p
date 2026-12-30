@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { artworkPrompt, isAiDesignStyle, layoutPrompt, parseLayout, productKind, stripSizes, type DesignContext } from "./design-prompts";
+import { artworkPrompt, isAiDesignStyle, layoutPrompt, parseLayout, productKind, refinePrompt, stripSizes, type DesignContext } from "./design-prompts";
 
 const ctx = (over: Partial<DesignContext> = {}): DesignContext => ({
   productName: "A-Frame Signs",
@@ -106,5 +106,23 @@ describe("parseLayout", () => {
   it("returns null for junk", () => {
     expect(parseLayout("no json here")).toBeNull();
     expect(parseLayout('{"elements":[]}')).toBeNull();
+  });
+});
+
+describe("refinePrompt", () => {
+  it("edits image 1, keeps the rest and never sees sizes", () => {
+    const p = refinePrompt(ctx({ details: "24x36 in · Coroplast" }), "make the background darker");
+    expect(p).toContain("Image 1 is a print design for a A-Frame Signs");
+    expect(p).toContain('"""make the background darker"""');
+    expect(p).toMatch(/Change only that/);
+    expect(p).toContain('the original request was: """Grand opening sale, 20% off everything"""');
+    expect(p).not.toMatch(/\d+"/);
+    expect(p).not.toMatch(/24x36/);
+    expect(p).toMatch(/Never draw rulers/);
+  });
+  it("numbers examples after the base image and skips an empty original request", () => {
+    const p = refinePrompt(ctx({ request: "", exampleCount: 2 }), "use these colors");
+    expect(p).toContain("Images 2–3 are examples");
+    expect(p).not.toMatch(/original request/);
   });
 });
