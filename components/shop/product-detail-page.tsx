@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ProductConfigurator, type PackOption } from "@/components/shop/configurator/product-configurator";
 import { garmentColors } from "@/lib/products/garment-colors";
+import { readPrintAreas, readPrintConstraints } from "@/components/shop/configurator/options";
 import { addonGroups, colorspecLabel, parseSizeInches, printGuides, uniq } from "@/components/shop/configurator/options";
 import { categoryLabel } from "@/components/shop/shop-categories";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ type Product = {
   sizes: unknown; materials: unknown; print_options: unknown;
   turnaround_times: unknown; quantity_tiers: unknown; customizer_enabled: boolean | null;
   attributes?: unknown;
+  designer_surfaces?: unknown; designer_constraints?: unknown;
   features?: unknown; specifications?: unknown; faqs?: unknown; tips?: unknown; file_upload_requirements?: unknown; finishing_options?: unknown;
 };
 type RelatedProduct = { id: string; slug: string; name: string; category: string; base_price: number | null; pricing_method?: string | null; photo_gallery: unknown };
@@ -339,6 +341,8 @@ function ProductDetailContent({ slug, reviews }: { slug: string; reviews: Review
                 stock_status: product.stock_status, customizer_enabled: product.customizer_enabled, image: images[0] || null,
                 sizes: productSizes, materials: productMaterials, printOptions: productPrintOptions,
                 garmentColors: garmentColors(product.attributes),
+                printAreas: readPrintAreas(product.designer_surfaces),
+                printConstraints: readPrintConstraints(product.designer_constraints),
               }}
               matrix={m}
               packs={packs}

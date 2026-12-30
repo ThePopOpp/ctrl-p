@@ -7,6 +7,7 @@ import {
   addonGroups,
   addonKeysForPricing,
   addonPriceLabel,
+  apparelKind,
   artworkSides,
   cartLineId,
   customBounds,
@@ -26,6 +27,9 @@ import {
   shippingChoices,
   specOptions,
   turnaroundOptions,
+  printArea,
+  readPrintAreas,
+  readPrintConstraints,
 } from "./options";
 
 const line = (over: Partial<RetailLine>): RetailLine => ({
@@ -248,5 +252,31 @@ describe("apparel labels and artwork", () => {
     expect(wantsBackArtwork("custom-merch", [back])).toBe(true);
     expect(wantsBackArtwork("custom-merch", [none])).toBe(false);
     expect(wantsBackArtwork("signs", [back])).toBe(false);
+  });
+});
+
+describe("apparel print areas", () => {
+  it("tells hats from garments", () => {
+    expect(apparelKind("custom-merch", "Custom Hats")).toBe("hat");
+    expect(apparelKind("custom-merch", "Custom T-Shirts")).toBe("garment");
+    expect(apparelKind("custom-merch", "25oz Tundra Bike Bottle")).toBeNull();
+    expect(apparelKind("signage", "Yard Signs")).toBeNull();
+  });
+
+  it("reads designer surfaces and constraints", () => {
+    const areas = readPrintAreas([{ key: "front", label: "Front", width: 12, height: 14, unit: "in" }, { key: "x", width: 0, height: 3 }, "junk"]);
+    expect(areas).toEqual([{ key: "front", label: "Front", width: 12, height: 14 }]);
+    expect(readPrintAreas(null)).toEqual([]);
+    expect(readPrintConstraints({ bleed_in: 0, safe_in: 0.25, min_dpi: 150 })).toEqual({ bleed: 0, safe: 0.25 });
+    expect(readPrintConstraints({ safe_in: 0.25 })).toBeNull();
+  });
+
+  it("picks the side's area, the apparel back default, or nothing", () => {
+    const tee = readPrintAreas([{ key: "front", width: 12, height: 14 }]);
+    expect(printArea(tee, "front", "garment")).toEqual({ w: 12, h: 14 });
+    expect(printArea(tee, "back", "garment")).toEqual({ w: 12, h: 14 });
+    expect(printArea([{ key: "front", width: 4, height: 2.25 }], "back", "hat")).toEqual({ w: 4, h: 1.75 });
+    expect(printArea([], "front", null)).toBeNull();
+    expect(printArea([], "back", null)).toBeNull();
   });
 });

@@ -280,6 +280,51 @@ export function parseSizeInches(label: string | null | undefined): { w: number; 
   return w > 0 && h > 0 ? { w, h } : null;
 }
 
+/** Apparel kind, same rule as the designer's genApparelKind (public/designer.html). */
+export function apparelKind(category: string | null | undefined, name: string | null | undefined): "hat" | "garment" | null {
+  if (!isApparel(category)) return null;
+  const n = String(name ?? "");
+  if (/bottle|tumbler|mug/i.test(n)) return null;
+  return /\b(hats?|caps?|beanies?)\b/i.test(n) ? "hat" : "garment";
+}
+
+export type PrintAreaSurface = { key: string; label?: string; width: number; height: number };
+
+/** Apparel back print areas in inches; matches APPAREL_AREAS in the designer. */
+const APPAREL_BACK: Record<"hat" | "garment", { w: number; h: number }> = { garment: { w: 12, h: 14 }, hat: { w: 4, h: 1.75 } };
+
+/** Designer surfaces (products.designer_surfaces), keeping only well-formed inch rectangles. */
+export function readPrintAreas(raw: unknown): PrintAreaSurface[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((s) => {
+    const o = (s && typeof s === "object" ? s : {}) as Record<string, unknown>;
+    const width = Number(o.width);
+    const height = Number(o.height);
+    if (typeof o.key !== "string" || !(width > 0) || !(height > 0) || (o.unit && o.unit !== "in")) return [];
+    return [{ key: o.key, label: typeof o.label === "string" ? o.label : undefined, width, height }];
+  });
+}
+
+/** Bleed / safe margins from products.designer_constraints; null when not set. */
+export function readPrintConstraints(raw: unknown): { bleed: number; safe: number } | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const bleed = Number(o.bleed_in);
+  const safe = Number(o.safe_in);
+  return Number.isFinite(bleed) && bleed >= 0 && Number.isFinite(safe) && safe >= 0 ? { bleed, safe } : null;
+}
+
+/**
+ * The print area for one artwork side, in inches: the product's own designer
+ * surface for that side, else (apparel back) the standard back area, else null.
+ */
+export function printArea(areas: PrintAreaSurface[], side: ArtworkSide, kind: "hat" | "garment" | null): { w: number; h: number } | null {
+  const own = areas.find((a) => a.key === side);
+  if (own) return { w: own.width, h: own.height };
+  if (side === "back" && kind) return APPAREL_BACK[kind];
+  return null;
+}
+
 /**
  * Print guides in inches: bleed outside the cut line and the text-safe margin
  * inside it. Large format (any side over 24") uses 0.5" bleed and a 1" safe

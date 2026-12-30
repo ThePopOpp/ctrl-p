@@ -5518,7 +5518,7 @@ let activeProductRecord = null;        // the catalog row for the product being 
 let activeDraftPreviewUrl = null;      // preview_image_url of the loaded draft (kept on re-save)
 let designerPickerQuery = '';
 let designerCartBusy = false;
-const gen = { productId:null, surfaceKey:null, width:null, height:null, stock:null, colorspec:null, size:null, qty:null, addons:{}, turnaround:null, color:null, surfaceSnapshots:{} };
+const gen = { productId:null, surfaceKey:null, width:null, height:null, stock:null, colorspec:null, size:null, qty:null, addons:{}, turnaround:null, color:null, sizeQty:null, surfaceSnapshots:{} };
 const genPreferDouble = new URLSearchParams(window.location.search).get('sides') === '2';
 
 function isGeneric(productKey) { return productKey === 'gen'; }
@@ -5615,6 +5615,36 @@ function pxPickLine(matrix, c) {
   }
   return sized.find(l => pxInQty(l, c.qty)) || "That quantity isn't available.";
 }
+// Apparel sizes: garmentSizes() / cleanSizeQty() in lib/pricing/product-price.ts.
+const PX_GARMENT_SIZE_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL', '6XL'];
+function pxNormGarmentSize(s) {
+  const t = String(s).trim().toUpperCase().replace(/\s+/g, '');
+  const x = /^(X{2,6})L$/.exec(t);
+  return x ? `${x[1].length}XL` : t;
+}
+function pxGarmentSizes(labels) {
+  if (!labels || !labels.length) return null;
+  const out = [];
+  for (const label of labels) {
+    const range = /^(.+?)\s*[–—-]\s*(.+)$/.exec(label);
+    const ends = range ? [pxNormGarmentSize(range[1]), pxNormGarmentSize(range[2])] : [pxNormGarmentSize(label), pxNormGarmentSize(label)];
+    const a = PX_GARMENT_SIZE_ORDER.indexOf(ends[0]);
+    const b = PX_GARMENT_SIZE_ORDER.indexOf(ends[1]);
+    if (a < 0 || b < 0 || b < a) return null;
+    for (const size of PX_GARMENT_SIZE_ORDER.slice(a, b + 1)) if (!out.some(o => o.size === size)) out.push({ size, band: label });
+  }
+  return out.sort((x, y) => PX_GARMENT_SIZE_ORDER.indexOf(x.size) - PX_GARMENT_SIZE_ORDER.indexOf(y.size));
+}
+function pxCleanSizeQty(raw, sizes) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !sizes) return null;
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const size = sizes.find(s => s.size === pxNormGarmentSize(k))?.size;
+    const n = Math.floor(Number(v));
+    if (size && Number.isFinite(n) && n > 0) out[size] = Math.min(n, 100000);
+  }
+  return Object.keys(out).length ? out : null;
+}
 function quoteProductPrice(matrix, config) {
   const qty = Math.floor(Number(config.qty));
   if (!Number.isFinite(qty) || qty < 1) return { ok: false, error: 'Quantity must be at least 1.' };
@@ -5633,6 +5663,20 @@ function quoteProductPrice(matrix, config) {
       base = pxCents(unit * qty);
     } else if (line.method === 'run_size') {
       base = line.run_total ?? 0;
+    } else if (config.size_qty) {
+      // Per-size breakdown: every size at the combined quantity's tier, in its own band.
+      const sizes = pxGarmentSizes(matrix.sizes);
+      const split = pxCleanSizeQty(config.size_qty, sizes);
+      if (!sizes || !split) return { ok: false, error: 'Choose at least one size.' };
+      if (Object.values(split).reduce((s, n) => s + n, 0) !== qty) return { ok: false, error: "The size quantities don't add up to the total." };
+      base = 0;
+      for (const [size, n] of Object.entries(split)) {
+        const band = sizes.find(s => s.size === size).band;
+        const l = pxPickLine(matrix, { ...config, size: band, qty });
+        if (typeof l === 'string') return { ok: false, error: `${size}: ${l}` };
+        base += (l.price_each ?? 0) * n;
+      }
+      base = pxCents(base);
     } else {
       base = pxCents((line.price_each ?? 0) * qty);
     }
@@ -5733,6 +5777,34 @@ function genColor(rec = genRecord()) {
   return list.find(c => c.name.toLowerCase() === want) || list[0] || null;
 }
 function genColorLabel(rec = genRecord()) { return genApparelKind(rec) === 'hat' ? 'Hat Color' : 'Shirt Color'; }
+// Apparel sizes (S, M, L… priced in bands like "S – XL"): a quantity per size.
+// The total is the quantity; tiers use it, each size is charged its band's price.
+function genGarmentSizes(rec = genRecord()) {
+  if (!rec || !genApparelKind(rec)) return null;
+  const m = genMatrix(rec);
+  if (!genHasLines(m) || m.method !== 'fixed') return null;
+  return pxGarmentSizes(m.sizes && m.sizes.length ? m.sizes : designerUniq(m.lines.map(l => l.size_label)));
+}
+function genMinQty() { const lines = genLinesFor(); return lines.length ? Math.min(...lines.map(l => l.qty_from || 1)) : 1; }
+function genSizeSplit(sizes = genGarmentSizes()) {
+  if (!sizes) return null;
+  const def = sizes.find(s => s.size === 'M') || sizes[0];
+  return pxCleanSizeQty(gen.sizeQty || (def ? { [def.size]: genMinQty() } : {}), sizes);
+}
+function genSizeTotal(split = genSizeSplit()) { return split ? Object.values(split).reduce((a, n) => a + n, 0) : 0; }
+function genSizeText(split = genSizeSplit()) { return split ? Object.entries(split).map(([s, n]) => `${s}×${n}`).join(', ') : ''; }
+function genSetSizeQty(size, value) {
+  genApply(() => {
+    const cur = { ...(gen.sizeQty || genSizeSplit() || {}) };
+    cur[size] = Math.max(0, Math.min(100000, Math.floor(Number(value)) || 0));
+    gen.sizeQty = cur;
+  });
+}
+// The price line for add-ons and turnaround: per-size orders below the minimum still show the first tier's options.
+function genLineConfig() {
+  const c = genConfig(false);
+  return genGarmentSizes() ? { ...c, qty: Math.max(c.qty || 0, genMinQty()) } : c;
+}
 function genSetColor(index) {
   const c = genColors()[index];
   if (!c) return;
@@ -5819,10 +5891,14 @@ function genNearestSize(sizes) {
 function genConfig(withExtras = true) {
   const m = genMatrix();
   const d = genDims();
-  const c = { qty: Math.max(1, Math.floor(Number(gen.qty) || 1)), width: d.w, height: d.h };
+  const gs = genGarmentSizes();
+  const split = gs ? genSizeSplit(gs) : null;
+  const c = { qty: gs ? genSizeTotal(split) : Math.max(1, Math.floor(Number(gen.qty) || 1)), width: d.w, height: d.h };
   if (gen.stock) c.stock = gen.stock;
   if (gen.colorspec) c.colorspec = gen.colorspec;
-  if (m.method !== 'sq_in' && gen.size) c.size = gen.size;
+  if (split) c.size = gs.find(s => s.size in split).band;
+  else if (m.method !== 'sq_in' && gen.size) c.size = gen.size;
+  if (split) c.size_qty = split;
   const color = genColor();
   if (color) c.color = color.name;
   if (withExtras) {
@@ -5832,7 +5908,15 @@ function genConfig(withExtras = true) {
   }
   return c;
 }
-function genQuote() { return quoteProductPrice(genMatrix(), genConfig()); }
+function genQuote() {
+  if (genGarmentSizes()) {
+    const total = genSizeTotal();
+    if (!total) return { ok: false, error: 'Enter a quantity for at least one size.' };
+    const min = genMinQty();
+    if (total < min) return { ok: false, error: `This print method needs at least ${min} pieces in total.` };
+  }
+  return quoteProductPrice(genMatrix(), genConfig());
+}
 function genDisplayTotal() { const q = genQuote(); return q.ok ? q.total : 0; }
 
 function genEnsureValid() {
@@ -5857,8 +5941,13 @@ function genEnsureValid() {
     } else {
       const sizes = designerUniq(lines.map(l => l.size_label));
       if (!sizes.length) gen.size = null; else if (!sizes.includes(gen.size)) gen.size = genNearestSize(sizes);
+      const gs = m.method === 'fixed' ? genGarmentSizes(rec) : null;
+      const split = gs ? genSizeSplit(gs) : null;
+      if (split) gen.size = gs.find(s => s.size in split).band;
       const sized = lines.filter(l => pxMatches(gen.size, l.size_label));
-      if (m.method === 'run_size') {
+      if (gs) {
+        gen.qty = genSizeTotal(split);
+      } else if (m.method === 'run_size') {
         const runs = designerUniq(sized.map(l => l.run_qty)).sort((a, b) => a - b);
         if (runs.length && !runs.includes(gen.qty)) gen.qty = runs.find(r => r >= (gen.qty || 0)) || runs[runs.length - 1];
       } else {
@@ -5866,7 +5955,7 @@ function genEnsureValid() {
         if (!gen.qty || gen.qty < qmin) gen.qty = qmin;
       }
     }
-    const picked = pxPickLine(m, genConfig(false));
+    const picked = pxPickLine(m, genLineConfig());
     if (picked && typeof picked === 'object') {
       Object.keys(gen.addons || {}).forEach(group => {
         if (!picked.addons.some(a => a.group === group && a.key === gen.addons[group])) delete gen.addons[group];
@@ -5897,7 +5986,7 @@ function genEnsureValid() {
 function genStart(rec) {
   if (!rec) return;
   if (gen.productId !== rec.id) {
-    Object.assign(gen, { productId: rec.id, surfaceKey: null, width: null, height: null, stock: null, colorspec: null, size: null, qty: null, addons: {}, turnaround: null, color: null, surfaceSnapshots: {} });
+    Object.assign(gen, { productId: rec.id, surfaceKey: null, width: null, height: null, stock: null, colorspec: null, size: null, qty: null, addons: {}, turnaround: null, color: null, sizeQty: null, surfaceSnapshots: {} });
   }
   activeProductRecord = rec;
   currentProduct = 'gen';
@@ -5997,7 +6086,7 @@ function genOptions() {
   const L3 = m.method === 'sq_in' ? L2 : L2.filter(l => pxMatches(gen.size, l.size_label));
   if (m.method === 'run_size') out.runs = designerUniq(L3.map(l => l.run_qty)).sort((a, b) => a - b);
   else out.qtyTiers = designerUniq(L3.map(l => l.qty_from || 1)).sort((a, b) => a - b).slice(0, 8);
-  const picked = pxPickLine(m, genConfig(false));
+  const picked = pxPickLine(m, genLineConfig());
   if (picked && typeof picked === 'object') {
     out.line = picked;
     designerUniq(picked.addons.map(a => a.group)).forEach(group => out.groups.push({ group, options: picked.addons.filter(a => a.group === group) }));
@@ -6009,6 +6098,7 @@ function genOptions() {
 function genSummary() {
   const d = genDims();
   const parts = [`${+d.w.toFixed(3)}×${+d.h.toFixed(3)} in`];
+  if (genGarmentSizes()) parts.push(genSizeText() || 'No sizes');
   if (gen.stock) parts.push(gen.stock);
   if (genColor()) parts.push(genColor().name);
   if (gen.colorspec) parts.push(gen.colorspec);
@@ -6220,7 +6310,7 @@ function genSizeLabelText() {
   if (gen.stock) parts.push(gen.stock);
   if (genColor()) parts.push(genColor().name);
   if (gen.colorspec) parts.push(gen.colorspec);
-  parts.push(`Qty ${gen.qty || 1}`);
+  parts.push(genGarmentSizes() ? `Qty ${genSizeTotal()}${genSizeText() ? ` (${genSizeText()})` : ''}` : `Qty ${gen.qty || 1}`);
   return parts.join('  ·  ');
 }
 
@@ -6231,7 +6321,7 @@ function genSpecsText() {
   const o = genOptions();
   const addons = Object.values(gen.addons || {}).map(k => o.line?.addons.find(a => a.key === k)).filter(Boolean).map(a => `${a.group}: ${a.label}`);
   const ta = gen.turnaround ? o.line?.turnaround.find(t => t.key === gen.turnaround)?.label : null;
-  return `${rec?.name || 'Product'} Specs\n\nSize: ${+g.w.toFixed(3)}" × ${+g.h.toFixed(3)}"${genSurfaces().length > 1 ? `\nSurfaces: ${genSurfaces().map(s => s.label).join(', ')}` : ''}${gen.stock ? `\n${genSpecLabels(rec).stock}: ${gen.stock}` : ''}${genColor() ? `\n${genColorLabel(rec)}: ${genColor().name}` : ''}${gen.colorspec ? `\n${genSpecLabels(rec).apparel ? genSpecLabels(rec).colorspec : 'Print'}: ${gen.colorspec}` : ''}\nQuantity: ${gen.qty}${addons.length ? `\nOptions: ${addons.join(', ')}` : ''}${ta ? `\nTurnaround: ${ta}` : ''}\n\nBleed: ${g.constraints.bleed_in}"  ·  Safe area: ${g.constraints.safe_in}"  ·  Min. resolution: ${g.constraints.min_dpi} DPI\n\n${q.ok ? `Total: ${designerMoney(q.total)}` : q.error}`;
+  return `${rec?.name || 'Product'} Specs\n\nSize: ${+g.w.toFixed(3)}" × ${+g.h.toFixed(3)}"${genSurfaces().length > 1 ? `\nSurfaces: ${genSurfaces().map(s => s.label).join(', ')}` : ''}${gen.stock ? `\n${genSpecLabels(rec).stock}: ${gen.stock}` : ''}${genColor() ? `\n${genColorLabel(rec)}: ${genColor().name}` : ''}${gen.colorspec ? `\n${genSpecLabels(rec).apparel ? genSpecLabels(rec).colorspec : 'Print'}: ${gen.colorspec}` : ''}\nQuantity: ${genGarmentSizes() ? `${genSizeTotal()}\nSizes: ${genSizeText() || '—'}` : gen.qty}${addons.length ? `\nOptions: ${addons.join(', ')}` : ''}${ta ? `\nTurnaround: ${ta}` : ''}\n\nBleed: ${g.constraints.bleed_in}"  ·  Safe area: ${g.constraints.safe_in}"  ·  Min. resolution: ${g.constraints.min_dpi} DPI\n\n${q.ok ? `Total: ${designerMoney(q.total)}` : q.error}`;
 }
 
 // ── Generic option panel ──
@@ -6265,6 +6355,22 @@ function renderGeneric() {
         <button onclick="genSwapOrientation()" title="Swap width and height" class="opt-btn" style="padding:7px 9px;">⇄</button>
       </div>
       <div style="font-size:11px;color:#71717a;background:#f4f4f5;border-radius:5px;padding:6px 9px;">${+d.w.toFixed(2)}" × ${+d.h.toFixed(2)}" = ${((d.w * d.h) / 144).toFixed(2)} ft² · ${r.wMin}–${r.wMax}" range${r.step && r.step !== 1 ? `, ${r.step}" steps` : ''}</div>`));
+  } else if (genGarmentSizes(rec)) {
+    const gsz = genGarmentSizes(rec);
+    const split = genSizeSplit(gsz) || {};
+    const tier = Math.max(genSizeTotal(), genMinQty());
+    const bandUnit = band => { const r = quoteProductPrice(m, { ...genConfig(), size: band, size_qty: null, qty: tier }); return r.ok ? r.unit : null; };
+    const units = {}; designerUniq(gsz.map(s => s.band)).forEach(b => { units[b] = bandUnit(b); });
+    const low = Math.min(...Object.values(units).filter(u => u !== null));
+    parts.push(sec('Sizes & Quantities', `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">${gsz.map(({ size, band }) => {
+      const n = split[size] || 0;
+      const extra = units[band] !== null && Number.isFinite(low) ? units[band] - low : 0;
+      return `<label style="display:block;border:1.5px solid ${n ? '#2563eb' : '#e4e4e7'};background:${n ? '#eff6ff' : 'white'};border-radius:7px;padding:6px;text-align:center;cursor:text;">
+        <div style="font-size:12px;font-weight:700;color:#18181b;">${escapeHtml(size)}</div>
+        <div style="font-size:9.5px;color:#a1a1aa;height:13px;">${extra > 0.004 ? `+${designerMoney(extra)} ea` : ''}</div>
+        <input type="number" min="0" step="1" inputmode="numeric" aria-label="${escapeHtml(size)} quantity" placeholder="0" value="${n || ''}" onchange="genSetSizeQty('${size}', this.value)" style="${inp}text-align:center;font-weight:600;padding:5px 4px;margin-top:3px;">
+      </label>`;
+    }).join('')}</div><div style="font-size:10.5px;color:#71717a;margin-top:6px;">Enter how many of each size. Quantity discounts use your combined total${genMinQty() > 1 ? ` (minimum ${genMinQty()})` : ''}.</div>`));
   } else if (o.sizes.length) {
     parts.push(sec('Size', list(o.sizes.map((s, i) => choice(s === gen.size, `genSetOption('size', ${i})`, s)))));
   } else {
@@ -6292,6 +6398,10 @@ function renderGeneric() {
       const rq = quoteProductPrice(m, { ...genConfig(), qty: r });
       return `<option${r === gen.qty ? ' selected' : ''}>${r.toLocaleString()}${rq.ok ? ` — ${designerMoney(rq.total)}` : ''}</option>`;
     }).join('')}</select>`));
+  } else if (genGarmentSizes(rec)) {
+    const total = genSizeTotal();
+    const tierHints = o.qtyTiers.length > 1 ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;">${o.qtyTiers.map(t => `<span class="opt-btn${t <= Math.max(total, 1) && !o.qtyTiers.some(x => x > t && x <= total) ? ' active' : ''}" style="font-size:11px;padding:4px 8px;cursor:default;">${t}+</span>`).join('')}</div>` : '';
+    parts.push(sec('Quantity', `<div style="font-size:13px;color:#18181b;"><b>${total.toLocaleString()}</b> <span style="color:#71717a;">${total === 1 ? 'piece' : 'pieces'}${total ? ` · ${escapeHtml(genSizeText())}` : ''}</span></div>${tierHints}`));
   } else {
     const tiers = o.qtyTiers.length > 1 ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;">${o.qtyTiers.map(t => `<button onclick="genSetNumber('qty', ${t})" class="opt-btn${t === gen.qty ? ' active' : ''}" style="font-size:11px;padding:4px 8px;">${t}+</button>`).join('')}</div>` : '';
     parts.push(sec('Quantity', `<input type="number" min="1" step="1" value="${gen.qty || 1}" onchange="genSetNumber('qty', this.value)" style="${inp}">${tiers}`));
@@ -6457,7 +6567,7 @@ async function designerAddGenericToCart() {
   if (!q.ok) { dnToast(q.error, 'error', 4500); return; }
   designerCartBusy = true;
   try {
-    await designerPushCartLine(rec, { name: rec.name, sku: rec.sku, unit_price: q.unit, quantity: genConfig().qty, config: genConfig(), summary: genSummary(), lock_quantity: rec.pricing?.method === 'run_size' });
+    await designerPushCartLine(rec, { name: rec.name, sku: rec.sku, unit_price: q.unit, quantity: genConfig().qty, config: genConfig(), summary: genSummary(), lock_quantity: rec.pricing?.method === 'run_size' || !!genGarmentSizes() });
   } finally { designerCartBusy = false; }
 }
 

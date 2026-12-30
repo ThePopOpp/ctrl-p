@@ -14,7 +14,9 @@ const inches = (n: number) => `${Number(n.toFixed(3))}″`;
 /**
  * The print area at the product's aspect ratio with Bleed (black), Cut (red)
  * and Text Safe (blue) guides. An uploaded image is fitted inside the bleed.
- * Without a known size it draws a generic 4:3 area and says so. `maxW`/`maxH`
+ * Without a known size it draws a generic 4:3 area and says so. `guides`
+ * overrides the bleed / safe margins; with no bleed (apparel) the red line is
+ * the print area and there is no bleed line. `maxW`/`maxH`
  * cap the drawing in pixels; it also shrinks to fit narrow containers.
  */
 export function PrintPreview({
@@ -24,6 +26,7 @@ export function PrintPreview({
   label,
   maxW = 240,
   maxH = 280,
+  guides,
 }: {
   size: { w: number; h: number } | null;
   imageUrl?: string | null;
@@ -31,15 +34,17 @@ export function PrintPreview({
   label: string;
   maxW?: number;
   maxH?: number;
+  guides?: { bleed: number; safe: number };
 }) {
   const w = size?.w ?? 4;
   const h = size?.h ?? 3;
-  const { bleed, safe } = printGuides(w, h);
+  const { bleed, safe } = guides ?? printGuides(w, h);
+  const noBleed = bleed === 0;
   const W = w + 2 * bleed;
   const H = h + 2 * bleed;
   // Keep the guides visibly apart on very large pieces (labels give the real values).
   const minInset = Math.max(W, H) * 0.015;
-  const b = Math.max(bleed, minInset);
+  const b = noBleed ? 0 : Math.max(bleed, minInset);
   const s = Math.max(safe, minInset);
   const VW = w + 2 * b;
   const VH = h + 2 * b;
@@ -52,7 +57,7 @@ export function PrintPreview({
           <rect x={0} y={0} width={VW} height={VH} fill="#ffffff" />
           {imageUrl ? <image href={imageUrl} x={0} y={0} width={VW} height={VH} preserveAspectRatio="xMidYMid meet" /> : null}
           {/* Bleed line (black, dashed) */}
-          <rect x={0} y={0} width={VW} height={VH} fill="none" stroke="#18181b" strokeWidth={1.5} strokeDasharray="5 3" vectorEffect="non-scaling-stroke" />
+          {!noBleed && <rect x={0} y={0} width={VW} height={VH} fill="none" stroke="#18181b" strokeWidth={1.5} strokeDasharray="5 3" vectorEffect="non-scaling-stroke" />}
           {/* Cut line (red) */}
           <rect x={b} y={b} width={w} height={h} fill="none" stroke="#dc2626" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
           {/* Text safe area (blue, dashed) */}
@@ -75,11 +80,13 @@ export function PrintPreview({
       <figcaption className="w-full space-y-1.5 text-[11px] text-muted-foreground">
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
           <Legend swatch="border-blue-600 border-dashed" text="Text Safe Area" />
-          <Legend swatch="border-red-600" text="Cut Line" />
-          <Legend swatch="border-zinc-900 border-dashed dark:border-zinc-100" text="Bleed Line" />
+          <Legend swatch="border-red-600" text={noBleed ? "Print Area" : "Cut Line"} />
+          {!noBleed && <Legend swatch="border-zinc-900 border-dashed dark:border-zinc-100" text="Bleed Line" />}
         </div>
         <p className="text-center">
-          {size
+          {noBleed
+            ? <>Max print area {inches(w)} × {inches(h)} · keep text {inches(safe)} inside the edge · no bleed needed</>
+            : size
             ? <>Finished {inches(w)} × {inches(h)} · design at {inches(W)} × {inches(H)} with {inches(bleed)} bleed · keep text {inches(safe)} inside the cut</>
             : <>Size varies — set up your file with {inches(bleed)} bleed and keep text {inches(safe)} inside the cut.</>}
         </p>
@@ -107,6 +114,7 @@ type SlotProps = {
   side: ArtworkSide;
   state: SlotState;
   size: { w: number; h: number } | null;
+  guides?: { bleed: number; safe: number };
   signedIn: boolean;
   signInHref: string;
   onSignIn?: () => void;
@@ -156,7 +164,7 @@ export function ArtworkSlot(props: SlotProps) {
       </div>
 
       <div className="space-y-4">
-        <PrintPreview size={size} imageUrl={previewUrl} fileName={fileName} label={label} maxW={360} maxH={260} />
+        <PrintPreview size={size} imageUrl={previewUrl} fileName={fileName} label={label} maxW={360} maxH={260} guides={props.guides} />
         <UploadControl {...props} label={label} fileName={fileName} previewUrl={previewUrl} rejected={rejected} take={take} />
       </div>
 
@@ -186,13 +194,15 @@ export function ArtworkSlot(props: SlotProps) {
           </div>
           <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto p-5 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="grid min-h-0 place-items-center rounded-lg bg-zinc-50 p-4 dark:bg-zinc-900/50">
-              <PrintPreview size={size} imageUrl={previewUrl} fileName={fileName} label={label} maxW={full ? 1100 : 640} maxH={full ? 600 : 480} />
+              <PrintPreview size={size} imageUrl={previewUrl} fileName={fileName} label={label} maxW={full ? 1100 : 640} maxH={full ? 600 : 480} guides={props.guides} />
             </div>
             <div className="space-y-4">
               <UploadControl {...props} label={label} fileName={fileName} previewUrl={previewUrl} rejected={rejected} take={take} tall />
               <ul className="space-y-1.5 text-xs text-muted-foreground">
                 <li>• Keep text and logos inside the blue text-safe line.</li>
-                <li>• Extend backgrounds to the black bleed line so nothing white shows after cutting.</li>
+                {props.guides?.bleed === 0
+                  ? <li>• Your design can be any size up to the red print area; a transparent background (PNG) prints best.</li>
+                  : <li>• Extend backgrounds to the black bleed line so nothing white shows after cutting.</li>}
                 <li>• Vector PDF/AI/EPS is best; images should be 150 DPI or more at print size.</li>
               </ul>
               <button

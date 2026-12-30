@@ -117,6 +117,29 @@ describe("designer.html pricing port matches lib/pricing/product-price.ts", () =
     same(runs, [{ qty: 250, size: '3.5" x 2"' }, { qty: 300, size: '3.5" x 2"' }, { qty: 100, stock: "16pt Matte" }]);
   });
 
+  it("apparel per-size quantities", () => {
+    const tee = (id: string, size: string, from: number, to: number | null, each: number, colorspec = "DTG") =>
+      row({ id, pricing_method: "fixed", fixed_size_label: size, stock: "Tee", colorspec, rate_sq_in: null, width_min: null, width_max: null, height_min: null, height_max: null, qty_from: from, qty_to: to, price_each: each });
+    const m = buildRetailMatrix(
+      [
+        tee("a1", "S – XL", 1, 5, 12.5), tee("a2", "S – XL", 6, null, 11),
+        tee("b1", "2XL", 1, 5, 13.5), tee("b2", "2XL", 6, null, 12),
+        tee("c1", "3XL", 1, null, 14),
+        tee("s1", "S – XL", 24, null, 7, "Screen"), tee("s2", "2XL", 24, null, 8, "Screen"),
+      ],
+      product({ pricing_method: "fixed" }),
+    );
+    same(m, [
+      { qty: 6, stock: "Tee", colorspec: "DTG", size: "S – XL", size_qty: { M: 4, "2XL": 2 } },
+      { qty: 9, stock: "Tee", colorspec: "DTG", size: "S – XL", size_qty: { s: 3, xxl: 3, "3xl": 3 }, addons: ["h-stakes", "setup"], turnaround: "next-day" },
+      { qty: 5, stock: "Tee", colorspec: "DTG", size_qty: { M: 4, "2XL": 2 } },
+      { qty: 2, stock: "Tee", colorspec: "DTG", size_qty: { "5XL": 2 } },
+      { qty: 2, stock: "Tee", colorspec: "DTG", size_qty: { L: 0 } },
+      { qty: 10, stock: "Tee", colorspec: "Screen", size: "S – XL", size_qty: { M: 10 } },
+      { qty: 30, stock: "Tee", colorspec: "Screen", size: "S – XL", size_qty: { M: 20, "2XL": 10 } },
+    ]);
+  });
+
   it("flat with sales", () => {
     const flat = buildRetailMatrix([], product({ pricing_method: "flat", base_price: 29, sale_price: 24 }));
     same(flat, [{ qty: 1 }, { qty: 7 }]);

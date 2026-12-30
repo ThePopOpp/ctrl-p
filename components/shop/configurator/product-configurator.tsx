@@ -20,6 +20,7 @@ import {
   addonGroups,
   addonKeysForPricing,
   addonPriceLabel,
+  apparelKind,
   artworkSides,
   businessDays,
   cartLineId,
@@ -34,6 +35,7 @@ import {
   NONE_KEY,
   parseSizeInches,
   pickTurnaround,
+  printArea,
   qtyLimits,
   quantityRows,
   runSizes,
@@ -45,6 +47,7 @@ import {
   uniq,
   wantsBackArtwork,
   type ArtworkSide,
+  type PrintAreaSurface,
   type ShippingChoice,
   type SpecSelection,
 } from "./options";
@@ -65,6 +68,9 @@ export type ConfiguratorProduct = {
   printOptions: string[];
   /** Apparel: shirt / hat colors (products.attributes.garment_colors). */
   garmentColors?: GarmentColor[];
+  /** Print areas in inches (products.designer_surfaces) and their bleed / safe margins. */
+  printAreas?: PrintAreaSurface[];
+  printConstraints?: { bleed: number; safe: number } | null;
 };
 
 /** Business-card style quantity packs (retail pack totals from /api/products/options). */
@@ -302,6 +308,12 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
   const printSize = isMatrix
     ? method === "sq_in" ? (wIn > 0 && hIn > 0 ? { w: wIn, h: hIn } : null) : parseSizeInches(spec.resolved.size)
     : parseSizeInches(legacySize);
+
+  // Apparel prints in a fixed area (12×14 front on a tee); other products use their size.
+  const kind = apparelKind(product.category, product.name);
+  const sideSize = (side: ArtworkSide) =>
+    kind ? printArea(product.printAreas ?? [], side, kind) ?? printSize : printSize ?? printArea(product.printAreas ?? [], side, null);
+  const sideGuides = kind ? product.printConstraints ?? undefined : undefined;
 
   const shippingOpts = shippingChoices(subtotal);
   const ship = shippingOpts.find((s) => s.value === shipping) ?? shippingOpts[0];
@@ -924,7 +936,8 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
                 key={side}
                 side={side}
                 state={slots[side]}
-                size={printSize}
+                size={sideSize(side)}
+                guides={sideGuides}
                 signedIn={signedIn}
                 signInHref={`/login?redirect=${encodeURIComponent(`/shop/${product.slug}`)}`}
                 onSignIn={() => saveDraft(false)}
