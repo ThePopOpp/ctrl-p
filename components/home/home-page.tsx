@@ -7,6 +7,7 @@ import { ArrowRight, Check, Zap } from "lucide-react";
 import { HeroPlotter } from "@/components/home/hero-plotter";
 import { ReviewCard, ReviewerAvatar, StarRow, reviewCountText } from "@/components/reviews/review-list";
 import { summarizeRatings, type PublicReview } from "@/lib/reviews/review-input";
+import type { HomeCategory, HomeProduct } from "@/lib/home/home-catalog";
 
 /* ── Category icon SVGs ─────────────────────────────────── */
 function WrapIcon({ size = 72 }: { size?: number }) {
@@ -59,45 +60,19 @@ function WindowIcon({ size = 72 }: { size?: number }) {
   );
 }
 
-const CATEGORIES: {
-  icon: (props: { size?: number }) => React.ReactElement;
-  title: string;
-  desc: string;
-  href: string;
-  image?: string;
-}[] = [
-  { icon: WrapIcon, title: "Vehicle Wraps", desc: "6 products · Tesla specialty", href: "/shop" },
-  { icon: SignsIcon, title: "Signs", desc: "Acrylic · Aluminum · Coroplast", href: "/shop?category=signage", image: "https://www.b2sign.com/image/thumb/240404/dNDEb9Bb-s1000.jpg" },
-  { icon: BannerIcon, title: "Banners", desc: "Vinyl · Mesh · Fabric · Retractable", href: "/shop?category=banners", image: "https://www.b2sign.com/image/thumb/240430/WvsHtoYW-s1000.jpg" },
-  { icon: CardsIcon, title: "Business Cards", desc: "Standard · Die-cut · Foil", href: "/shop?category=print", image: "https://kwyzxqlbwraiqftfjgjj.supabase.co/storage/v1/object/public/artwork/products/bc/1782186571885-velvet-bc---4.webp" },
-  { icon: SignsIcon, title: "Flags", desc: "Feather · Teardrop · Pole", href: "/shop?category=flags", image: "https://www.b2sign.com/image/thumb/240228/snlYm2Bs-s1000.jpg" },
-  { icon: DisplaysIcon, title: "Displays & Tents", desc: "Event tents · Tabletop · Fabric", href: "/shop?category=displays", image: "https://www.b2sign.com/image/thumb/240228/XWKEnh55-s1000.jpg" },
-  { icon: MerchIcon, title: "Apparel & Merch", desc: "Shirts · Hats · Bags · Mugs", href: "/shop?category=custom-merch" },
-  { icon: WindowIcon, title: "Window Graphics", desc: "Perforated · Cling · Frosted", href: "/shop?category=window-graphics", image: "https://www.b2sign.com/image/thumb/240305/p3UypbTG-s1000.jpg" },
-];
-
-type ProductCard = {
-  badge?: { label: string; color: string };
-  image?: string;
-  category: string;
-  name: string;
-  href: string;
-  price: string;
-  filter: string;
+// Category tiles and popular products come from the live catalog
+// (lib/home/home-catalog.ts: product photos, real counts and retail "from"
+// prices). Vehicle wraps are a quoted service, not a shop product, so that
+// tile is fixed and points at the wraps section below.
+const CATEGORY_ICONS: Record<string, (props: { size?: number }) => React.ReactElement> = {
+  signs: SignsIcon, banners: BannerIcon, cards: CardsIcon, flags: SignsIcon, displays: DisplaysIcon, apparel: MerchIcon, windows: WindowIcon,
 };
+const WRAPS_TILE = { key: "wraps", title: "Vehicle Wraps", desc: "Tesla specialty · Free quote", href: "#vehicle-wraps", image: "https://kwyzxqlbwraiqftfjgjj.supabase.co/storage/v1/object/public/artwork/site/home/vehicle-wraps-1798650217194.jpg", count: 0 };
 
-const POPULAR_PRODUCTS: ProductCard[] = [
-  { badge: { label: "New", color: "bg-zinc-900 text-white" }, image: "https://www.b2sign.com/image/thumb/240228/oaKpnDtM-s1000.jpg", category: "Rigid Sign", name: "Gatorboard", href: "/shop/rigid-signs", price: "From $28/ea", filter: "Signs" },
-  { badge: { label: "Best Seller", color: "bg-emerald-500 text-white" }, image: "https://www.b2sign.com/image/thumb/240404/dNDEb9Bb-s1000.jpg", category: "Sign", name: "Standard A-Frame Sign", href: "/shop/a-frame-signs", price: "From $89/ea", filter: "Signs" },
-  { image: "https://www.b2sign.com/image/thumb/240228/snlYm2Bs-s1000.jpg", category: "Flags", name: "Pole Banner Set", href: "/shop/pole-banner-set", price: "From $145/set", filter: "Banners" },
-  { badge: { label: "Premium", color: "bg-zinc-100 text-zinc-700" }, image: "https://www.b2sign.com/image/thumb/240228/XWKEnh55-s1000.jpg", category: "Display", name: "Tension Fabric Stand", href: "/shop/tension-fabric-display", price: "From $325", filter: "Signs" },
-  { category: "Window", name: "Perforated Window Cling", href: "/shop?category=signage", price: "From $18/sqft", filter: "Signs" },
-  { category: "Business Cards", name: "Standard Business Cards", href: "/shop/business-cards", price: "From $24/100", filter: "Cards" },
-  { badge: { label: "New", color: "bg-zinc-900 text-white" }, category: "Business Cards", name: "Die-Cut Business Cards", href: "/shop/die-cut-business-cards", price: "From $48/100", filter: "Cards" },
-  { image: "https://www.b2sign.com/image/thumb/240430/WvsHtoYW-s1000.jpg", category: "Banner", name: "Mesh Banners", href: "/shop/mesh-banners", price: "From $3.50/sqft", filter: "Banners" },
-];
-
-const PRODUCT_FILTERS = ["All", "Signs", "Banners", "Wraps", "Cards"];
+const BADGE_STYLES: Record<string, string> = {
+  New: "bg-zinc-900 text-white",
+  Featured: "bg-emerald-500 text-white",
+};
 
 const TESLA_MODELS = [
   { label: "Model S", span: "" },
@@ -108,10 +83,12 @@ const TESLA_MODELS = [
 ];
 
 /** `reviews`: the shop's published reviews (real ones, from /admin/reviews), featured first. */
-export function HomePage({ reviews = [] }: { reviews?: PublicReview[] }) {
+export function HomePage({ reviews = [], categories = [], products = [] }: { reviews?: PublicReview[]; categories?: HomeCategory[]; products?: HomeProduct[] }) {
   const [activeFilter, setActiveFilter] = useState("All");
   const rating = summarizeRatings(reviews.map((r) => r.rating));
-  const filtered = activeFilter === "All" ? POPULAR_PRODUCTS : POPULAR_PRODUCTS.filter((p) => p.filter === activeFilter);
+  const tiles = [WRAPS_TILE, ...categories];
+  const filters = ["All", ...Array.from(new Set(products.map((p) => p.filter)))];
+  const filtered = activeFilter === "All" ? products : products.filter((p) => p.filter === activeFilter);
 
   return (
     <div className="min-h-screen bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100">
@@ -230,10 +207,10 @@ export function HomePage({ reviews = [] }: { reviews?: PublicReview[] }) {
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {CATEGORIES.map((cat) => {
-              const Icon = cat.icon;
+            {tiles.map((cat) => {
+              const Icon = cat.key === "wraps" ? WrapIcon : CATEGORY_ICONS[cat.key] ?? CardsIcon;
               return (
-                <Link key={cat.title} href={cat.href} className="group overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-zinc-400 dark:hover:border-zinc-600 transition-all hover:-translate-y-0.5 hover:shadow-md">
+                <Link key={cat.key} href={cat.href} className="group overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-zinc-400 dark:hover:border-zinc-600 transition-all hover:-translate-y-0.5 hover:shadow-md">
                   <div className="aspect-[4/3] relative overflow-hidden bg-gradient-to-br from-zinc-100 to-zinc-50 dark:from-zinc-800 dark:to-zinc-900">
                     {cat.image ? (
                       <img
@@ -267,11 +244,11 @@ export function HomePage({ reviews = [] }: { reviews?: PublicReview[] }) {
         <div className="max-w-[1280px] mx-auto px-6">
           <div className="flex items-end justify-between mb-10">
             <div>
-              <div className="text-[12px] font-semibold tracking-wider uppercase text-zinc-400 mb-2">Best Sellers</div>
-              <h2 className="text-[36px] font-bold tracking-tight">Most popular products</h2>
+              <div className="text-[12px] font-semibold tracking-wider uppercase text-zinc-400 mb-2">Shop</div>
+              <h2 className="text-[36px] font-bold tracking-tight">Popular products</h2>
             </div>
             <div className="hidden md:flex items-center gap-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg p-1 text-[13px]">
-              {PRODUCT_FILTERS.map((f) => (
+              {filters.length > 2 && filters.map((f) => (
                 <button
                   key={f}
                   type="button"
@@ -290,11 +267,11 @@ export function HomePage({ reviews = [] }: { reviews?: PublicReview[] }) {
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {filtered.map((product) => (
-              <Link key={product.name} href={product.href} className="group overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-zinc-400 dark:hover:border-zinc-600 transition-all hover:-translate-y-0.5 hover:shadow-md">
-                <div className="aspect-square relative bg-gradient-to-br from-zinc-100 to-zinc-50 dark:from-zinc-800 dark:to-zinc-900">
+              <Link key={product.slug} href={product.href} className="group overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-zinc-400 dark:hover:border-zinc-600 transition-all hover:-translate-y-0.5 hover:shadow-md">
+                <div className="aspect-square relative overflow-hidden bg-gradient-to-br from-zinc-100 to-zinc-50 dark:from-zinc-800 dark:to-zinc-900">
                   {product.badge && (
-                    <div className={`absolute top-3 left-3 inline-flex items-center px-2.5 py-1 rounded-full text-[11.5px] font-medium ${product.badge.color}`}>
-                      {product.badge.label}
+                    <div className={`absolute top-3 left-3 z-10 inline-flex items-center px-2.5 py-1 rounded-full text-[11.5px] font-medium ${BADGE_STYLES[product.badge]}`}>
+                      {product.badge}
                     </div>
                   )}
                   {product.image ? (
@@ -308,7 +285,7 @@ export function HomePage({ reviews = [] }: { reviews?: PublicReview[] }) {
                 <div className="p-4">
                   <div className="text-[11px] text-zinc-400 uppercase tracking-wider font-semibold">{product.category}</div>
                   <h3 className="font-semibold text-[14.5px] mt-1 mb-2">{product.name}</h3>
-                  <div className="text-[14px] font-semibold">{product.price}</div>
+                  {product.price && <div className="text-[14px] font-semibold">{product.price}</div>}
                 </div>
               </Link>
             ))}
@@ -323,7 +300,7 @@ export function HomePage({ reviews = [] }: { reviews?: PublicReview[] }) {
       </section>
 
       {/* ── Tesla Wraps ────────────────────────────────────── */}
-      <section className="py-20 bg-zinc-950 text-zinc-100 relative overflow-hidden">
+      <section id="vehicle-wraps" className="py-20 bg-zinc-950 text-zinc-100 relative overflow-hidden scroll-mt-20">
         <div className="max-w-[1280px] mx-auto px-6 relative z-10">
           <div className="grid lg:grid-cols-2 gap-12 items-center">
             <div>

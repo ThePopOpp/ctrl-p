@@ -5518,7 +5518,7 @@ let activeProductRecord = null;        // the catalog row for the product being 
 let activeDraftPreviewUrl = null;      // preview_image_url of the loaded draft (kept on re-save)
 let designerPickerQuery = '';
 let designerCartBusy = false;
-const gen = { productId:null, surfaceKey:null, width:null, height:null, stock:null, colorspec:null, size:null, qty:null, addons:{}, turnaround:null, surfaceSnapshots:{} };
+const gen = { productId:null, surfaceKey:null, width:null, height:null, stock:null, colorspec:null, size:null, qty:null, addons:{}, turnaround:null, color:null, surfaceSnapshots:{} };
 const genPreferDouble = new URLSearchParams(window.location.search).get('sides') === '2';
 
 function isGeneric(productKey) { return productKey === 'gen'; }
@@ -5721,6 +5721,27 @@ function genSpecLabels(rec = genRecord()) {
   if (kind === 'garment') return { stock: 'Garment', colorspec: 'Print Method', apparel: true };
   return { stock: 'Material', colorspec: 'Printed Sides', apparel: false };
 }
+// Garment colors (products.attributes.garment_colors via /api/designer/products);
+// a color can be limited to some styles. Mirrors lib/products/garment-colors.ts.
+function genColors(rec = genRecord()) {
+  const style = String(gen.stock || '').toLowerCase();
+  return (rec?.garment_colors || []).filter(c => !c.styles?.length || (style && c.styles.some(x => String(x).toLowerCase() === style)));
+}
+function genColor(rec = genRecord()) {
+  const list = genColors(rec);
+  const want = String(gen.color || '').toLowerCase();
+  return list.find(c => c.name.toLowerCase() === want) || list[0] || null;
+}
+function genColorLabel(rec = genRecord()) { return genApparelKind(rec) === 'hat' ? 'Hat Color' : 'Shirt Color'; }
+function genSetColor(index) {
+  const c = genColors()[index];
+  if (!c) return;
+  gen.color = c.name;
+  buildCanvas();
+  setTool('swap');
+}
+const genIsLight = hex => { const n = parseInt(String(hex).slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 160; };
+
 // A paid decoration option (back print, sleeve, side logo…) adds an area to design, in inches.
 const APPAREL_AREAS = [
   { re: /^back/i, key: 'back', label: 'Back', garment: [12, 14], hat: [4, 1.75] },
@@ -5802,6 +5823,8 @@ function genConfig(withExtras = true) {
   if (gen.stock) c.stock = gen.stock;
   if (gen.colorspec) c.colorspec = gen.colorspec;
   if (m.method !== 'sq_in' && gen.size) c.size = gen.size;
+  const color = genColor();
+  if (color) c.color = color.name;
   if (withExtras) {
     const add = Object.values(gen.addons || {}).filter(Boolean);
     if (add.length) c.addons = add;
@@ -5874,7 +5897,7 @@ function genEnsureValid() {
 function genStart(rec) {
   if (!rec) return;
   if (gen.productId !== rec.id) {
-    Object.assign(gen, { productId: rec.id, surfaceKey: null, width: null, height: null, stock: null, colorspec: null, size: null, qty: null, addons: {}, turnaround: null, surfaceSnapshots: {} });
+    Object.assign(gen, { productId: rec.id, surfaceKey: null, width: null, height: null, stock: null, colorspec: null, size: null, qty: null, addons: {}, turnaround: null, color: null, surfaceSnapshots: {} });
   }
   activeProductRecord = rec;
   currentProduct = 'gen';
@@ -5987,6 +6010,7 @@ function genSummary() {
   const d = genDims();
   const parts = [`${+d.w.toFixed(3)}×${+d.h.toFixed(3)} in`];
   if (gen.stock) parts.push(gen.stock);
+  if (genColor()) parts.push(genColor().name);
   if (gen.colorspec) parts.push(gen.colorspec);
   const line = genOptions().line;
   Object.values(gen.addons || {}).forEach(key => { const a = line?.addons.find(x => x.key === key); if (a) parts.push(`${a.group}: ${a.label}`); });
@@ -6044,10 +6068,15 @@ function genOutline(surface, w, h) {
   const key = surface.key;
   const cx = w / 2;
   const style = String(gen.stock || '');
+  const color = genColor();
+  const main = color?.hex || (kind === 'hat' ? '#f4f4f5' : '#ffffff');
+  const second = color?.hex2 || main;
+  const light = genIsLight(main);
+  const edge = light ? '#a1a1aa' : '#52525b';
   const shapes = []; // { d: [[cmd, x, y, ...]], fill, stroke, width }
-  const body = (d, fill) => shapes.push({ d, fill, stroke: '#a1a1aa', width: 1.25 });
-  const seam = d => shapes.push({ d, fill: 'none', stroke: '#c4c4cc', width: 1 });
-  const hole = d => shapes.push({ d, fill: '#e4e4e7', stroke: '#a1a1aa', width: 1 });
+  const body = (d, fill = main) => shapes.push({ d, fill, stroke: edge, width: 1.25 });
+  const seam = d => shapes.push({ d, fill: 'none', stroke: light ? 'rgba(0,0,0,.16)' : 'rgba(255,255,255,.22)', width: 1 });
+  const hole = d => shapes.push({ d, fill: light ? 'rgba(0,0,0,.09)' : 'rgba(0,0,0,.35)', stroke: edge, width: 1 });
 
   if (kind === 'garment' && (key === 'front' || key === 'back')) {
     const k = Math.max(w / 12, h / 14);
@@ -6065,17 +6094,17 @@ function genOutline(surface, w, h) {
       ['L', X(-10.6), Y(longSleeve ? 4.5 : 2.0)],
       ...(longSleeve ? [['L', X(-15.6), Y(21.6)], ['L', X(-18.5), Y(20.5)]] : [['L', X(-12.6), Y(4.6)], ['L', X(-15.5), Y(2.2)]]),
       ['L', X(-9.6), Y(-4.2)], ['Z']
-    ], '#ffffff');
+    ]);
     // Collar rib and shoulder/sleeve seams.
     seam([['M', X(-4.1), Y(-5.0)], ['Q', X(0), Y(front ? -0.2 : -3.0), X(4.1), Y(-5.0)]]);
     seam([['M', X(9.6), Y(-4.2)], ['L', X(10.6), Y(longSleeve ? 4.5 : 2.0)]]);
     seam([['M', X(-9.6), Y(-4.2)], ['L', X(-10.6), Y(longSleeve ? 4.5 : 2.0)]]);
     seam([['M', X(10.75), Y(20.4)], ['Q', X(0), Y(21.0), X(-10.75), Y(20.4)]]);
   } else if (kind === 'garment' && key === 'sleeve') {
-    body([['M', -1.4, -2.4], ['Q', cx, -3.4, w + 1.4, -2.4], ['L', w + 2.3, h + 2.6], ['L', -2.3, h + 2.6], ['Z']], '#ffffff');
+    body([['M', -1.4, -2.4], ['Q', cx, -3.4, w + 1.4, -2.4], ['L', w + 2.3, h + 2.6], ['L', -2.3, h + 2.6], ['Z']]);
     seam([['M', -2.1, h + 1.9], ['L', w + 2.1, h + 1.9]]);
   } else if (kind === 'garment' && key === 'neck') {
-    body([['M', cx - 7.5, h + 3], ['L', cx - 7, -0.6], ['Q', cx, -3.6, cx + 7, -0.6], ['L', cx + 7.5, h + 3], ['Z']], '#ffffff');
+    body([['M', cx - 7.5, h + 3], ['L', cx - 7, -0.6], ['Q', cx, -3.6, cx + 7, -0.6], ['L', cx + 7.5, h + 3], ['Z']]);
     hole([['M', cx - 6.2, -0.9], ['Q', cx, -4.2, cx + 6.2, -0.9], ['Q', cx, -2.6, cx - 6.2, -0.9], ['Z']]);
     seam([['M', cx - 6.6, -0.5], ['Q', cx, -2.0, cx + 6.6, -0.5]]);
   } else if (kind === 'hat' && (key === 'front' || key === 'back')) {
@@ -6085,27 +6114,27 @@ function genOutline(surface, w, h) {
     const base = key === 'front' ? h / k + 0.7 : h / k + 1.75;
     const top = dad ? -2.2 : -2.9;
     body([['M', X(-3.9), Y(base)], ['C', X(-3.9), Y(top + 1.7), X(-2.4), Y(top + 0.1), X(0), Y(top)],
-      ['C', X(2.4), Y(top + 0.1), X(3.9), Y(top + 1.7), X(3.9), Y(base)], ['Z']], '#f4f4f5');
-    shapes.push({ d: [['M', X(0.18), Y(top)], ['A', 0.18 * k, 0.18 * k, 0, 1, 1, X(-0.18), Y(top)], ['A', 0.18 * k, 0.18 * k, 0, 1, 1, X(0.18), Y(top)]], fill: '#d4d4d8', stroke: '#a1a1aa', width: 1 });
+      ['C', X(2.4), Y(top + 0.1), X(3.9), Y(top + 1.7), X(3.9), Y(base)], ['Z']], key === 'back' ? second : main);
+    shapes.push({ d: [['M', X(0.18), Y(top)], ['A', 0.18 * k, 0.18 * k, 0, 1, 1, X(-0.18), Y(top)], ['A', 0.18 * k, 0.18 * k, 0, 1, 1, X(0.18), Y(top)]], fill: second, stroke: edge, width: 1 });
     seam([['M', X(0), Y(top)], ['C', X(-1.6), Y(top + 0.6), X(-2.6), Y(top + 2.2), X(-2.6), Y(base)]]);
     seam([['M', X(0), Y(top)], ['C', X(1.6), Y(top + 0.6), X(2.6), Y(top + 2.2), X(2.6), Y(base)]]);
     if (key === 'front') {
       const curved = !/flat/i.test(style);
       const b0 = base - 0.1, b1 = base + (curved ? 1.3 : 0.9);
       body([['M', X(-4.3), Y(b0)], ['L', X(4.3), Y(b0)], ['Q', X(4.9), Y(b0 + 0.4), X(4.4), Y(b1)],
-        ['Q', X(0), Y(curved ? b1 + 0.5 : b1), X(-4.4), Y(b1)], ['Q', X(-4.9), Y(b0 + 0.4), X(-4.3), Y(b0)], ['Z']], '#e4e4e7');
-      if (/rope/i.test(style)) shapes.push({ d: [['M', X(-3.6), Y(b0 + 0.32)], ['Q', X(0), Y(b0 + 0.45), X(3.6), Y(b0 + 0.32)]], fill: 'none', stroke: '#a1a1aa', width: 2.5 });
+        ['Q', X(0), Y(curved ? b1 + 0.5 : b1), X(-4.4), Y(b1)], ['Q', X(-4.9), Y(b0 + 0.4), X(-4.3), Y(b0)], ['Z']]);
+      if (/rope/i.test(style)) shapes.push({ d: [['M', X(-3.6), Y(b0 + 0.32)], ['Q', X(0), Y(b0 + 0.45), X(3.6), Y(b0 + 0.32)]], fill: 'none', stroke: light ? '#a1a1aa' : '#d4d4d8', width: 2.5 });
     } else if (!/flexfit|fitted/i.test(style)) {
       // Snapback opening and strap under the back panel.
       hole([['M', X(-1.4), Y(base)], ['C', X(-1.4), Y(base - 1.5), X(1.4), Y(base - 1.5), X(1.4), Y(base)], ['Z']]);
-      shapes.push({ d: [['M', X(-1.9), Y(base - 0.55)], ['L', X(1.9), Y(base - 0.55)], ['L', X(1.9), Y(base - 0.2)], ['L', X(-1.9), Y(base - 0.2)], ['Z']], fill: '#d4d4d8', stroke: '#a1a1aa', width: 1 });
+      shapes.push({ d: [['M', X(-1.9), Y(base - 0.55)], ['L', X(1.9), Y(base - 0.55)], ['L', X(1.9), Y(base - 0.2)], ['L', X(-1.9), Y(base - 0.2)], ['Z']], fill: second, stroke: edge, width: 1 });
     }
   } else if (kind === 'hat' && key === 'side') {
-    body([['M', -2.2, h + 0.9], ['C', -2.4, -0.6, -0.6, -1.9, cx, -1.9], ['C', w + 1.2, -1.9, w + 2.6, -0.6, w + 2.4, h + 0.9], ['Z']], '#f4f4f5');
-    body([['M', w + 2.3, h + 0.7], ['L', w + 6.5, h + 1.0], ['Q', w + 6.9, h + 1.35, w + 6.3, h + 1.5], ['L', w + 2.2, h + 1.25], ['Z']], '#e4e4e7');
+    body([['M', -2.2, h + 0.9], ['C', -2.4, -0.6, -0.6, -1.9, cx, -1.9], ['C', w + 1.2, -1.9, w + 2.6, -0.6, w + 2.4, h + 0.9], ['Z']]);
+    body([['M', w + 2.3, h + 0.7], ['L', w + 6.5, h + 1.0], ['Q', w + 6.9, h + 1.35, w + 6.3, h + 1.5], ['L', w + 2.2, h + 1.25], ['Z']]);
     seam([['M', cx, -1.9], ['C', cx - 0.4, -0.6, cx - 0.2, h * 0.5, cx + 0.3, h + 0.9]]);
   } else if (kind === 'hat' && key === 'under-bill') {
-    body([['M', -1.3, -0.3], ['L', w + 1.3, -0.3], ['C', w + 1.6, h + 1.0, w * 0.75, h + 1.6, cx, h + 1.6], ['C', w * 0.25, h + 1.6, -1.6, h + 1.0, -1.3, -0.3], ['Z']], '#e4e4e7');
+    body([['M', -1.3, -0.3], ['L', w + 1.3, -0.3], ['C', w + 1.6, h + 1.0, w * 0.75, h + 1.6, cx, h + 1.6], ['C', w * 0.25, h + 1.6, -1.6, h + 1.0, -1.3, -0.3], ['Z']]);
     seam([['M', -0.8, 0.1], ['L', w + 0.8, 0.1]]);
   } else {
     return null;
@@ -6189,6 +6218,7 @@ function genSizeLabelText() {
   const s = genSurface();
   if (genSurfaces().length > 1 && s) parts.push(s.label);
   if (gen.stock) parts.push(gen.stock);
+  if (genColor()) parts.push(genColor().name);
   if (gen.colorspec) parts.push(gen.colorspec);
   parts.push(`Qty ${gen.qty || 1}`);
   return parts.join('  ·  ');
@@ -6201,7 +6231,7 @@ function genSpecsText() {
   const o = genOptions();
   const addons = Object.values(gen.addons || {}).map(k => o.line?.addons.find(a => a.key === k)).filter(Boolean).map(a => `${a.group}: ${a.label}`);
   const ta = gen.turnaround ? o.line?.turnaround.find(t => t.key === gen.turnaround)?.label : null;
-  return `${rec?.name || 'Product'} Specs\n\nSize: ${+g.w.toFixed(3)}" × ${+g.h.toFixed(3)}"${genSurfaces().length > 1 ? `\nSurfaces: ${genSurfaces().map(s => s.label).join(', ')}` : ''}${gen.stock ? `\n${genSpecLabels(rec).stock}: ${gen.stock}` : ''}${gen.colorspec ? `\n${genSpecLabels(rec).apparel ? genSpecLabels(rec).colorspec : 'Print'}: ${gen.colorspec}` : ''}\nQuantity: ${gen.qty}${addons.length ? `\nOptions: ${addons.join(', ')}` : ''}${ta ? `\nTurnaround: ${ta}` : ''}\n\nBleed: ${g.constraints.bleed_in}"  ·  Safe area: ${g.constraints.safe_in}"  ·  Min. resolution: ${g.constraints.min_dpi} DPI\n\n${q.ok ? `Total: ${designerMoney(q.total)}` : q.error}`;
+  return `${rec?.name || 'Product'} Specs\n\nSize: ${+g.w.toFixed(3)}" × ${+g.h.toFixed(3)}"${genSurfaces().length > 1 ? `\nSurfaces: ${genSurfaces().map(s => s.label).join(', ')}` : ''}${gen.stock ? `\n${genSpecLabels(rec).stock}: ${gen.stock}` : ''}${genColor() ? `\n${genColorLabel(rec)}: ${genColor().name}` : ''}${gen.colorspec ? `\n${genSpecLabels(rec).apparel ? genSpecLabels(rec).colorspec : 'Print'}: ${gen.colorspec}` : ''}\nQuantity: ${gen.qty}${addons.length ? `\nOptions: ${addons.join(', ')}` : ''}${ta ? `\nTurnaround: ${ta}` : ''}\n\nBleed: ${g.constraints.bleed_in}"  ·  Safe area: ${g.constraints.safe_in}"  ·  Min. resolution: ${g.constraints.min_dpi} DPI\n\n${q.ok ? `Total: ${designerMoney(q.total)}` : q.error}`;
 }
 
 // ── Generic option panel ──
@@ -6243,6 +6273,15 @@ function renderGeneric() {
 
   if (o.stocks.length > 1 || (o.stocks.length === 1 && o.stocks[0])) {
     parts.push(sec(labels.stock, list(o.stocks.map((s, i) => choice(s === gen.stock, `genSetOption('stock', ${i})`, s)))));
+  }
+  const colors = genColors(rec);
+  const color = genColor(rec);
+  if (colors.length && color) {
+    parts.push(sec(`${genColorLabel(rec)}: ${escapeHtml(color.name)}`, `<div role="radiogroup" aria-label="${genColorLabel(rec)}" style="display:flex;flex-wrap:wrap;gap:7px;">${colors.map((c, i) => {
+      const on = c.name === color.name;
+      const bg = c.hex2 ? `linear-gradient(135deg,${c.hex} 50%,${c.hex2} 50%)` : c.hex;
+      return `<button role="radio" aria-checked="${on}" aria-label="${escapeHtml(c.name)}" title="${escapeHtml(c.name)}" onclick="genSetColor(${i})" style="width:30px;height:30px;border-radius:50%;background:${bg};border:1px solid #d4d4d8;cursor:pointer;position:relative;box-shadow:${on ? '0 0 0 2px white,0 0 0 4px #2563eb' : 'none'};">${on ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${genIsLight(c.hex) ? '#18181b' : '#ffffff'}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;inset:0;margin:auto;"><polyline points="20 6 9 17 4 12"/></svg>` : ''}</button>`;
+    }).join('')}</div>`));
   }
   if (o.colorspecs.length) {
     parts.push(sec(labels.colorspec, list(o.colorspecs.map((c, i) => choice(c === gen.colorspec, `genSetOption('colorspec', ${i})`, c, labels.apparel ? '' : isDoubleSidedSpec(c) ? 'Printed front and back' : 'Printed on the front')))));
@@ -7105,7 +7144,7 @@ async function rasterizeDesignPng(maxSide = 1600) {
     const canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = currentProduct === 'hat' ? getHatBaseColorHex(hat.baseColor) : currentProduct === 'bb' ? (BB_COLORS[bb.color]?.hex || '#ffffff') : '#ffffff';
+    ctx.fillStyle = currentProduct === 'hat' ? getHatBaseColorHex(hat.baseColor) : currentProduct === 'bb' ? (BB_COLORS[bb.color]?.hex || '#ffffff') : (isGeneric(currentProduct) && genApparelKind() && genColor()?.hex) || '#ffffff';
     ctx.fillRect(0, 0, W, H);
     ctx.drawImage(img, 0, 0, W, H);
     return canvas.toDataURL('image/png');

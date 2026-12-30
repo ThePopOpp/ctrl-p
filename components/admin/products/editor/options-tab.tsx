@@ -1,6 +1,7 @@
 "use client";
 
 import { Section, StructuredRows } from "./fields";
+import { GarmentColorsSection } from "./garment-colors-section";
 import { blankOption, rawToOptionRows, type OptionField, type OptionRow } from "./model";
 import type { TabProps } from "./types";
 
@@ -15,8 +16,11 @@ export const OPTION_META: Record<OptionField, { title: string; description: stri
 
 export function OptionsTab({ form, update, openTab }: TabProps) {
   const setField = (field: OptionField, value: (typeof form.options)[OptionField]) => update((f) => ({ ...f, options: { ...f.options, [field]: value } }));
+  // Apparel (or any product that already has colors) gets the garment color list.
+  const showColors = form.category.trim() === "custom-merch" || /garment_colors/.test(form.advanced.attributes);
   return (
     <div className="space-y-4">
+      {showColors && <GarmentColorsSection form={form} update={update} openTab={openTab} />}
       <p className="text-xs text-muted-foreground">
         Each choice has a label customers see, plus an optional code, a price change and a note. Leave the price blank when the choice doesn&apos;t change the price.
       </p>

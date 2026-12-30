@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Clock, ExternalLink, Minus, Palette, Plus, Save, ShoppingCart, UserCheck } from "lucide-react";
 
 import { useCart, type CartArtworkRef } from "@/lib/cart/cart-context";
-import { quoteProductPrice, type PriceConfig, type PriceQuote, type RetailMatrix } from "@/lib/pricing/product-price";
+import { cleanSizeQty, garmentSizes, quoteProductPrice, type PriceConfig, type PriceQuote, type RetailMatrix } from "@/lib/pricing/product-price";
+import { colorLabel, colorsForStyle, resolveColor, type GarmentColor } from "@/lib/products/garment-colors";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -62,6 +63,8 @@ export type ConfiguratorProduct = {
   sizes: string[];
   materials: string[];
   printOptions: string[];
+  /** Apparel: shirt / hat colors (products.attributes.garment_colors). */
+  garmentColors?: GarmentColor[];
 };
 
 /** Business-card style quantity packs (retail pack totals from /api/products/options). */
@@ -69,7 +72,11 @@ export type PackOption = { id: string; option_group: string; option_key: string;
 
 const TOTAL_STEPS = 3;
 const COMMON_SIZES: [number, number][] = [[12, 18], [18, 24], [24, 36], [36, 48], [24, 72], [36, 72], [48, 96]];
-const triggerCls = "h-11 rounded-xl bg-background text-left";
+const triggerCls = "h-11 rounded-xl bg-background text-left [&>span]:truncate";
+const altCard = "group block w-full rounded-xl border p-3 text-left transition-colors hover:border-zinc-400 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:border-zinc-500 dark:hover:bg-zinc-900";
+const altCardOn = "border-zinc-900 ring-1 ring-zinc-900 dark:border-zinc-100 dark:ring-zinc-100";
+const altCardOff = "border-zinc-200 dark:border-zinc-800";
+const sizeText = (split: Record<string, number>) => Object.entries(split).map(([s, n]) => `${s}×${n}`).join(", ");
 const dayFmt = (d: Date) => d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 
 type Draft = {
@@ -85,9 +92,13 @@ type Draft = {
   turnaroundKey: string | null;
   shipping: ShippingChoice["value"];
   legacy: { size: string | null; material: string | null; finish: string | null; sides: string };
+  color?: string | null;
+  sizeQty?: Record<string, number> | null;
   savedAt: string;
 };
 const draftKey = (slug: string) => `ctrlp_product_draft:${slug}`;
+/** Light swatch: dark check mark. */
+const isLight = (hex: string) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 160; };
 function readDraft(slug: string): Draft | null {
   if (typeof window === "undefined") return null;
   try {
@@ -145,6 +156,9 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
   const [packId, setPackId] = useState<string | null>(saved?.packId ?? null);
   const [addonSel, setAddonSel] = useState<Record<string, string>>(saved?.addonSel ?? {});
   const [turnaroundKey, setTurnaroundKey] = useState<string | null>(saved?.turnaroundKey ?? null);
+  const [colorName, setColorName] = useState<string | null>(saved?.color ?? null);
+  // Apparel: pieces per garment size (null = not touched yet; a default is shown).
+  const [sizeQty, setSizeQty] = useState<Record<string, number> | null>(saved?.sizeQty ?? null);
   const [legacy, setLegacy] = useState(saved?.legacy ?? { size: null, material: null, finish: null, sides: "Single-Sided" });
   // Step 2
   const [shipping, setShipping] = useState<ShippingChoice["value"]>(saved?.shipping ?? "pickup");
@@ -168,6 +182,10 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
   const spec = specOptions(matrix, sel);
   const labels = specLabels(product.category, product.name);
   const bounds = method === "sq_in" ? customBounds(spec.lines) : null;
+  // Apparel color: the choices depend on the garment / hat style.
+  const colorChoices = colorsForStyle(product.garmentColors ?? [], spec.resolved.stock);
+  const garment = resolveColor(product.garmentColors ?? [], spec.resolved.stock, colorName);
+  const colorTitle = colorLabel(product.name);
 
   // Custom size: start at a common size this material can print.
   useEffect(() => {
@@ -187,14 +205,26 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
   const pack = usePacks ? qtyPacks.find((p) => p.id === packId) ?? qtyPacks[0] : null;
   const packQty = pack ? parseInt(pack.option_key, 10) || 1 : null;
 
+  // Apparel sizes (S, M, L… priced in bands like "S – XL"): customers split the quantity by size.
+  const apparelSizes = isMatrix && method === "fixed" ? garmentSizes(matrix.sizes) : null;
+  const sizeMode = !!apparelSizes;
+
   const runs = method === "run_size" ? runSizes(spec.lines) : [];
   const effRun = runQty && runs.includes(runQty) ? runQty : runs[0] ?? null;
   const limits = qtyLimits(spec.lines);
   const freeQty = Math.max(limits.min, Math.floor(qtyInput) || limits.min);
-  const qty = isMatrix && method === "run_size" ? effRun ?? 1 : packQty ?? freeQty;
-  const lockQty = (isMatrix && method === "run_size") || usePacks;
+  const defaultSize = apparelSizes?.find((s) => s.size === "M")?.size ?? apparelSizes?.[0]?.size;
+  const effSizeQty: Record<string, number> = sizeQty ?? (defaultSize ? { [defaultSize]: limits.min } : {});
+  const sizeSplit = cleanSizeQty(effSizeQty, apparelSizes);
+  const sizeTotal = sizeSplit ? Object.values(sizeSplit).reduce((a, n) => a + n, 0) : 0;
+  const firstBand = sizeSplit && apparelSizes ? apparelSizes.find((s) => s.size in sizeSplit)?.band ?? null : null;
+  const setSizeCount = (size: string, n: number) =>
+    setSizeQty((prev) => ({ ...(prev ?? effSizeQty), [size]: Math.max(0, Math.min(100_000, Math.floor(n) || 0)) }));
 
-  const line = isMatrix ? activeLine(method, spec.lines, qty, wIn, hIn) : undefined;
+  const qty = sizeMode ? sizeTotal : isMatrix && method === "run_size" ? effRun ?? 1 : packQty ?? freeQty;
+  const lockQty = (isMatrix && method === "run_size") || usePacks || sizeMode;
+
+  const line = isMatrix ? activeLine(method, spec.lines, sizeMode ? Math.max(qty, limits.min) : qty, wIn, hIn) : undefined;
   const groups = addonGroups(line);
   const chosen = selectedAddons(groups, addonSel);
   const turnarounds = turnaroundOptions(line, qty);
@@ -212,9 +242,11 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
         qty,
         stock: spec.resolved.stock,
         colorspec: spec.resolved.colorspec,
-        ...(method === "sq_in" ? { width: wIn, height: hIn } : { size: spec.resolved.size }),
+        ...(method === "sq_in" ? { width: wIn, height: hIn } : { size: sizeMode ? firstBand ?? spec.resolved.size : spec.resolved.size }),
+        ...(sizeMode ? { size_qty: sizeSplit } : {}),
         addons: addonKeysForPricing(chosen),
         turnaround: turnaround?.key ?? null,
+        ...(garment ? { color: garment.name } : {}),
       }
     : { qty };
 
@@ -226,6 +258,8 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
     quote = total > 0
       ? { ok: true, unit: Number((total / packQty).toFixed(2)), total, breakdown: { base: total, addons: [], turnaround: null, discount: 0, line_id: null, sq_ft: null } }
       : { ok: false, error: noPrice };
+  } else if (sizeMode && !sizeTotal) {
+    quote = { ok: false, error: "Enter a quantity for at least one size." };
   } else {
     quote = quoteProductPrice(matrix, config);
     if (quote.ok && !quote.total) quote = { ok: false, error: noPrice };
@@ -238,7 +272,25 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
   const subtotal = quote.ok ? quote.total : 0;
   const originalPrice = quote.ok && quote.breakdown.discount > 0 ? Number((quote.total + quote.breakdown.discount).toFixed(2)) : null;
 
-  const qtyRows = isMatrix ? quantityRows(matrix, config, spec.lines) : [];
+  const qtyRows = isMatrix && !sizeMode ? quantityRows(matrix, config, spec.lines) : [];
+  // Apparel: per-band unit prices at each quantity break (the combined total picks the row).
+  const bands = sizeMode ? spec.sizes : [];
+  const bandUnit = (band: string, q: number) => {
+    const r = quoteProductPrice(matrix, { ...config, size: band, size_qty: null, qty: q });
+    return r.ok ? r.unit : null;
+  };
+  const tierQty = Math.max(qty, limits.min);
+  const bandRows = sizeMode
+    ? (() => {
+        const breaks = uniq(spec.lines.map((l) => l.qty_from)).filter((q) => q > 0).sort((a, b) => a - b);
+        const cur = [...breaks].reverse().find((b) => b <= tierQty) ?? breaks[0];
+        const i = Math.max(0, breaks.indexOf(cur));
+        const start = Math.max(0, Math.min(i - 2, breaks.length - 6));
+        return breaks.slice(start, start + 6).map((b) => ({ qty: b, current: b === cur, units: bands.map((band) => bandUnit(band, b)) }));
+      })()
+    : [];
+  const bandBase = sizeMode ? Math.min(...bands.map((b) => bandUnit(b, tierQty) ?? Infinity)) : 0;
+  const bandExtra = (band: string) => { const u = bandUnit(band, tierQty); return u !== null && Number.isFinite(bandBase) ? Number((u - bandBase).toFixed(2)) : 0; };
   const pickRow = (q: number) => (method === "run_size" ? setRunQty(q) : !lockQty ? setQtyInput(q) : undefined);
   const rowsClickable = isMatrix && (method === "run_size" || !lockQty);
   const shipDate = addBusinessDays(new Date(), businessDays(turnaround?.label, 4));
@@ -306,8 +358,9 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
   const optionParts = uniq<string>(
     isMatrix
       ? [
-          method === "sq_in" ? `${wIn}×${hIn} in` : spec.resolved.size,
+          method === "sq_in" ? `${wIn}×${hIn} in` : sizeMode ? (sizeSplit ? sizeText(sizeSplit) : null) : spec.resolved.size,
           spec.resolved.stock,
+          garment?.name ?? null,
           spec.resolved.colorspec ? colorspecShort(spec.resolved.colorspec) : null,
           ...chosen.filter((a) => a.key !== NONE_KEY && !isNoneLabel(a.label)).map((a) => (/^yes$/i.test(a.label) ? a.group : a.label)),
           turnaround?.label ?? null,
@@ -320,8 +373,11 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
     { label: "Project / P.O.", value: projectName.trim() || "—" },
     ...(isMatrix
       ? [
-          ...(method === "sq_in" ? [{ label: "Size", value: `${wIn}″ × ${hIn}″` }] : spec.resolved.size ? [{ label: "Size", value: spec.resolved.size }] : []),
+          ...(method === "sq_in" ? [{ label: "Size", value: `${wIn}″ × ${hIn}″` }]
+            : sizeMode ? [{ label: "Sizes", value: sizeSplit ? sizeText(sizeSplit) : "—" }]
+            : spec.resolved.size ? [{ label: "Size", value: spec.resolved.size }] : []),
           ...(spec.resolved.stock ? [{ label: labels.stock, value: spec.resolved.stock }] : []),
+          ...(garment ? [{ label: colorTitle, value: garment.name }] : []),
           ...(spec.resolved.colorspec ? [{ label: labels.colorspec, value: colorspecLabel(spec.resolved.colorspec) }] : []),
           ...groups.map((g, i) => ({ label: g.group, value: `${chosen[i].label}${chosen[i].price ? ` (${addonPriceLabel(chosen[i])})` : ""}` })),
         ]
@@ -347,7 +403,7 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
   function saveDraft(note = true) {
     const d: Draft = {
       v: 1, projectName, sel: spec.resolved, customW, customH, qty: freeQty, runQty: effRun, packId: pack?.id ?? null,
-      addonSel, turnaroundKey: turnaround?.key ?? null, shipping, legacy, savedAt: new Date().toISOString(),
+      addonSel, turnaroundKey: turnaround?.key ?? null, shipping, legacy, color: garment?.name ?? null, sizeQty: sizeMode ? effSizeQty : null, savedAt: new Date().toISOString(),
     };
     try {
       localStorage.setItem(draftKey(product.slug), JSON.stringify(d));
@@ -363,7 +419,7 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
   }
 
   function handleAddToCart() {
-    if (outOfStock || !quote.ok || !step1Ok || !step3Ok) return;
+    if (outOfStock || !quote.ok || !step1Ok || !step3Ok || qty < 1) return;
     const artwork = artworkMode === "upload" ? uploadedRefs : [];
     addItem({
       product_id: product.id,
@@ -483,7 +539,30 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
 
           <StepSection title="Product Specifications">
             <div className="grid gap-3 sm:grid-cols-2">
-              {isMatrix && method !== "sq_in" && spec.sizes.length > 0 && (
+              {sizeMode && apparelSizes && (
+                <Field label="Sizes & quantities" className="sm:col-span-2">
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                    {apparelSizes.map(({ size, band }) => {
+                      const n = effSizeQty[size] ?? 0;
+                      const extra = bandExtra(band);
+                      return (
+                        <label key={size} className={cn("rounded-xl border bg-background p-2 text-center transition-colors",
+                          n > 0 ? "border-zinc-900 ring-1 ring-zinc-900 dark:border-zinc-100 dark:ring-zinc-100" : "border-zinc-200 dark:border-zinc-700")}>
+                          <span className="block text-sm font-semibold">{size}</span>
+                          <span className="block h-4 text-[10px] text-muted-foreground">{extra > 0 ? `+${formatMoney(extra)} ea` : ""}</span>
+                          <input type="number" min={0} inputMode="numeric" aria-label={`${size} quantity`} placeholder="0"
+                            value={n || ""} onChange={(e) => setSizeCount(size, Number(e.target.value))}
+                            className="mt-1 h-9 w-full rounded-lg border border-input bg-transparent text-center text-sm font-semibold [appearance:textfield] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1.5 text-xs text-muted-foreground">
+                    Enter how many of each size. Quantity discounts use your combined total{limits.min > 1 ? ` (minimum ${limits.min})` : ""}.
+                  </p>
+                </Field>
+              )}
+              {isMatrix && method !== "sq_in" && spec.sizes.length > 0 && !sizeMode && (
                 <Field label={labels.size} className="sm:col-span-2">
                   <Select value={spec.resolved.size ?? ""} onValueChange={(v) => setSel((s) => ({ ...s, size: v }))}>
                     <SelectTrigger className={triggerCls} aria-label="Size"><SelectValue placeholder="Choose a size" /></SelectTrigger>
@@ -494,7 +573,7 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
                 </Field>
               )}
               {isMatrix && spec.stocks.length > 0 && (
-                <Field label={labels.stock}>
+                <Field label={labels.stock} className="sm:col-span-2">
                   <Select value={spec.resolved.stock ?? ""} onValueChange={(v) => setSel((s) => ({ ...s, stock: v }))}>
                     <SelectTrigger className={triggerCls} aria-label={labels.stock}><SelectValue /></SelectTrigger>
                     <SelectContent className="max-h-80">
@@ -503,8 +582,35 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
                   </Select>
                 </Field>
               )}
+              {isMatrix && colorChoices.length > 0 && garment && (
+                <Field label={`${colorTitle}: ${garment.name}`} className="sm:col-span-2">
+                  <div role="radiogroup" aria-label={colorTitle} className="flex flex-wrap gap-2">
+                    {colorChoices.map((c) => {
+                      const active = c.name === garment.name;
+                      return (
+                        <button
+                          key={c.name}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          aria-label={c.name}
+                          title={c.name}
+                          onClick={() => setColorName(c.name)}
+                          className={cn(
+                            "relative h-9 w-9 overflow-hidden rounded-full border shadow-sm outline-none ring-offset-2 ring-offset-background transition focus-visible:ring-2 focus-visible:ring-ring",
+                            active ? "ring-2 ring-zinc-900 dark:ring-zinc-100" : "hover:scale-105",
+                          )}
+                          style={{ background: c.hex2 ? `linear-gradient(135deg, ${c.hex} 50%, ${c.hex2} 50%)` : c.hex }}
+                        >
+                          {active && <Check className={cn("absolute inset-0 m-auto h-4 w-4", isLight(c.hex) ? "text-zinc-900" : "text-white")} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Field>
+              )}
               {isMatrix && spec.colorspecs.length > 0 && (
-                <Field label={labels.colorspec}>
+                <Field label={labels.colorspec} className="sm:col-span-2">
                   <Select value={spec.resolved.colorspec ?? ""} onValueChange={(v) => setSel((s) => ({ ...s, colorspec: v }))}>
                     <SelectTrigger className={triggerCls} aria-label={labels.colorspec}><SelectValue /></SelectTrigger>
                     <SelectContent className="max-h-80">
@@ -584,7 +690,12 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
           </StepSection>
 
           <StepSection title="Quantity" hint={limits.max && !lockQty ? `Up to ${limits.max.toLocaleString()} per set` : undefined}>
-            {usePacks ? (
+            {sizeMode ? (
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-xl border border-zinc-200 px-4 py-3 dark:border-zinc-800">
+                <span className="text-lg font-bold tabular-nums">{sizeTotal.toLocaleString()}</span>
+                <span className="text-sm text-muted-foreground">{sizeTotal === 1 ? "piece" : "pieces"}{sizeSplit ? ` · ${sizeText(sizeSplit)}` : ""}</span>
+              </div>
+            ) : usePacks ? (
               <Select value={pack?.id ?? ""} onValueChange={setPackId}>
                 <SelectTrigger className={triggerCls} aria-label="Quantity"><SelectValue /></SelectTrigger>
                 <SelectContent className="max-h-80">
@@ -611,6 +722,30 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
               </div>
             )}
 
+            {sizeMode ? (
+              <div className="mt-3 overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
+                <table className="w-full text-sm">
+                  <thead className="bg-zinc-50 text-xs text-muted-foreground dark:bg-zinc-900/60">
+                    <tr>
+                      <th scope="col" className="px-3 py-2 text-left font-medium">Qty</th>
+                      {bands.map((b) => <th key={b} scope="col" className="px-3 py-2 text-right font-medium">{b}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                    {bandRows.map((r) => (
+                      <tr key={r.qty} className={cn(r.current && "bg-zinc-100/80 font-semibold dark:bg-zinc-800/60")}>
+                        <td className="px-3 py-2 tabular-nums">{r.qty.toLocaleString()}+{r.current && <span className="ml-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">your price</span>}</td>
+                        {r.units.map((u, i) => <td key={bands[i]} className="px-3 py-2 text-right tabular-nums">{u === null ? "—" : formatMoney(u)}</td>)}
+                      </tr>
+                    ))}
+                    {!quote.ok && (
+                      <tr><td colSpan={bands.length + 1} className="px-3 py-2 text-xs text-destructive">{quote.error}</td></tr>
+                    )}
+                  </tbody>
+                </table>
+                <p className="border-t border-zinc-200 px-3 py-2 text-[11px] text-muted-foreground dark:border-zinc-800">Price per piece, including the options you&apos;ve chosen.</p>
+              </div>
+            ) : (
             <div className="mt-3 overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
               <table className="w-full text-sm">
                 <thead className="bg-zinc-50 text-xs text-muted-foreground dark:bg-zinc-900/60">
@@ -636,6 +771,7 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
                 </tbody>
               </table>
             </div>
+            )}
           </StepSection>
 
           {groups.length > 0 && (
@@ -809,24 +945,24 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
           <StepSection title="Other ways to get artwork">
             <div className={cn("grid gap-2", product.customizer_enabled ? "sm:grid-cols-2" : "")}>
               {product.customizer_enabled && (
-                <div className={cn("rounded-xl border p-3", altMode === "design" ? "border-zinc-900 ring-1 ring-zinc-900 dark:border-zinc-100 dark:ring-zinc-100" : "border-zinc-200 dark:border-zinc-800")}>
-                  <div className="flex items-center gap-2 text-sm font-semibold"><Palette className="h-4 w-4" />Design Online</div>
-                  <p className="mt-1 text-xs text-muted-foreground">Add text, logos and layouts in our free browser designer.</p>
-                  <a href={designerHref} target="_blank" rel="noopener noreferrer"
-                    onClick={() => { setAltMode("design"); setUploadLater(false); }}
-                    className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold underline-offset-2 hover:underline">
+                <a href={designerHref} target="_blank" rel="noopener noreferrer"
+                  onClick={() => { setAltMode("design"); setUploadLater(false); }}
+                  className={cn(altCard, altMode === "design" ? altCardOn : altCardOff)}>
+                  <span className="flex items-center gap-2 text-sm font-semibold"><Palette className="h-4 w-4" />Design Online</span>
+                  <span className="mt-1 block text-xs text-muted-foreground">Add text, logos and layouts in our free browser designer.</span>
+                  <span className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold underline-offset-2 group-hover:underline">
                     <ExternalLink className="h-3.5 w-3.5" />Launch designer
-                  </a>
-                </div>
+                  </span>
+                </a>
               )}
-              <div className={cn("rounded-xl border p-3", altMode === "hire" ? "border-zinc-900 ring-1 ring-zinc-900 dark:border-zinc-100 dark:ring-zinc-100" : "border-zinc-200 dark:border-zinc-800")}>
-                <div className="flex items-center gap-2 text-sm font-semibold"><UserCheck className="h-4 w-4" />Hire Designer</div>
-                <p className="mt-1 text-xs text-muted-foreground">One of our designers makes print-ready artwork for you. From $100/hr.</p>
-                <button type="button" onClick={() => { setAltMode("hire"); setUploadLater(false); setDesignerOpen(true); }}
-                  className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold underline-offset-2 hover:underline">
+              <button type="button" onClick={() => { setAltMode("hire"); setUploadLater(false); setDesignerOpen(true); }}
+                className={cn(altCard, altMode === "hire" ? altCardOn : altCardOff)}>
+                <span className="flex items-center gap-2 text-sm font-semibold"><UserCheck className="h-4 w-4" />Hire Designer</span>
+                <span className="mt-1 block text-xs text-muted-foreground">One of our designers makes print-ready artwork for you. From $100/hr.</span>
+                <span className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold underline-offset-2 group-hover:underline">
                   Book a designer session →
-                </button>
-              </div>
+                </span>
+              </button>
             </div>
           </StepSection>
 

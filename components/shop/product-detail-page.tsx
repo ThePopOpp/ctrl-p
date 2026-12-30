@@ -12,6 +12,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ProductConfigurator, type PackOption } from "@/components/shop/configurator/product-configurator";
+import { garmentColors } from "@/lib/products/garment-colors";
 import { addonGroups, colorspecLabel, parseSizeInches, printGuides, uniq } from "@/components/shop/configurator/options";
 import { categoryLabel } from "@/components/shop/shop-categories";
 import { cn } from "@/lib/utils";
@@ -28,6 +29,7 @@ type Product = {
   stock_status: string | null; photo_gallery: unknown;
   sizes: unknown; materials: unknown; print_options: unknown;
   turnaround_times: unknown; quantity_tiers: unknown; customizer_enabled: boolean | null;
+  attributes?: unknown;
   features?: unknown; specifications?: unknown; faqs?: unknown; tips?: unknown; file_upload_requirements?: unknown; finishing_options?: unknown;
 };
 type RelatedProduct = { id: string; slug: string; name: string; category: string; base_price: number | null; pricing_method?: string | null; photo_gallery: unknown };
@@ -268,8 +270,8 @@ function ProductDetailContent({ slug, reviews }: { slug: string; reviews: Review
         </nav>
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)]">
-          {/* ── Left: gallery + tabs ─────────────────── */}
-          <div className="min-w-0 space-y-6">
+          {/* ── Left: gallery, pinned beside the order form on large screens ── */}
+          <div className="min-w-0 space-y-6 lg:sticky lg:top-24 lg:self-start">
             <div className="flex gap-3">
               {images.length > 1 && (
                 <div className="hidden shrink-0 flex-col gap-2 sm:flex">
@@ -305,161 +307,6 @@ function ProductDetailContent({ slug, reviews }: { slug: string; reviews: Review
               </div>
             </div>
 
-            <Tabs defaultValue="description">
-              <TabsList className="h-auto w-full justify-start overflow-x-auto rounded-none border-b bg-transparent p-0">
-                <TabsTrigger value="description" className={tabTrigger}>Description</TabsTrigger>
-                <TabsTrigger value="specs" className={tabTrigger}>Specs</TabsTrigger>
-                <TabsTrigger value="templates" className={tabTrigger}>Templates</TabsTrigger>
-                {faqs.length > 0 && <TabsTrigger value="faqs" className={tabTrigger}>FAQ</TabsTrigger>}
-                <TabsTrigger value="shipping" className={tabTrigger}>Shipping</TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="description" className="pt-4">
-                {descLines.length > 0 || features.length > 0 ? (
-                  <div className="space-y-5">
-                    {descLines.length > 0 && (
-                      <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
-                        {descLines.map((l, i) => <p key={i}>{l}</p>)}
-                      </div>
-                    )}
-                    {features.length > 0 && (
-                      <div>
-                        <h4 className="mb-2 text-sm font-semibold">Features</h4>
-                        <ul className="space-y-2 text-sm">
-                          {features.map((f, i) => (
-                            <li key={i} className="flex items-start gap-2 text-muted-foreground">
-                              <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
-                              <span><span className="font-medium text-foreground">{f.title}</span>{f.description && <> — {f.description}</>}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">{product.tagline || `Custom ${product.name.toLowerCase()}, printed in-house and checked before it ships.`}</p>
-                )}
-                {tips.length > 0 && (
-                  <div className="mt-5 rounded-xl border p-4">
-                    <h4 className="mb-2 text-sm font-semibold">Tips</h4>
-                    <ul className="space-y-1.5 text-xs text-muted-foreground">
-                      {tips.map((t, i) => <li key={i} className="flex items-start gap-2"><span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />{t}</li>)}
-                    </ul>
-                  </div>
-                )}
-              </TabsContent>
-
-              <TabsContent value="specs" className="pt-4">
-                {[...specs, ...matrixSpecs].length > 0 ? (
-                  <table className="w-full text-sm">
-                    <tbody>
-                      {[...specs, ...matrixSpecs].map((s, i) => (
-                        <tr key={`${s.label}-${i}`} className="border-b last:border-0">
-                          <th scope="row" className="w-1/3 py-2.5 pr-4 text-left align-top font-semibold">{s.label}</th>
-                          <td className="py-2.5 text-muted-foreground">{s.value}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : null}
-                {!isMatrix && (
-                  <div className="mt-4 grid gap-5 sm:grid-cols-2">
-                    {[
-                      { title: "Sizes", items: productSizes },
-                      { title: "Materials", items: productMaterials },
-                      { title: "Print options", items: productPrintOptions },
-                      { title: "Turnaround", items: toArr(product.turnaround_times) },
-                      { title: "Finishing", items: toArr(product.finishing_options) },
-                    ].filter((s) => s.items.length > 0).map(({ title, items }) => (
-                      <div key={title}>
-                        <h4 className="mb-2 text-sm font-semibold">{title}</h4>
-                        <div className="flex flex-wrap gap-1.5">
-                          {uniq(items).map((item) => <span key={item} className="rounded-full border bg-secondary/50 px-2.5 py-0.5 text-xs">{item}</span>)}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {!specs.length && !matrixSpecs.length && !productSizes.length && !productMaterials.length && !productPrintOptions.length && (
-                  <p className="text-sm text-muted-foreground">Specifications for this product are coming soon. Contact us with any questions.</p>
-                )}
-              </TabsContent>
-
-              <TabsContent value="templates" className="space-y-4 pt-4">
-                {templateSizes.length > 0 && (
-                  <div className="overflow-hidden rounded-xl border">
-                    <table className="w-full text-sm">
-                      <thead className="bg-zinc-50 text-xs text-muted-foreground dark:bg-zinc-900/60">
-                        <tr>
-                          <th scope="col" className="px-3 py-2 text-left font-medium">Size</th>
-                          <th scope="col" className="px-3 py-2 text-left font-medium">File size (with bleed)</th>
-                          <th scope="col" className="px-3 py-2 text-left font-medium">Keep text inside</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
-                        {templateSizes.map(({ label: l, size }) => {
-                          const g = printGuides(size.w, size.h);
-                          return (
-                            <tr key={l}>
-                              <td className="px-3 py-2">{l}</td>
-                              <td className="px-3 py-2 tabular-nums text-muted-foreground">{inch(size.w + 2 * g.bleed)} × {inch(size.h + 2 * g.bleed)}</td>
-                              <td className="px-3 py-2 tabular-nums text-muted-foreground">{inch(g.safe)} from the cut</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-                <div className="rounded-xl border p-4">
-                  <h4 className="mb-3 text-sm font-semibold">{fileRequirements.length ? "File requirements" : "Design guidelines"}</h4>
-                  <ul className="space-y-1.5 text-xs text-muted-foreground">
-                    {(fileRequirements.length ? fileRequirements : [
-                      "Add bleed on all sides (0.125″ for small print, 0.5″ for large format)",
-                      "Keep text and logos inside the safe area",
-                      "Outline fonts or embed them in your PDF",
-                      "Images at 150 DPI or more at full size",
-                      "CMYK color mode; PDF, AI, EPS, TIF, PNG or JPG",
-                    ]).map((g, i) => (
-                      <li key={i} className="flex items-start gap-2"><span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />{g}</li>
-                    ))}
-                  </ul>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button variant="outline" size="sm" className="gap-2 text-xs" asChild>
-                      <a href="/templates"><Download className="h-3.5 w-3.5" />Download templates</a>
-                    </Button>
-                    <Button variant="ghost" size="sm" className="text-xs" asChild><a href="/resources">File prep guide</a></Button>
-                  </div>
-                </div>
-              </TabsContent>
-
-              {faqs.length > 0 && (
-                <TabsContent value="faqs" className="pt-2">
-                  <Accordion type="single" collapsible>
-                    {faqs.map((f, i) => (
-                      <AccordionItem key={i} value={`faq-${i}`}>
-                        <AccordionTrigger className="text-left text-sm font-semibold">{f.question}</AccordionTrigger>
-                        <AccordionContent className="whitespace-pre-line text-sm text-muted-foreground">{f.answer}</AccordionContent>
-                      </AccordionItem>
-                    ))}
-                  </Accordion>
-                </TabsContent>
-              )}
-
-              <TabsContent value="shipping" className="space-y-4 pt-4 text-sm text-muted-foreground">
-                {[
-                  { title: "Free economy shipping", body: "Orders over $75 qualify for free economy shipping (6–8 business days) to addresses in the continental US." },
-                  { title: "Rush options", body: "Faster turnaround is available on many products — pick it in Turnaround Time. Production time is in business days, before shipping." },
-                  { title: "Local pickup", body: "Pick up from our Chandler, Arizona shop — no shipping required. Choose Store pickup when you order." },
-                  { title: "Returns & reprints", body: "If there's a defect in color, print quality or materials, we'll reprint it free. Custom orders are non-refundable, but we'll always make it right." },
-                ].map(({ title, body }) => (
-                  <div key={title} className="border-b pb-4 last:border-0">
-                    <h4 className="mb-1 font-semibold text-foreground">{title}</h4>
-                    <p>{body}</p>
-                  </div>
-                ))}
-              </TabsContent>
-            </Tabs>
           </div>
 
           {/* ── Right: header + stepped configurator ── */}
@@ -491,12 +338,13 @@ function ProductDetailContent({ slug, reviews }: { slug: string; reviews: Review
                 id: product.id, sku: product.sku, slug: product.slug, name: product.name, category: product.category,
                 stock_status: product.stock_status, customizer_enabled: product.customizer_enabled, image: images[0] || null,
                 sizes: productSizes, materials: productMaterials, printOptions: productPrintOptions,
+                garmentColors: garmentColors(product.attributes),
               }}
               matrix={m}
               packs={packs}
             />
 
-            <div className="grid grid-cols-3 gap-2 pt-1 text-center text-[11px] text-muted-foreground">
+            <div className="grid grid-cols-3 gap-2 pb-4 pt-2 text-center text-[11px] text-muted-foreground">
               {[
                 { icon: <Truck className="mx-auto mb-1 h-4 w-4" />, text: "Free shipping", sub: "orders $75+" },
                 { icon: <Zap className="mx-auto mb-1 h-4 w-4" />, text: "Rush available", sub: "on many products" },
@@ -512,12 +360,172 @@ function ProductDetailContent({ slug, reviews }: { slug: string; reviews: Review
           </div>
         </div>
 
+
+        {/* ── Description, specs, templates, FAQ, shipping ── */}
+        <div className="mt-12 max-w-4xl">
+          <Tabs defaultValue="description">
+            <TabsList className="h-auto w-full justify-start overflow-x-auto rounded-none border-b bg-transparent p-0">
+              <TabsTrigger value="description" className={tabTrigger}>Description</TabsTrigger>
+              <TabsTrigger value="specs" className={tabTrigger}>Specs</TabsTrigger>
+              <TabsTrigger value="templates" className={tabTrigger}>Templates</TabsTrigger>
+              {faqs.length > 0 && <TabsTrigger value="faqs" className={tabTrigger}>FAQ</TabsTrigger>}
+              <TabsTrigger value="shipping" className={tabTrigger}>Shipping</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="description" className="pt-4">
+              {descLines.length > 0 || features.length > 0 ? (
+                <div className="space-y-5">
+                  {descLines.length > 0 && (
+                    <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
+                      {descLines.map((l, i) => <p key={i}>{l}</p>)}
+                    </div>
+                  )}
+                  {features.length > 0 && (
+                    <div>
+                      <h4 className="mb-2 text-sm font-semibold">Features</h4>
+                      <ul className="space-y-2 text-sm">
+                        {features.map((f, i) => (
+                          <li key={i} className="flex items-start gap-2 text-muted-foreground">
+                            <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+                            <span><span className="font-medium text-foreground">{f.title}</span>{f.description && <> — {f.description}</>}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">{product.tagline || `Custom ${product.name.toLowerCase()}, printed in-house and checked before it ships.`}</p>
+              )}
+              {tips.length > 0 && (
+                <div className="mt-5 rounded-xl border p-4">
+                  <h4 className="mb-2 text-sm font-semibold">Tips</h4>
+                  <ul className="space-y-1.5 text-xs text-muted-foreground">
+                    {tips.map((t, i) => <li key={i} className="flex items-start gap-2"><span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />{t}</li>)}
+                  </ul>
+                </div>
+              )}
+            </TabsContent>
+
+            <TabsContent value="specs" className="pt-4">
+              {[...specs, ...matrixSpecs].length > 0 ? (
+                <table className="w-full text-sm">
+                  <tbody>
+                    {[...specs, ...matrixSpecs].map((s, i) => (
+                      <tr key={`${s.label}-${i}`} className="border-b last:border-0">
+                        <th scope="row" className="w-1/3 py-2.5 pr-4 text-left align-top font-semibold">{s.label}</th>
+                        <td className="py-2.5 text-muted-foreground">{s.value}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : null}
+              {!isMatrix && (
+                <div className="mt-4 grid gap-5 sm:grid-cols-2">
+                  {[
+                    { title: "Sizes", items: productSizes },
+                    { title: "Materials", items: productMaterials },
+                    { title: "Print options", items: productPrintOptions },
+                    { title: "Turnaround", items: toArr(product.turnaround_times) },
+                    { title: "Finishing", items: toArr(product.finishing_options) },
+                  ].filter((s) => s.items.length > 0).map(({ title, items }) => (
+                    <div key={title}>
+                      <h4 className="mb-2 text-sm font-semibold">{title}</h4>
+                      <div className="flex flex-wrap gap-1.5">
+                        {uniq(items).map((item) => <span key={item} className="rounded-full border bg-secondary/50 px-2.5 py-0.5 text-xs">{item}</span>)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!specs.length && !matrixSpecs.length && !productSizes.length && !productMaterials.length && !productPrintOptions.length && (
+                <p className="text-sm text-muted-foreground">Specifications for this product are coming soon. Contact us with any questions.</p>
+              )}
+            </TabsContent>
+
+            <TabsContent value="templates" className="space-y-4 pt-4">
+              {templateSizes.length > 0 && (
+                <div className="overflow-hidden rounded-xl border">
+                  <table className="w-full text-sm">
+                    <thead className="bg-zinc-50 text-xs text-muted-foreground dark:bg-zinc-900/60">
+                      <tr>
+                        <th scope="col" className="px-3 py-2 text-left font-medium">Size</th>
+                        <th scope="col" className="px-3 py-2 text-left font-medium">File size (with bleed)</th>
+                        <th scope="col" className="px-3 py-2 text-left font-medium">Keep text inside</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {templateSizes.map(({ label: l, size }) => {
+                        const g = printGuides(size.w, size.h);
+                        return (
+                          <tr key={l}>
+                            <td className="px-3 py-2">{l}</td>
+                            <td className="px-3 py-2 tabular-nums text-muted-foreground">{inch(size.w + 2 * g.bleed)} × {inch(size.h + 2 * g.bleed)}</td>
+                            <td className="px-3 py-2 tabular-nums text-muted-foreground">{inch(g.safe)} from the cut</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="rounded-xl border p-4">
+                <h4 className="mb-3 text-sm font-semibold">{fileRequirements.length ? "File requirements" : "Design guidelines"}</h4>
+                <ul className="space-y-1.5 text-xs text-muted-foreground">
+                  {(fileRequirements.length ? fileRequirements : [
+                    "Add bleed on all sides (0.125″ for small print, 0.5″ for large format)",
+                    "Keep text and logos inside the safe area",
+                    "Outline fonts or embed them in your PDF",
+                    "Images at 150 DPI or more at full size",
+                    "CMYK color mode; PDF, AI, EPS, TIF, PNG or JPG",
+                  ]).map((g, i) => (
+                    <li key={i} className="flex items-start gap-2"><span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />{g}</li>
+                  ))}
+                </ul>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" className="gap-2 text-xs" asChild>
+                    <a href="/templates"><Download className="h-3.5 w-3.5" />Download templates</a>
+                  </Button>
+                  <Button variant="ghost" size="sm" className="text-xs" asChild><a href="/resources">File prep guide</a></Button>
+                </div>
+              </div>
+            </TabsContent>
+
+            {faqs.length > 0 && (
+              <TabsContent value="faqs" className="pt-2">
+                <Accordion type="single" collapsible>
+                  {faqs.map((f, i) => (
+                    <AccordionItem key={i} value={`faq-${i}`}>
+                      <AccordionTrigger className="text-left text-sm font-semibold">{f.question}</AccordionTrigger>
+                      <AccordionContent className="whitespace-pre-line text-sm text-muted-foreground">{f.answer}</AccordionContent>
+                    </AccordionItem>
+                  ))}
+                </Accordion>
+              </TabsContent>
+            )}
+
+            <TabsContent value="shipping" className="space-y-4 pt-4 text-sm text-muted-foreground">
+              {[
+                { title: "Free economy shipping", body: "Orders over $75 qualify for free economy shipping (6–8 business days) to addresses in the continental US." },
+                { title: "Rush options", body: "Faster turnaround is available on many products — pick it in Turnaround Time. Production time is in business days, before shipping." },
+                { title: "Local pickup", body: "Pick up from our Chandler, Arizona shop — no shipping required. Choose Store pickup when you order." },
+                { title: "Returns & reprints", body: "If there's a defect in color, print quality or materials, we'll reprint it free. Custom orders are non-refundable, but we'll always make it right." },
+              ].map(({ title, body }) => (
+                <div key={title} className="border-b pb-4 last:border-0">
+                  <h4 className="mb-1 font-semibold text-foreground">{title}</h4>
+                  <p>{body}</p>
+                </div>
+              ))}
+            </TabsContent>
+          </Tabs>
+        </div>
+
         {/* ── Reviews (real ones only; renders nothing when there are none) ── */}
         <ReviewsSection reviews={reviews.reviews} scope={reviews.scope} className="mt-12 border-t pt-8" />
 
         {/* ── Related products ────────────────────────── */}
         {related.length > 0 && (
-          <div className="border-t pb-4 pt-8">
+          <div className="mt-12 border-t pb-4 pt-8">
             <div className="mb-5 flex items-center justify-between">
               <h2 className="text-xl font-bold">You might also like</h2>
               <a href={`/shop?category=${encodeURIComponent(product.category)}`} className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">

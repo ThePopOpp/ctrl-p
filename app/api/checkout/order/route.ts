@@ -4,7 +4,8 @@ import { createClient } from "@supabase/supabase-js";
 import { legacyPackTotal } from "@/lib/pricing/legacy-packs";
 import { getServerSupabaseConfig, jsonError, serverEnv } from "@/lib/admin/server-auth";
 import { sendOrderConfirmation } from "@/lib/email/order-emails";
-import { quoteProductPrice, type PriceConfig, type PricingProduct } from "@/lib/pricing/product-price";
+import { cleanSizeQty, garmentSizes, quoteProductPrice, type PriceConfig, type PricingProduct } from "@/lib/pricing/product-price";
+import { colorsForStyle, garmentColors } from "@/lib/products/garment-colors";
 import { loadPricing, PRICING_PRODUCT_COLUMNS } from "@/lib/products/pricing-server";
 import { billedSqft, computeInstall, pricingRulesFromRows } from "@/lib/wall-studio/pricing";
 import type { InstallFactors, WsCategory } from "@/lib/wall-studio/types";
@@ -26,6 +27,9 @@ function cleanConfig(raw: unknown, qty: number): PriceConfig {
     size: str(c.size),
     addons: Array.isArray(c.addons) ? c.addons.filter((a): a is string => typeof a === "string").slice(0, 50) : [],
     turnaround: str(c.turnaround),
+    color: str(c.color),
+    // Validated against the product's sizes once its matrix is loaded.
+    size_qty: c.size_qty && typeof c.size_qty === "object" && !Array.isArray(c.size_qty) ? (c.size_qty as Record<string, number>) : null,
   };
 }
 
@@ -144,7 +148,7 @@ export async function POST(request: Request) {
     const productsResult = productIds.length
       ? await db
           .from("products")
-          .select(`${PRICING_PRODUCT_COLUMNS}, name, sku, category, base_cost, status, active, deleted_at, stock_status`)
+          .select(`${PRICING_PRODUCT_COLUMNS}, name, sku, category, base_cost, status, active, deleted_at, stock_status, attributes`)
           .in("id", productIds)
       : { data: [], error: null };
     if (productsResult.error) return jsonError("We couldn't load the products in your cart. Please try again.", 500);
@@ -215,6 +219,20 @@ export async function POST(request: Request) {
       const matrices = pricing.get(product.id);
       if (!matrices) return jsonError(`We couldn't price ${product.name}. Please try again.`, 400);
       const priceConfig = cleanConfig(item.config, quantity);
+      // Apparel color: must be one the product offers for this garment / hat style.
+      const colors = garmentColors((product as { attributes?: unknown }).attributes);
+      if (colors.length) {
+        const offered = colorsForStyle(colors, priceConfig.stock).find((c) => c.name.toLowerCase() === (priceConfig.color ?? "").toLowerCase());
+        if (priceConfig.color && !offered) return jsonError(`${priceConfig.color} isn't available for ${product.name}${priceConfig.stock ? ` (${priceConfig.stock})` : ""}. Please choose another color.`, 400);
+        priceConfig.color = offered?.name ?? null;
+      } else {
+        priceConfig.color = null;
+      }
+      // Apparel size breakdown: only sizes this product offers; recorded in canonical form.
+      if (priceConfig.size_qty) {
+        priceConfig.size_qty = cleanSizeQty(priceConfig.size_qty, garmentSizes(matrices.retail.sizes));
+        if (!priceConfig.size_qty) return jsonError(`${product.name}: choose at least one size.`, 400);
+      }
       const summary = typeof item.summary === "string" ? item.summary.slice(0, 300) : null;
 
       let lineTotal: number;

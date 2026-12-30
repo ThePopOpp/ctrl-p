@@ -132,7 +132,54 @@ export type PriceConfig = {
   addons?: string[] | null;
   /** Turnaround key. */
   turnaround?: string | null;
+  /** Apparel garment color name (lib/products/garment-colors). Doesn't change the price. */
+  color?: string | null;
+  /**
+   * Apparel: pieces per garment size ({ M: 10, "2XL": 2 }), for fixed-price
+   * products whose sizes are garment sizes or bands ("S – XL"). `qty` must be
+   * the sum. Quantity breaks use the combined total; each size is charged its
+   * own band's price.
+   */
+  size_qty?: Record<string, number> | null;
 };
+
+const GARMENT_SIZE_ORDER = ["XXS", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL"];
+const normGarmentSize = (s: string) => {
+  const t = s.trim().toUpperCase().replace(/\s+/g, "");
+  const x = /^(X{2,6})L$/.exec(t);
+  return x ? `${x[1].length}XL` : t;
+};
+
+/**
+ * Garment sizes offered by a matrix's size labels, in size order, each with the
+ * label it's priced under: ["S – XL", "2XL"] → S, M, L, XL (band "S – XL"), 2XL.
+ * Null when the labels aren't garment sizes (signs, banners, hats).
+ */
+export function garmentSizes(labels: string[]): { size: string; band: string }[] | null {
+  if (!labels.length) return null;
+  const out: { size: string; band: string }[] = [];
+  for (const label of labels) {
+    const range = /^(.+?)\s*[–—-]\s*(.+)$/.exec(label);
+    const ends = range ? [normGarmentSize(range[1]), normGarmentSize(range[2])] : [normGarmentSize(label), normGarmentSize(label)];
+    const a = GARMENT_SIZE_ORDER.indexOf(ends[0]);
+    const b = GARMENT_SIZE_ORDER.indexOf(ends[1]);
+    if (a < 0 || b < 0 || b < a) return null;
+    for (const size of GARMENT_SIZE_ORDER.slice(a, b + 1)) if (!out.some((o) => o.size === size)) out.push({ size, band: label });
+  }
+  return out.sort((x, y) => GARMENT_SIZE_ORDER.indexOf(x.size) - GARMENT_SIZE_ORDER.indexOf(y.size));
+}
+
+/** Keep positive whole quantities for known sizes; null when nothing's left. */
+export function cleanSizeQty(raw: unknown, sizes: { size: string }[] | null): Record<string, number> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || !sizes) return null;
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const size = sizes.find((s) => s.size === normGarmentSize(k))?.size;
+    const n = Math.floor(Number(v));
+    if (size && Number.isFinite(n) && n > 0) out[size] = Math.min(n, 100_000);
+  }
+  return Object.keys(out).length ? out : null;
+}
 
 export type PriceQuote =
   | {
@@ -299,6 +346,20 @@ export function quoteProductPrice(matrix: RetailMatrix, config: PriceConfig): Pr
       base = cents(unit * qty);
     } else if (line.method === "run_size") {
       base = line.run_total ?? 0;
+    } else if (config.size_qty) {
+      // Per-size breakdown: every size at the combined quantity's tier, in its own band.
+      const sizes = garmentSizes(matrix.sizes);
+      const split = cleanSizeQty(config.size_qty, sizes);
+      if (!sizes || !split) return { ok: false, error: "Choose at least one size." };
+      if (Object.values(split).reduce((s, n) => s + n, 0) !== qty) return { ok: false, error: "The size quantities don't add up to the total." };
+      base = 0;
+      for (const [size, n] of Object.entries(split)) {
+        const band = sizes.find((s) => s.size === size)!.band;
+        const l = pickLine(matrix, { ...config, size: band, qty });
+        if (typeof l === "string") return { ok: false, error: `${size}: ${l}` };
+        base += (l.price_each ?? 0) * n;
+      }
+      base = cents(base);
     } else {
       base = cents((line.price_each ?? 0) * qty);
     }

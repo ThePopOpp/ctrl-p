@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildRetailMatrix, costMatrix, fromPrice, quoteProductPrice, type PricingProduct, type VendorPriceRow } from "./product-price";
+import { buildRetailMatrix, cleanSizeQty, costMatrix, fromPrice, garmentSizes, quoteProductPrice, type PricingProduct, type VendorPriceRow } from "./product-price";
 
 const product = (over: Partial<PricingProduct> = {}): PricingProduct => ({
   id: "p1",
@@ -134,5 +134,44 @@ describe("flat pricing", () => {
     const m = buildRetailMatrix([], product({ pricing_method: "flat", base_price: 49, sale_price: 39 }));
     const q = quoteProductPrice(m, { qty: 2 });
     expect(q.ok && q.total).toBe(78);
+  });
+});
+
+describe("apparel sizes", () => {
+  it("expands size bands into garment sizes", () => {
+    expect(garmentSizes(["S – XL", "2XL", "3XL"])).toEqual([
+      { size: "S", band: "S – XL" }, { size: "M", band: "S – XL" }, { size: "L", band: "S – XL" },
+      { size: "XL", band: "S – XL" }, { size: "2XL", band: "2XL" }, { size: "3XL", band: "3XL" },
+    ]);
+    expect(garmentSizes(["XXL", "S-M"])?.map((s) => s.size)).toEqual(["S", "M", "2XL"]);
+    expect(garmentSizes(['24"x18"', "2XL"])).toBeNull();
+    expect(garmentSizes([])).toBeNull();
+  });
+
+  it("cleans size quantities", () => {
+    const sizes = garmentSizes(["S – XL", "2XL"]);
+    expect(cleanSizeQty({ m: 3, "2xl": 1.7, XS: 4, L: 0, S: -2 }, sizes)).toEqual({ M: 3, "2XL": 1 });
+    expect(cleanSizeQty({ L: 0 }, sizes)).toBeNull();
+    expect(cleanSizeQty({ M: 2 }, null)).toBeNull();
+  });
+
+  const tee = (id: string, size: string, from: number, to: number | null, each: number): VendorPriceRow =>
+    row({ id, pricing_method: "fixed", fixed_size_label: size, stock: "Tee", colorspec: "DTG", width_min: null, width_max: null, height_min: null, height_max: null, rate_sq_in: null, qty_from: from, qty_to: to, price_each: each, turnaround: [], addons: [{ key: "back", group: "Back Print", label: "Yes", price: 2, unit: "each" }] });
+  const rows = [
+    tee("a1", "S – XL", 1, 5, 10), tee("a2", "S – XL", 6, null, 8),
+    tee("b1", "2XL", 1, 5, 12), tee("b2", "2XL", 6, null, 10),
+  ];
+  const m = buildRetailMatrix(rows, product({ pricing_method: "fixed", markup_pct: 0, rounding_rule: "none" }));
+
+  it("prices each size in its band at the combined quantity's tier", () => {
+    // 4 M + 2 2XL = 6 → second tier: 4×8 + 2×10 = 52, plus back print 6×2.
+    const q = quoteProductPrice(m, { qty: 6, stock: "Tee", colorspec: "DTG", size: "S – XL", size_qty: { M: 4, "2XL": 2 }, addons: ["back"] });
+    expect(q.ok && q.breakdown.base).toBe(52);
+    expect(q.ok && q.total).toBe(64);
+  });
+
+  it("rejects breakdowns that don't match the quantity or the sizes", () => {
+    expect(quoteProductPrice(m, { qty: 5, stock: "Tee", colorspec: "DTG", size_qty: { M: 4, "2XL": 2 } }).ok).toBe(false);
+    expect(quoteProductPrice(m, { qty: 2, stock: "Tee", colorspec: "DTG", size_qty: { "5XL": 2 } }).ok).toBe(false);
   });
 });

@@ -4,13 +4,14 @@ import { NextResponse } from "next/server";
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
 import { normalizeConstraints, normalizeSurfaces } from "@/lib/designer/designer-products";
 import { fromPrice, type PricingProduct } from "@/lib/pricing/product-price";
+import { garmentColors } from "@/lib/products/garment-colors";
 import { loadPricing, PRICING_PRODUCT_COLUMNS } from "@/lib/products/pricing-server";
 
 // Public: every live product the online designer (public/designer.html) can
 // customize, with its print surfaces in inches and its RETAIL price matrix.
 // Vendor cost never leaves the server: only loadPricing's `retail` is sent.
 
-const COLUMNS = `${PRICING_PRODUCT_COLUMNS}, slug, sku, name, category, sort_order, designer_key, designer_surfaces, designer_constraints, image_url, mockup_base_image_url`;
+const COLUMNS = `${PRICING_PRODUCT_COLUMNS}, slug, sku, name, category, sort_order, designer_key, designer_surfaces, designer_constraints, image_url, mockup_base_image_url, attributes`;
 
 type Row = PricingProduct & {
   slug: string;
@@ -23,6 +24,7 @@ type Row = PricingProduct & {
   designer_constraints: unknown;
   image_url: string | null;
   mockup_base_image_url: string | null;
+  attributes: unknown;
 };
 
 export async function GET() {
@@ -59,6 +61,8 @@ export async function GET() {
         constraints: normalizeConstraints(p.designer_constraints, surfaces),
         image_url: p.image_url,
         mockup_base_image_url: p.mockup_base_image_url,
+        // Apparel: shirt / hat colors (products.attributes.garment_colors).
+        garment_colors: garmentColors(p.attributes),
         pricing: retail,
         from_price: retail ? fromPrice(retail) : null,
       };

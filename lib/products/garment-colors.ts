@@ -1,0 +1,58 @@
+// Garment colors for apparel (shirts, hats). Stored on the product as
+// products.attributes.garment_colors, edited in the admin product editor
+// (Options tab), shown as swatches on the product page configurator and in the
+// designer (public/designer.html, via /api/designer/products), and recorded
+// with the order as config.color (checked again at checkout). Colors don't
+// change the price.
+//
+//   [{ "name": "Black / White", "hex": "#111111", "hex2": "#ffffff",
+//      "styles": ["Trucker (Mesh Back)"] }]
+//
+// hex2 is a second color (two-tone hats: the mesh back). styles limits a color
+// to some garments / hat styles (the price line's stock); empty means all.
+
+export type GarmentColor = { name: string; hex: string; hex2: string | null; styles: string[] };
+
+const HEX = /^#[0-9a-f]{6}$/i;
+
+function hex(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  let s = v.trim();
+  if (/^#[0-9a-f]{3}$/i.test(s)) s = `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
+  return HEX.test(s) ? s.toLowerCase() : null;
+}
+
+/** The product's garment colors, validated (bad entries dropped, names unique). */
+export function garmentColors(attributes: unknown): GarmentColor[] {
+  const attrs = attributes && typeof attributes === "object" && !Array.isArray(attributes) ? (attributes as Record<string, unknown>) : {};
+  const raw = Array.isArray(attrs.garment_colors) ? attrs.garment_colors : [];
+  const out: GarmentColor[] = [];
+  for (const item of raw.slice(0, 80)) {
+    if (!item || typeof item !== "object") continue;
+    const o = item as Record<string, unknown>;
+    const name = typeof o.name === "string" ? o.name.trim().slice(0, 60) : "";
+    const h = hex(o.hex);
+    if (!name || !h || out.some((c) => c.name.toLowerCase() === name.toLowerCase())) continue;
+    const styles = Array.isArray(o.styles) ? o.styles.filter((s): s is string => typeof s === "string" && !!s.trim()).map((s) => s.trim()) : [];
+    out.push({ name, hex: h, hex2: hex(o.hex2), styles });
+  }
+  return out;
+}
+
+/** Colors offered for one garment / hat style (the price line's stock). */
+export function colorsForStyle(colors: GarmentColor[], style: string | null | undefined): GarmentColor[] {
+  const s = (style ?? "").trim().toLowerCase();
+  return colors.filter((c) => !c.styles.length || (!!s && c.styles.some((x) => x.toLowerCase() === s)));
+}
+
+/** The chosen color if it's offered for this style, otherwise the first one (or null). */
+export function resolveColor(colors: GarmentColor[], style: string | null | undefined, chosen: string | null | undefined): GarmentColor | null {
+  const list = colorsForStyle(colors, style);
+  const want = (chosen ?? "").trim().toLowerCase();
+  return list.find((c) => c.name.toLowerCase() === want) ?? list[0] ?? null;
+}
+
+/** "Hat Color" / "Shirt Color". */
+export function colorLabel(productName: string): string {
+  return /\b(hats?|caps?|beanies?)\b/i.test(productName) ? "Hat Color" : /bag|tote/i.test(productName) ? "Color" : "Shirt Color";
+}

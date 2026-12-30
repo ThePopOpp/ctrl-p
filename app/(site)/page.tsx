@@ -1,5 +1,6 @@
 import { Slot } from "@/components/placements/slot";
 import { HomePage } from "@/components/home/home-page";
+import { loadHomeCatalog } from "@/lib/home/home-catalog";
 import { loadBusinessReviews } from "@/lib/reviews/public";
 
 // Slot contents come from the database, so this page cannot be frozen at build
@@ -11,14 +12,15 @@ export const revalidate = 60;
 // is byte-identical for customers until merchandising happens. Reviews are the
 // shop's real, published ones (/admin/reviews); with none, no rating shows.
 export default async function Page() {
-  const reviews = await loadBusinessReviews();
+  // Category tiles and popular products come from the live catalog.
+  const [reviews, catalog] = await Promise.all([loadBusinessReviews(), loadHomeCatalog()]);
   return (
     <>
       <div className="mx-auto w-full max-w-7xl space-y-10 px-4 pt-8 empty:hidden sm:px-6 lg:px-8">
         <Slot slotKey="home_hero" />
         <Slot slotKey="home_featured" heading="Featured products" />
       </div>
-      <HomePage reviews={reviews} />
+      <HomePage reviews={reviews} categories={catalog.categories} products={catalog.products} />
     </>
   );
 }
