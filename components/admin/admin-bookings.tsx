@@ -1,35 +1,11 @@
-﻿"use client";
+"use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
-import {
-  Bell,
-  CalendarCheck,
-  CalendarDays,
-  ChevronRight,
-  CheckCircle2,
-  Clock,
-  Link2,
-  Link2Off,
-  Loader2,
-  Moon,
-  Pencil,
-  Plus,
-  Search,
-  ShieldCheck,
-  Sun,
-  Trash2,
-} from "lucide-react";
-import { LogOut } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CalendarCheck, CalendarClock, CalendarDays, CheckCircle2, CircleDot, Clock, Download, Link2, Link2Off, Loader2, MapPin, Pencil, Plus, ShieldCheck, Trash2, UserRound, XCircle } from "lucide-react";
 
-import { getCurrentAdminProfile, loadAdminDashboardData } from "@/lib/admin/admin-api";
-import { AdminNotificationBell } from "@/components/admin/admin-notification-bell";
-import { adminNavGroups, isAdminNavActive } from "@/lib/admin/navigation";
-import type { AdminDashboardData } from "@/lib/admin/types";
+import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
-import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -38,6 +14,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  CollectionView,
+  type CollectionAction,
+  type CollectionBoard,
+  type CollectionColumn,
+  type CollectionDate,
+  type CollectionFilter,
+  type CollectionMessage,
+  type CollectionSort,
+} from "@/components/admin/collection/collection-view";
+import { bulkMessage, exportCsv, forEachRow } from "@/components/admin/production/csv";
+import { AdminShell } from "@/components/admin/shell/admin-shell";
+import { StatCards } from "@/components/admin/shell/stat-cards";
 
 type AppointmentType = {
   id: string;
@@ -75,6 +64,11 @@ type Appointment = {
   location_type: string;
   customer_notes: string | null;
   internal_notes: string | null;
+  location_name?: string | null;
+  location_address?: string | null;
+  onsite_address?: string | null;
+  meeting_url?: string | null;
+  created_at?: string | null;
 };
 
 type AvailabilityRule = {
@@ -158,22 +152,14 @@ async function adminFetch(path: string, init?: RequestInit) {
   return payload;
 }
 
-async function handleSignOut() {
-  const db = getSupabaseBrowserClient();
-  if (db) await db.auth.signOut();
-  window.location.href = "/login";
-}
 
 export function AdminBookings() {
-  const pathname = usePathname();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
-  const [dashboardData, setDashboardData] = useState<AdminDashboardData | null>(null);
   const [bookingData, setBookingData] = useState<BookingData | null>(null);
-  const [view, setView] = useState<"overview" | "list" | "calendar" | "availability">("overview");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [view, setView] = useState<"appointments" | "overview" | "availability">("appointments");
   const [selected, setSelected] = useState<Appointment | null>(null);
   const [message, setMessage] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [editingType, setEditingType] = useState<AppointmentType | null>(null);
   const [typeForm, setTypeForm] = useState({ name: "", slug: "", description: "", duration_minutes: "30", location_type: "phone_call" });
@@ -187,13 +173,15 @@ export function AdminBookings() {
       return;
     }
     setAuthState("allowed");
-    setDashboardData(await loadAdminDashboardData());
     setLoading(true);
     try {
       const payload = await adminFetch("/api/admin/bookings");
       setBookingData(payload);
+      setLoadError(null);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not load bookings.");
+      const text = error instanceof Error ? error.message : "Could not load bookings.";
+      setLoadError(text);
+      setMessage(text);
     } finally {
       setLoading(false);
     }
@@ -203,15 +191,9 @@ export function AdminBookings() {
     load();
   }, []);
 
-  const orders = dashboardData?.orders ?? [];
-  const payments = dashboardData?.payments ?? [];
-  const messages = dashboardData?.messages ?? [];
-  const users = dashboardData?.users ?? [];
-  const appointments = bookingData?.appointments ?? [];
-  const types = bookingData?.appointmentTypes ?? [];
-  const filteredAppointments = appointments.filter((appointment) => statusFilter === "all" || appointment.status === statusFilter);
+  const appointments = useMemo(() => bookingData?.appointments ?? [], [bookingData]);
+  const types = useMemo(() => bookingData?.appointmentTypes ?? [], [bookingData]);
   const today = startOfToday();
-  const weekEnd = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000);
   const stats = useMemo(() => {
     const upcoming = appointments.filter((appointment) => new Date(appointment.start_time) >= new Date() && appointment.status !== "canceled");
     return [
@@ -221,6 +203,7 @@ export function AdminBookings() {
       { label: "Confirmed", value: String(appointments.filter((appointment) => appointment.status === "confirmed").length), hint: "Ready to attend" },
       { label: "Blocked", value: String(bookingData?.blockedTimes.length ?? 0), hint: "Manual unavailable time" },
     ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- today changes only by the day
   }, [appointments, bookingData?.blockedTimes.length]);
 
   async function refreshWithMessage(nextMessage: string) {
@@ -237,6 +220,34 @@ export function AdminBookings() {
     });
     setSelected(payload.appointment);
     await refreshWithMessage("Appointment updated.");
+  }
+
+  // The PATCH route rewrites notes, staff, order and job on every save, so a
+  // quick action sends the row's current values along with the change.
+  async function patchAppointments(rows: Appointment[], change: { status?: string; assigned_staff_id?: string | null }, verb: string) {
+    setBookingData((current) =>
+      current ? { ...current, appointments: current.appointments.map((row) => (rows.some((r) => r.id === row.id) ? { ...row, ...change } : row)) } : current,
+    );
+    const result = await forEachRow(rows, (row) =>
+      adminFetch("/api/admin/bookings", {
+        method: "PATCH",
+        body: JSON.stringify({
+          resource: "appointment",
+          id: row.id,
+          status: change.status ?? row.status,
+          internal_notes: row.internal_notes,
+          assigned_staff_id: change.assigned_staff_id !== undefined ? change.assigned_staff_id : row.assigned_staff_id,
+          related_order_id: row.related_order_id,
+          related_job_id: row.related_job_id,
+        }),
+      }),
+    );
+    try {
+      setBookingData(await adminFetch("/api/admin/bookings"));
+    } catch {
+      /* the next load shows the saved state */
+    }
+    return bulkMessage(result, verb, APPOINTMENT_NOUN);
   }
 
   async function updateAppointmentType(id: string, updates: Record<string, unknown>) {
@@ -307,68 +318,9 @@ export function AdminBookings() {
   }
 
   return (
-    <div className={cn(theme === "dark" && "dark")}>
-      <div className="min-h-screen bg-background text-foreground">
-        <aside className="fixed inset-y-0 left-0 z-20 hidden w-[238px] border-r bg-card/95 px-3 py-3 lg:block">
-          <div className="mb-[45px] px-2 pt-[5px]">
-            <a href="/admin">
-              <img src="/logos/logo-light-lime.svg" alt="ControlP.io" className="h-auto w-[125px] dark:hidden" />
-              <img src="/logos/logo-darkgreen-lime.svg" alt="ControlP.io" className="hidden h-auto w-[125px] dark:block" />
-            </a>
-          </div>
-          <nav className="space-y-4">
-            {adminNavGroups.map((group) => (
-              <div key={group.label}>
-                {group.label !== "Main" && <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>}
-                <div className="space-y-0.5">
-                  {group.items.map(([label, Icon, href]) => (
-                    <Link href={href} key={label} className={cn("flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground", isAdminNavActive(label, pathname) && "bg-accent font-medium text-accent-foreground")}>
-                      <Icon className="h-4 w-4" />
-                      {label}
-                      {label === "Orders" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{orders.length}</Badge>}
-                      {label === "Bookings" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{appointments.length}</Badge>}
-                      {label === "Payments" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{payments.length}</Badge>}
-                      {label === "Messages" && <Badge className="ml-auto h-5 bg-red-500/10 px-1.5 text-[10px] text-red-600 dark:text-red-300">{messages.length}</Badge>}
-                      {label === "Users" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{users.length}</Badge>}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </nav>
-
-          <div className="absolute bottom-3 left-3 right-3">
-            <div className="mb-3 border-t border-border" />
-            <div className="flex items-center gap-2 rounded-lg border bg-background/60 p-2">
-              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold">JW</div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-medium">Jeremy Waters</div>
-                <div className="truncate text-[10px] text-muted-foreground">Owner - Super Admin</div>
-              </div>
-              <button onClick={handleSignOut} aria-label="Sign out" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><LogOut className="h-3.5 w-3.5" /></button>
-            </div>
-          </div>
-        </aside>
-
-        <header className="sticky top-0 z-10 border-b bg-background/90 backdrop-blur lg:pl-[238px]">
-          <div className="flex h-12 items-center gap-3 px-5">
-            <div className="hidden items-center gap-2 text-xs text-muted-foreground md:flex">
-              <span>Super Admin</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-              <span className="font-medium text-foreground">Bookings</span>
-            </div>
-            <div className="ml-auto flex items-center gap-2">
-              <div className="relative hidden w-[380px] md:block">
-                <Search className="absolute left-3 top-2 h-4 w-4 text-muted-foreground" />
-                <Input className="h-8 rounded-lg pl-9 text-xs" placeholder="Search bookings, customers, appointment types..." />
-              </div>
-              <AdminNotificationBell />
-              <Button variant="outline" size="icon" aria-label="Toggle theme" className="h-8 w-8" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}</Button>
-            </div>
-          </div>
-        </header>
-
-        <main className="px-4 py-5 lg:pl-[258px] lg:pr-6">
+    <AdminShell crumb={["Bookings"]}>
+      {() => (
+        <>
           {authState === "checking" && <Card><CardContent className="flex items-center gap-2 p-5 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Checking admin access...</CardContent></Card>}
           {authState === "denied" && <Card className="border-red-500/30"><CardContent className="p-5"><div className="font-semibold text-red-600 dark:text-red-300">Admin access required</div><Button className="mt-4" asChild><a href="/login?redirect=/admin/bookings">Go to login</a></Button></CardContent></Card>}
           {authState === "allowed" && (
@@ -384,32 +336,30 @@ export function AdminBookings() {
                 </div>
               </div>
 
-              {message && <div className="mb-4 rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">{message}</div>}
-              {loading && <div className="mb-4 flex items-center gap-2 rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading booking records...</div>}
+              <StatCards pageKey="bookings" gridClassName="md:grid-cols-2 xl:grid-cols-5" items={stats.map((item) => ({ ...item, loading: !bookingData && loading }))} />
 
-              <section className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-                {stats.map((stat) => <StatCard key={stat.label} {...stat} />)}
-              </section>
+              {message && <div className="mb-4 rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">{message}</div>}
 
               <div className="mb-4 flex flex-wrap items-center gap-2">
-                {(["overview", "list", "calendar", "availability"] as const).map((item) => (
+                {(["appointments", "overview", "availability"] as const).map((item) => (
                   <Button key={item} size="sm" variant={view === item ? "default" : "outline"} onClick={() => setView(item)}>{human(item)}</Button>
                 ))}
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="ml-auto h-9 w-[190px]"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All statuses</SelectItem>
-                    {STATUS_OPTIONS.map((status) => <SelectItem key={status} value={status}>{human(status)}</SelectItem>)}
-                  </SelectContent>
-                </Select>
               </div>
 
+              {view === "appointments" && (
+                <AppointmentsCollection
+                  appointments={appointments}
+                  types={types}
+                  users={bookingData?.users ?? []}
+                  orders={bookingData?.orders ?? []}
+                  loading={!bookingData && loading}
+                  error={loadError}
+                  onRetry={() => void load()}
+                  onOpen={setSelected}
+                  onPatch={patchAppointments}
+                />
+              )}
               {view === "overview" && <Overview appointments={appointments} types={types} notifications={bookingData?.notifications ?? []} onSelect={setSelected} onEditType={setEditingType} onDeleteType={deleteAppointmentType} />}
-              {view === "list" && <AppointmentList appointments={filteredAppointments} types={types} onSelect={setSelected} />}
-              {view === "calendar" && <CalendarView appointments={filteredAppointments.filter((appointment) => {
-                const date = new Date(appointment.start_time);
-                return date >= today && date < weekEnd;
-              })} types={types} onSelect={setSelected} />}
               {view === "availability" && (
                 <AvailabilityView
                   types={types}
@@ -443,28 +393,290 @@ export function AdminBookings() {
               />
             </>
           )}
-        </main>
-      </div>
-    </div>
+        </>
+      )}
+    </AdminShell>
   );
 }
 
-function StatCard({ label, value, hint }: { label: string; value: string; hint: string }) {
+// ─── Appointments collection ──────────────────────────────────────────────────
+
+const APPOINTMENT_NOUN: [string, string] = ["appointment", "appointments"];
+const UNASSIGNED = "__unassigned__";
+const NO_TYPE = "__none__";
+const staffRoles = new Set(["super_admin", "admin", "employee", "staff", "production_manager", "designer", "installer", "customer_support"]);
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const customerName = (appointment: Appointment) => [appointment.customer_first_name, appointment.customer_last_name].filter(Boolean).join(" ") || "Guest";
+const addressOf = (appointment: Appointment) => appointment.onsite_address?.trim() || appointment.location_address?.trim() || null;
+
+function AppointmentsCollection({
+  appointments,
+  types,
+  users,
+  orders,
+  loading,
+  error,
+  onRetry,
+  onOpen,
+  onPatch,
+}: {
+  appointments: Appointment[];
+  types: AppointmentType[];
+  users: BookingData["users"];
+  orders: BookingData["orders"];
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  onOpen: (appointment: Appointment) => void;
+  onPatch: (rows: Appointment[], change: { status?: string; assigned_staff_id?: string | null }, verb: string) => Promise<CollectionMessage>;
+}) {
+  const typeById = useMemo(() => new Map(types.map((type) => [type.id, type])), [types]);
+  const userById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
+  const orderById = useMemo(() => new Map(orders.map((order) => [order.id, order])), [orders]);
+  const staff = useMemo(() => users.filter((user) => staffRoles.has(String(user.role))), [users]);
+  const staffName = useCallback((id: string | null) => {
+    if (!id) return null;
+    const user = userById.get(id);
+    return user?.full_name || user?.email || id.slice(0, 8);
+  }, [userById]);
+  const typeName = useCallback((appointment: Appointment) => (appointment.appointment_type_id ? typeById.get(appointment.appointment_type_id)?.name : null) || "Unlinked", [typeById]);
+  const hasAddresses = appointments.some((appointment) => Boolean(addressOf(appointment)));
+
+  const columns: CollectionColumn<Appointment>[] = useMemo(
+    () => [
+      {
+        id: "when",
+        label: "When",
+        sort: (a) => a.start_time,
+        className: "whitespace-nowrap",
+        cell: (a) => (
+          <div>
+            {fmtDate(a.start_time)}
+            <div className="text-xs text-muted-foreground">{fmtTime(a.start_time)} - {fmtTime(a.end_time)}</div>
+          </div>
+        ),
+      },
+      {
+        id: "title",
+        label: "Appointment",
+        sort: (a) => a.title.toLowerCase(),
+        className: "min-w-[12rem]",
+        cell: (a) => (
+          <div className="min-w-0">
+            <div className="truncate font-medium">{a.title}</div>
+            <div className="truncate text-xs text-muted-foreground">{human(a.location_type)}</div>
+          </div>
+        ),
+      },
+      {
+        id: "customer",
+        label: "Customer",
+        sort: (a) => customerName(a).toLowerCase(),
+        cell: (a) => (
+          <div className="min-w-0">
+            <div className="truncate">{customerName(a)}</div>
+            <div className="truncate text-xs text-muted-foreground">{a.customer_email || a.customer_phone || a.company_name}</div>
+          </div>
+        ),
+      },
+      { id: "type", label: "Type", sort: (a) => typeName(a), cell: (a) => typeName(a) },
+      { id: "status", label: "Status", sort: (a) => STATUS_OPTIONS.indexOf(a.status), cell: (a) => <Badge className={badgeClass(a.status)}>{human(a.status)}</Badge> },
+      { id: "staff", label: "Staff", sort: (a) => staffName(a.assigned_staff_id), cell: (a) => staffName(a.assigned_staff_id) || <span className="text-muted-foreground">Unassigned</span> },
+      {
+        id: "order",
+        label: "Order",
+        sort: (a) => (a.related_order_id ? orderById.get(a.related_order_id)?.order_number ?? "" : null),
+        cell: (a) => (a.related_order_id ? <span className="font-mono text-xs">#{orderById.get(a.related_order_id)?.order_number || a.related_order_id.slice(0, 8)}</span> : <span className="text-muted-foreground">—</span>),
+      },
+    ],
+    [orderById, staffName, typeName],
+  );
+
+  const sorts: CollectionSort<Appointment>[] = useMemo(
+    () => [
+      { id: "ends", label: "Ends", get: (a) => a.end_time },
+      { id: "created", label: "Booked", get: (a) => a.created_at ?? null },
+    ],
+    [],
+  );
+
+  const filters: CollectionFilter<Appointment>[] = useMemo(() => {
+    const todayKey = dateKey(new Date().toISOString());
+    const now = Date.now();
+    return [
+      { id: "when-today", label: "Today", group: "When", test: (a) => dateKey(a.start_time) === todayKey },
+      { id: "when-week", label: "Next 7 days", group: "When", test: (a) => new Date(a.start_time).getTime() >= now && new Date(a.start_time).getTime() < now + 7 * DAY_MS },
+      { id: "when-upcoming", label: "Upcoming", group: "When", test: (a) => new Date(a.start_time).getTime() >= now },
+      { id: "when-past", label: "Past", group: "When", test: (a) => new Date(a.end_time).getTime() < now },
+      ...STATUS_OPTIONS.filter((status) => appointments.some((a) => a.status === status)).map((status) => ({ id: `status-${status}`, label: human(status), group: "Status", test: (a: Appointment) => a.status === status })),
+      ...types.map((type) => ({ id: `type-${type.id}`, label: type.name, group: "Type", test: (a: Appointment) => a.appointment_type_id === type.id })),
+      ...LOCATION_OPTIONS.filter((location) => appointments.some((a) => a.location_type === location)).map((location) => ({ id: `loc-${location}`, label: human(location), group: "Location", test: (a: Appointment) => a.location_type === location })),
+      { id: "unassigned", label: "Unassigned", icon: UserRound, test: (a) => !a.assigned_staff_id },
+      { id: "has-order", label: "Linked to an order", icon: Link2, test: (a) => Boolean(a.related_order_id) },
+      { id: "has-address", label: "Has an address", icon: MapPin, test: (a) => Boolean(addressOf(a)) },
+    ];
+  }, [appointments, types]);
+
+  const dates: CollectionDate<Appointment>[] = useMemo(
+    () => [
+      { id: "start", label: "Appointment time", get: (a) => a.start_time },
+      { id: "created", label: "Booked on", get: (a) => a.created_at ?? null },
+    ],
+    [],
+  );
+
+  const staffLanes = useMemo(() => {
+    const used = new Set(appointments.map((a) => a.assigned_staff_id).filter(Boolean));
+    return staff.filter((user) => used.has(user.id) || staff.length <= 12);
+  }, [appointments, staff]);
+
+  const boards: CollectionBoard<Appointment>[] = useMemo(
+    () => [
+      {
+        id: "status",
+        label: "Status",
+        lanes: STATUS_OPTIONS.map((status) => ({ id: status, label: <Badge className={badgeClass(status)}>{human(status)}</Badge> })),
+        lane: (a) => a.status,
+        onMove: (rows, lane) => onPatch(rows.filter((row) => row.status !== lane), { status: lane }, `Moved to ${human(lane)}:`),
+      },
+      {
+        id: "staff",
+        label: "Staff",
+        lanes: [{ id: UNASSIGNED, label: <span className="text-muted-foreground">Unassigned</span> }, ...staffLanes.map((user) => ({ id: user.id, label: user.full_name || user.email || "Staff" }))],
+        lane: (a) => a.assigned_staff_id || UNASSIGNED,
+        onMove: (rows, lane) => onPatch(rows, { assigned_staff_id: lane === UNASSIGNED ? null : lane }, lane === UNASSIGNED ? "Unassigned" : `Assigned to ${staffName(lane)}:`),
+      },
+      {
+        // The booking API can't change an appointment's type, so this one is view-only.
+        id: "type",
+        label: "Type",
+        lanes: [
+          ...types.map((type) => ({ id: type.id, label: type.name, droppable: false })),
+          ...(appointments.some((a) => !a.appointment_type_id) ? [{ id: NO_TYPE, label: <span className="text-muted-foreground">Unlinked</span>, droppable: false }] : []),
+        ],
+        lane: (a) => a.appointment_type_id || NO_TYPE,
+      },
+    ],
+    [appointments, onPatch, staffLanes, staffName, types],
+  );
+
+  const actions: CollectionAction<Appointment>[] = [
+    {
+      label: "Status",
+      icon: CircleDot,
+      options: STATUS_OPTIONS.map((status) => ({ value: status, label: human(status) })),
+      pick: (rows, value) => onPatch(rows, { status: value }, `Set ${human(value).toLowerCase()} on`),
+    },
+    {
+      label: "Assign",
+      icon: UserRound,
+      options: [{ value: UNASSIGNED, label: "Unassigned" }, ...staff.map((user) => ({ value: user.id, label: user.full_name || user.email || user.id.slice(0, 8) }))],
+      pick: (rows, value) => onPatch(rows, { assigned_staff_id: value === UNASSIGNED ? null : value }, value === UNASSIGNED ? "Unassigned" : "Assigned"),
+    },
+    {
+      label: "Export CSV",
+      icon: Download,
+      run: (rows) =>
+        exportCsv(
+          "appointments",
+          rows,
+          [
+            ["id", (a) => a.id],
+            ["title", (a) => a.title],
+            ["type", (a) => typeName(a)],
+            ["status", (a) => a.status],
+            ["start_time", (a) => a.start_time],
+            ["end_time", (a) => a.end_time],
+            ["customer", (a) => customerName(a)],
+            ["email", (a) => a.customer_email],
+            ["phone", (a) => a.customer_phone],
+            ["company", (a) => a.company_name],
+            ["location_type", (a) => a.location_type],
+            ["address", (a) => addressOf(a)],
+            ["assigned_staff", (a) => staffName(a.assigned_staff_id)],
+            ["order", (a) => (a.related_order_id ? orderById.get(a.related_order_id)?.order_number ?? a.related_order_id : "")],
+            ["customer_notes", (a) => a.customer_notes],
+            ["internal_notes", (a) => a.internal_notes],
+          ],
+          APPOINTMENT_NOUN,
+        ),
+    },
+    {
+      label: "Cancel",
+      icon: XCircle,
+      destructive: true,
+      show: (rows) => rows.some((row) => row.status !== "canceled"),
+      confirm: {
+        title: (rows) => `Cancel ${rows.length === 1 ? `“${rows[0].title}”` : `${rows.length} appointments`}?`,
+        description: "They stay on the list marked Canceled. The customer isn't notified from here.",
+        confirmLabel: "Cancel appointments",
+      },
+      run: (rows) => onPatch(rows.filter((row) => row.status !== "canceled"), { status: "canceled" }, "Canceled"),
+    },
+  ];
+
   return (
-    <Card>
-      <CardContent className="p-4">
-        <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
-        <div className="mt-2 text-[22px] font-semibold leading-none">{value}</div>
-        <div className="mt-2 text-[11px] text-muted-foreground">{hint}</div>
-      </CardContent>
-    </Card>
+    <CollectionView<Appointment>
+      items={appointments}
+      loading={loading}
+      error={error}
+      onRetry={onRetry}
+      getId={(a) => a.id}
+      title={(a) => a.title}
+      subtitle={(a) => `${customerName(a)} · ${fmtDate(a.start_time)} ${fmtTime(a.start_time)} - ${fmtTime(a.end_time)}`}
+      media={(a) => {
+        const color = a.appointment_type_id ? typeById.get(a.appointment_type_id)?.color : null;
+        return (
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" style={color ? { backgroundColor: `${color}26`, color } : undefined}>
+            <CalendarClock className="h-4 w-4" />
+          </span>
+        );
+      }}
+      badge={(a) => <Badge className={badgeClass(a.status)}>{human(a.status)}</Badge>}
+      meta={(a) => (
+        <span className="flex flex-wrap items-center gap-x-2">
+          <span>{typeName(a)}</span>
+          <span className="text-muted-foreground/70">· {human(a.location_type)}</span>
+          {a.assigned_staff_id && <span className="text-muted-foreground/70">· {staffName(a.assigned_staff_id)}</span>}
+        </span>
+      )}
+      columns={columns}
+      sorts={sorts}
+      defaultSort={{ id: "when", dir: "asc" }}
+      searchText={(a) =>
+        [a.title, customerName(a), a.customer_email, a.customer_phone, a.company_name, typeName(a), human(a.status), human(a.location_type), addressOf(a), staffName(a.assigned_staff_id), a.customer_notes, a.internal_notes]
+          .filter(Boolean)
+          .join(" ")
+      }
+      filters={filters}
+      boards={boards}
+      dates={dates}
+      map={
+        hasAddresses
+          ? {
+              getLocation: (a) => {
+                const address = addressOf(a);
+                return address ? { address, label: `${a.title} · ${fmtDate(a.start_time)} ${fmtTime(a.start_time)}` } : null;
+              },
+              color: (a) => (a.status === "canceled" || a.status === "no_show" ? "#ef4444" : a.status === "pending" ? "#f59e0b" : undefined),
+            }
+          : undefined
+      }
+      actions={actions}
+      onOpen={onOpen}
+      storageKey="admin-bookings-appointments"
+      defaultView="calendar"
+      noun={APPOINTMENT_NOUN}
+      empty="No appointments yet. Share the public booking page to start taking bookings."
+    />
   );
 }
 
 function Overview({ appointments, types, notifications, onSelect, onEditType, onDeleteType }: { appointments: Appointment[]; types: AppointmentType[]; notifications: BookingData["notifications"]; onSelect: (appointment: Appointment) => void; onEditType: (type: AppointmentType) => void; onDeleteType: (id: string, name: string) => void }) {
   const upcoming = appointments.filter((appointment) => new Date(appointment.start_time) >= new Date()).slice(0, 8);
   return (
-    <section className="grid gap-4 xl:grid-cols-[1fr_380px]">
+    <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
       <Card>
         <CardHeader className="pb-3"><CardTitle>Upcoming appointments</CardTitle><CardDescription>Newest public bookings and manually managed appointments.</CardDescription></CardHeader>
         <CardContent><AppointmentList compact appointments={upcoming} types={types} onSelect={onSelect} /></CardContent>
@@ -532,37 +744,6 @@ function AppointmentList({ appointments, types, onSelect, compact = false }: { a
         </TableBody>
       </Table>
     </div>
-  );
-}
-
-function CalendarView({ appointments, types, onSelect }: { appointments: Appointment[]; types: AppointmentType[]; onSelect: (appointment: Appointment) => void }) {
-  const today = startOfToday();
-  const days = Array.from({ length: 7 }).map((_, index) => {
-    const date = new Date(today.getTime() + index * 24 * 60 * 60 * 1000);
-    return { date, key: dateKey(date.toISOString()) };
-  });
-  return (
-    <Card>
-      <CardHeader><CardTitle>Calendar</CardTitle><CardDescription>Phase 1 week view. Drag/drop and external calendar sync are staged for Phase 2.</CardDescription></CardHeader>
-      <CardContent className="grid gap-3 md:grid-cols-7">
-        {days.map((day) => (
-          <div key={day.key} className="min-h-[240px] rounded-lg border bg-background/35 p-3">
-            <div className="mb-3 text-sm font-semibold">{new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" }).format(day.date)}</div>
-            <div className="space-y-2">
-              {appointments.filter((appointment) => dateKey(appointment.start_time) === day.key).map((appointment) => {
-                const type = types.find((item) => item.id === appointment.appointment_type_id);
-                return (
-                  <button key={appointment.id} onClick={() => onSelect(appointment)} className="w-full rounded-md border bg-card p-2 text-left text-xs hover:border-primary">
-                    <div className="font-medium">{fmtTime(appointment.start_time)} {appointment.customer_first_name || "Guest"}</div>
-                    <div className="text-muted-foreground">{type?.name || appointment.title}</div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </CardContent>
-    </Card>
   );
 }
 

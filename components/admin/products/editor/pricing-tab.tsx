@@ -16,6 +16,8 @@ import type { PriceHistoryRow } from "./api";
 import { Field, NumberInput, Section, Select, StructuredRows, TextInput } from "./fields";
 import { blankTier, parseNum, type TierRow } from "./model";
 import { describeVendorRow, lineCost, lineRetail, lineUnit, livePricing, marginPct, markupToMargin, saleState, type LivePricing } from "./pricing";
+import { MarkupPresetPicker } from "@/components/admin/products/markup-presets";
+
 import type { TabProps } from "./types";
 
 const METHODS = [
@@ -257,6 +259,14 @@ export function PricingTab({ form, set, openTab, vendorPrices, history }: TabPro
           <NumberInput label="Markup on cost" value={form.markup_pct} onChange={(v) => set("markup_pct", v)} suffix="%" hint={markup !== null ? `≈ ${markupToMargin(markup).toFixed(1)}% margin before rounding` : undefined} error={markup !== null && (markup < 0 || markup > 500) ? "0–500%" : null} />
           <Select label="Rounding" value={form.rounding_rule} onChange={(v) => set("rounding_rule", v as RoundingRule)} options={ROUNDING_RULES.map((r) => ({ value: r, label: ROUNDING_RULE_LABELS[r] }))} />
         </div>
+        <MarkupPresetPicker
+          markupPct={form.markup_pct}
+          roundingRule={form.rounding_rule}
+          onSelect={(p) => {
+            set("markup_pct", String(p.markup_pct));
+            set("rounding_rule", p.rounding_rule as RoundingRule);
+          }}
+        />
         {flat && vendorPrices.length > 0 && (
           <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-xs">This product has {vendorPrices.length} vendor price lines, but it's priced flat, so they're ignored. Choose the method that matches them to use the vendor costs.</p>
         )}

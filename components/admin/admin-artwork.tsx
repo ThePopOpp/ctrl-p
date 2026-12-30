@@ -1,27 +1,38 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { Bell, ChevronRight, Moon, Search, Send, Sun, Upload } from "lucide-react";
-import { LogOut } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CircleDot, Download, ExternalLink, FileImage, FileText, Image as ImageIcon, Link2, Send, Sparkles, Upload } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 
 import { getCurrentAdminProfile, loadAdminDashboardData, updateAdminArtworkReview, uploadAdminArtwork } from "@/lib/admin/admin-api";
-import { adminNavGroups, isAdminNavActive } from "@/lib/admin/navigation";
 import type { AdminDashboardData, ArtworkFile, DesignDraft, Proof } from "@/lib/admin/types";
-import { AdminNotificationBell } from "@/components/admin/admin-notification-bell";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  CollectionView,
+  type CollectionAction,
+  type CollectionBoard,
+  type CollectionColumn,
+  type CollectionDate,
+  type CollectionFilter,
+  type CollectionMessage,
+  type CollectionSort,
+} from "@/components/admin/collection/collection-view";
+import { DetailList } from "@/components/admin/collection/kit";
+import { bulkMessage, exportCsv, forEachRow } from "@/components/admin/production/csv";
+import { AdminShell } from "@/components/admin/shell/admin-shell";
+import { StatCards } from "@/components/admin/shell/stat-cards";
 
 const reviewStatuses = ["waiting_for_file_review", "needs_changes", "proof_sent", "approved", "rejected", "in_production"];
+const draftStatuses = ["draft", "ready_for_review", "ordered", "in_production", "archived"];
+const RECORD_NOUN: [string, string] = ["file", "files"];
+const DRAFT_NOUN: [string, string] = ["design", "designs"];
 
 type ArtworkRecord =
   | { kind: "artwork"; id: string; artwork: ArtworkFile; proof?: never }
@@ -57,22 +68,57 @@ function draftStatusTone(status: string) {
   return "border-border bg-secondary text-secondary-foreground";
 }
 
-async function handleSignOut() {
-  const db = getSupabaseBrowserClient();
-  if (db) await db.auth.signOut();
-  window.location.href = "/login";
+const recordTitle = (record: ArtworkRecord) => (record.kind === "artwork" ? record.artwork.filename : `Proof v${record.proof.revision_number || 1}`);
+const recordStatus = (record: ArtworkRecord) => (record.kind === "artwork" ? record.artwork.review_status || "waiting_for_file_review" : record.proof.status || "proof_sent");
+const recordCreated = (record: ArtworkRecord) => (record.kind === "artwork" ? record.artwork.created_at : record.proof.created_at);
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg)(\?|$)/i;
+
+/** A picture of the file when one can be shown without signing a URL. */
+function recordImage(record: ArtworkRecord): string | null {
+  if (record.kind === "proof") return IMAGE_EXT.test(record.proof.proof_url || "") ? record.proof.proof_url : null;
+  const file = record.artwork;
+  if (file.thumbnail_url) return file.thumbnail_url;
+  // Only the public "artwork" bucket can be shown directly; customer uploads are private.
+  if (file.bucket === "artwork" && file.storage_path && (file.mime_type?.startsWith("image/") || IMAGE_EXT.test(file.filename))) {
+    return getSupabaseBrowserClient()?.storage.from("artwork").getPublicUrl(file.storage_path).data.publicUrl ?? null;
+  }
+  return null;
+}
+
+/** Where "Open file" goes: the proof link, or the public artwork URL. */
+function recordUrl(record: ArtworkRecord): string | null {
+  if (record.kind === "proof") return record.proof.proof_url || null;
+  if (record.artwork.bucket === "artwork" && record.artwork.storage_path) {
+    return getSupabaseBrowserClient()?.storage.from("artwork").getPublicUrl(record.artwork.storage_path).data.publicUrl ?? null;
+  }
+  return null;
+}
+
+function Thumb({ src, kind, large = false }: { src: string | null; kind: "artwork" | "proof"; large?: boolean }) {
+  const Icon = kind === "proof" ? FileText : FileImage;
+  if (src) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={src} alt="" loading="lazy" className={large ? "h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" : "h-9 w-9 shrink-0 rounded-lg border object-cover"} />;
+  }
+  return large ? (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-muted-foreground">
+      <Icon className="h-8 w-8 opacity-60" />
+      <span className="text-[11px]">{kind === "proof" ? "Proof" : "No preview"}</span>
+    </div>
+  ) : (
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"><Icon className="h-4 w-4" /></span>
+  );
 }
 
 export function AdminArtwork() {
-  const pathname = usePathname();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
   const [data, setData] = useState<AdminDashboardData | null>(null);
-  const [query, setQuery] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"artwork" | "designs">("artwork");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<ArtworkRecord | null>(null);
   const [mockupsByDraft, setMockupsByDraft] = useState<Record<string, { id: string; image_url: string }[]>>({});
+  const [message, setMessage] = useState<CollectionMessage | null>(null);
 
   // Photorealistic mockups customers made in the designer (ai_mockups; staff can read all).
   useEffect(() => {
@@ -99,6 +145,18 @@ export function AdminArtwork() {
     return () => { cancelled = true; };
   }, [authState]);
 
+  const load = useCallback(async () => {
+    try {
+      const next = await loadAdminDashboardData();
+      setData(next);
+      setLoadError(null);
+      return next;
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Could not load artwork.");
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     async function boot() {
       const profile = await getCurrentAdminProfile();
@@ -107,14 +165,14 @@ export function AdminArtwork() {
         return;
       }
       setAuthState("allowed");
-      setData(await loadAdminDashboardData());
+      await load();
     }
     boot();
-  }, []);
+  }, [load]);
 
   async function refresh(openRecord?: { kind: "artwork" | "proof"; id: string }) {
-    const next = await loadAdminDashboardData();
-    setData(next);
+    const next = await load();
+    if (!next) return;
     if (openRecord?.kind === "artwork") {
       const artwork = next.artworkFiles.find((item) => item.id === openRecord.id);
       setSelectedRecord(artwork ? { kind: "artwork", id: artwork.id, artwork } : null);
@@ -125,97 +183,44 @@ export function AdminArtwork() {
     }
   }
 
-  const orders = data?.orders ?? [];
-  const orderItems = data?.orderItems ?? [];
-  const users = data?.users ?? [];
+  const orders = useMemo(() => data?.orders ?? [], [data]);
+  const users = useMemo(() => data?.users ?? [], [data]);
   const payments = data?.payments ?? [];
   const messages = data?.messages ?? [];
   const jobs = data?.productionJobs ?? [];
-  const artworkFiles = data?.artworkFiles ?? [];
-  const proofs = data?.proofs ?? [];
-  const drafts = data?.designDrafts ?? [];
-  const products = data?.products ?? [];
+  const artworkFiles = useMemo(() => data?.artworkFiles ?? [], [data]);
+  const proofs = useMemo(() => data?.proofs ?? [], [data]);
+  const drafts = useMemo(() => data?.designDrafts ?? [], [data]);
+  const products = useMemo(() => data?.products ?? [], [data]);
+  const readyDrafts = drafts.filter((d) => d.status === "ready_for_review").length;
 
   const records: ArtworkRecord[] = useMemo(() => [
     ...artworkFiles.map((artwork) => ({ kind: "artwork" as const, id: artwork.id, artwork })),
     ...proofs.map((proof) => ({ kind: "proof" as const, id: proof.id, proof })),
-  ].sort((a, b) => {
-    const aDate = a.kind === "artwork" ? a.artwork.created_at : a.proof.created_at;
-    const bDate = b.kind === "artwork" ? b.artwork.created_at : b.proof.created_at;
-    return new Date(bDate || 0).getTime() - new Date(aDate || 0).getTime();
-  }), [artworkFiles, proofs]);
+  ].sort((a, b) => new Date(recordCreated(b) || 0).getTime() - new Date(recordCreated(a) || 0).getTime()), [artworkFiles, proofs]);
 
-  const visibleRecords = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return records;
-    return records.filter((record) => {
-      const link = getRecordLinks(record, { orders, orderItems, users });
-      return [
-        record.kind,
-        record.kind === "artwork" ? record.artwork.filename : `Proof v${record.proof.revision_number || 1}`,
-        record.kind === "artwork" ? record.artwork.review_status : record.proof.status,
-        link.order?.order_number,
-        link.user?.full_name,
-        link.user?.email,
-        link.item?.products?.name,
-        link.item?.products?.category,
-      ].some((value) => String(value || "").toLowerCase().includes(needle));
-    });
-  }, [orderItems, orders, query, records, users]);
+  // Saves a new review status on each record, keeping its comments.
+  const setStatus = useCallback(
+    async (rows: ArtworkRecord[], status: string, verb: string) => {
+      const result = await forEachRow(rows, (record) =>
+        updateAdminArtworkReview({
+          type: record.kind,
+          id: record.id,
+          status,
+          adminComments: (record.kind === "artwork" ? record.artwork.admin_comments : record.proof.admin_comments) || "",
+          customerComments: (record.kind === "artwork" ? record.artwork.customer_comments : record.proof.customer_comments) || "",
+        }),
+      );
+      await load();
+      return bulkMessage(result, verb, RECORD_NOUN);
+    },
+    [load],
+  );
 
   return (
-    <div className={cn(theme === "dark" && "dark")}>
-      <div className="min-h-screen bg-background text-foreground">
-        <aside className="fixed inset-y-0 left-0 z-20 hidden w-[238px] border-r bg-card/95 px-3 py-3 lg:block">
-          <div className="mb-[45px] px-2 pt-[5px]">
-            <a href="/admin">
-              <img src="/logos/logo-light-lime.svg" alt="ControlP.io" className="h-auto w-[125px] dark:hidden" />
-              <img src="/logos/logo-darkgreen-lime.svg" alt="ControlP.io" className="hidden h-auto w-[125px] dark:block" />
-            </a>
-          </div>
-          <nav className="space-y-4">
-            {adminNavGroups.map((group) => (
-              <div key={group.label}>
-                {group.label !== "Main" && <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>}
-                <div className="space-y-0.5">
-                  {group.items.map(([label, Icon, href]) => (
-                    <Link key={label} href={href} className={cn("flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground", isAdminNavActive(label, pathname) && "bg-accent font-medium text-accent-foreground")}>
-                      <Icon className="h-4 w-4" />{label}
-                      {label === "Orders" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{orders.length}</Badge>}
-                      {label === "Payments" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{payments.length}</Badge>}
-                      {label === "Messages" && <Badge className="ml-auto h-5 bg-red-500/10 px-1.5 text-[10px] text-red-600 dark:text-red-300">{messages.length}</Badge>}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </nav>
-
-          <div className="absolute bottom-3 left-3 right-3">
-            <div className="mb-3 border-t border-border" />
-            <div className="flex items-center gap-2 rounded-lg border bg-background/60 p-2">
-              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold">JW</div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-medium">Jeremy Waters</div>
-                <div className="truncate text-[10px] text-muted-foreground">Owner - Super Admin</div>
-              </div>
-              <button onClick={handleSignOut} aria-label="Sign out" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><LogOut className="h-3.5 w-3.5" /></button>
-            </div>
-          </div>
-        </aside>
-
-        <header className="sticky top-0 z-10 border-b bg-background/90 backdrop-blur lg:pl-[238px]">
-          <div className="flex h-12 items-center gap-3 px-5">
-            <div className="hidden items-center gap-2 text-xs text-muted-foreground md:flex"><span>Super Admin</span><ChevronRight className="h-3.5 w-3.5" /><span className="font-medium text-foreground">Artwork</span></div>
-            <div className="ml-auto flex items-center gap-2">
-              <div className="relative hidden w-[380px] md:block"><Search className="absolute left-3 top-2 h-4 w-4 text-muted-foreground" /><Input className="h-8 rounded-lg pl-9 text-xs" placeholder="Search artwork, proofs, customers..." value={query} onChange={(event) => setQuery(event.target.value)} /></div>
-              <AdminNotificationBell />
-              <Button variant="outline" size="icon" aria-label="Toggle theme" className="h-8 w-8" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}</Button>
-            </div>
-          </div>
-        </header>
-
-        <main className="px-4 py-5 lg:pl-[258px] lg:pr-6">
+    <AdminShell crumb={["Artwork"]}>
+      {() => (
+        <>
           {authState === "checking" && <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>}
           {authState === "denied" && <Card className="border-red-500/30"><CardContent className="p-5"><div className="font-semibold text-red-600 dark:text-red-300">Admin access required</div><Button className="mt-4" asChild><a href="/login?redirect=/admin/artwork">Go to login</a></Button></CardContent></Card>}
           {authState === "allowed" && (
@@ -228,166 +233,540 @@ export function AdminArtwork() {
                 <Button onClick={() => setUploadOpen(true)}><Upload className="h-4 w-4" /> Upload proof</Button>
               </div>
 
-              <section className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-                <ArtworkStat label="Files" value={String(artworkFiles.length)} hint="Customer and admin uploads" />
-                <ArtworkStat label="Proofs" value={String(proofs.length)} hint="Approval documents" />
-                <ArtworkStat label="Needs review" value={String(artworkFiles.filter((item) => item.review_status === "waiting_for_file_review").length)} hint="Prepress queue" />
-                <ArtworkStat label="Design drafts" value={String(drafts.length)} hint="Online designer saves" />
-                <ArtworkStat label="Approved" value={String(artworkFiles.filter((item) => item.review_status === "approved").length + proofs.filter((item) => item.status === "approved").length)} hint="Ready for production" />
-              </section>
+              <StatCards
+                pageKey="artwork"
+                gridClassName="md:grid-cols-2 xl:grid-cols-5"
+                items={[
+                  { label: "Files", value: String(artworkFiles.length), hint: "Customer and admin uploads", loading: !data },
+                  { label: "Proofs", value: String(proofs.length), hint: "Approval documents", loading: !data },
+                  { label: "Needs review", value: String(artworkFiles.filter((item) => item.review_status === "waiting_for_file_review").length), hint: "Prepress queue", loading: !data },
+                  { label: "Design drafts", value: String(drafts.length), hint: "Online designer saves", loading: !data },
+                  { label: "Approved", value: String(artworkFiles.filter((item) => item.review_status === "approved").length + proofs.filter((item) => item.status === "approved").length), hint: "Ready for production", loading: !data },
+                ]}
+              />
 
               {/* Tab switcher */}
-              <div className="mb-4 flex gap-1 rounded-lg border bg-muted/40 p-1 w-fit">
+              <div className="mb-4 flex w-fit gap-1 rounded-lg border bg-muted/40 p-1">
                 <button
                   onClick={() => setActiveTab("artwork")}
-                  className={cn("rounded-md px-4 py-1.5 text-xs font-medium transition-colors", activeTab === "artwork" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground")}
+                  className={cn("rounded-md px-4 py-1.5 text-xs font-medium transition-colors", activeTab === "artwork" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
                 >
                   Artwork & proofs
                 </button>
                 <button
                   onClick={() => setActiveTab("designs")}
-                  className={cn("flex items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-medium transition-colors", activeTab === "designs" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground")}
+                  className={cn("flex items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-medium transition-colors", activeTab === "designs" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
                 >
                   Designer drafts
-                  {drafts.filter((d) => d.status === "ready_for_review").length > 0 && (
+                  {readyDrafts > 0 && (
                     <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                      {drafts.filter((d) => d.status === "ready_for_review").length} to review
+                      {readyDrafts} to review
                     </span>
                   )}
                 </button>
               </div>
 
               {activeTab === "artwork" && (
-                <section className="mb-4 grid gap-4 xl:grid-cols-[1fr_360px]">
-                  <Card>
-                    <CardHeader className="pb-3"><CardTitle className="text-base">Artwork queue</CardTitle><CardDescription>Click a file or proof to review details and update approval status.</CardDescription></CardHeader>
-                    <CardContent className="p-0">
-                      <Table>
-                        <TableHeader><TableRow><TableHead className="pl-4">File / proof</TableHead><TableHead>Order / customer</TableHead><TableHead>Product</TableHead><TableHead>Status</TableHead><TableHead>Size</TableHead><TableHead className="pr-4">Created</TableHead></TableRow></TableHeader>
-                        <TableBody>
-                          {visibleRecords.map((record) => {
-                            const link = getRecordLinks(record, { orders, orderItems, users });
-                            const title = record.kind === "artwork" ? record.artwork.filename : `Proof v${record.proof.revision_number || 1}`;
-                            const status = record.kind === "artwork" ? record.artwork.review_status || "waiting_for_file_review" : record.proof.status || "proof_sent";
-                            return (
-                              <TableRow key={`${record.kind}-${record.id}`} className="cursor-pointer hover:bg-accent/45" onClick={() => setSelectedRecord(record)}>
-                                <TableCell className="pl-4"><div className="font-medium">{title}</div><div className="text-xs text-muted-foreground">{human(record.kind)}</div></TableCell>
-                                <TableCell><div className="font-mono text-xs">#{link.order?.order_number || "No order"}</div><div className="text-xs text-muted-foreground">{link.user?.full_name || link.order?.customer_email || "Customer not linked"}</div></TableCell>
-                                <TableCell><div className="font-medium">{link.item?.products?.name || "No product"}</div><div className="text-xs text-muted-foreground">{link.item?.products?.category || "No category"}</div></TableCell>
-                                <TableCell><Badge className={cn("border", statusTone(status))}>{human(status)}</Badge></TableCell>
-                                <TableCell>{record.kind === "artwork" ? fileSize(record.artwork.file_size_bytes) : `Revision ${record.proof.revision_number || 1}`}</TableCell>
-                                <TableCell className="pr-4">{formatDate(record.kind === "artwork" ? record.artwork.created_at : record.proof.created_at)}</TableCell>
-                              </TableRow>
-                            );
-                          })}
-                          {!visibleRecords.length && <TableRow><TableCell colSpan={6} className="p-6 text-center text-muted-foreground">No artwork or proofs found.</TableCell></TableRow>}
-                        </TableBody>
-                      </Table>
-                    </CardContent>
-                  </Card>
-                  <div className="space-y-4">
-                    <Card><CardHeader className="pb-3"><CardTitle className="text-base">Operational links</CardTitle></CardHeader><CardContent className="space-y-2">
+                <ArtworkCollection
+                  records={records}
+                  data={data}
+                  loading={!data && !loadError}
+                  error={loadError}
+                  onRetry={() => void load()}
+                  onOpen={setSelectedRecord}
+                  onSetStatus={setStatus}
+                  message={message}
+                  footer={
+                    <div className="mt-4 grid gap-2 sm:grid-cols-3">
                       <MiniRow title="Production jobs" detail="Artwork statuses update matching jobs" value={String(jobs.length)} />
                       <MiniRow title="Messages" detail="Proof uploads create dashboard notices" value={String(messages.length)} />
                       <MiniRow title="Payments" detail="Connected through order records" value={String(payments.length)} />
-                    </CardContent></Card>
-                  </div>
-                </section>
+                    </div>
+                  }
+                />
               )}
 
               {activeTab === "designs" && (
-                <section className="mb-4">
-                  <Card>
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-base">Designer drafts</CardTitle>
-                      <CardDescription>
-                        Designs created with the online product designer or submitted for custom work. {drafts.filter((d) => d.status === "ready_for_review").length > 0 && <span className="font-medium text-amber-600 dark:text-amber-400">{drafts.filter((d) => d.status === "ready_for_review").length} awaiting review.</span>}
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="p-0">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead className="pl-4">Design</TableHead>
-                            <TableHead>Customer</TableHead>
-                            <TableHead>Product</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead>Order</TableHead>
-                            <TableHead className="pr-4">Last saved</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {drafts.map((draft) => {
-                            const user = users.find((u) => u.id === draft.user_id);
-                            const product = products.find((p) => p.id === draft.product_id);
-                            const linkedOrder = orders.find((o) => o.id === draft.order_id);
-                            const draftStatus = draft.status || "draft";
-                            return (
-                              <TableRow key={draft.id} className="hover:bg-accent/45">
-                                <TableCell className="pl-4">
-                                  <div className="flex items-center gap-3">
-                                    {draft.preview_image_url && (
-                                      <a href={draft.preview_image_url} target="_blank" rel="noreferrer" className="shrink-0">
-                                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                                        <img src={draft.preview_image_url} alt="" className="h-10 w-14 rounded border object-cover" />
-                                      </a>
-                                    )}
-                                    <div className="min-w-0">
-                                      <div className="font-medium">{draft.title || "Untitled design"}</div>
-                                      {draft.notes && <div className="text-xs text-muted-foreground line-clamp-1">{draft.notes}</div>}
-                                      {(mockupsByDraft[draft.id]?.length ?? 0) > 0 && (
-                                        <div className="mt-1 flex gap-1">
-                                          {mockupsByDraft[draft.id].slice(0, 4).map((m) => (
-                                            <a key={m.id} href={m.image_url} target="_blank" rel="noreferrer" title="Photorealistic mockup">
-                                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                                              <img src={m.image_url} alt="Mockup" className="h-7 w-9 rounded border object-cover" />
-                                            </a>
-                                          ))}
-                                          {mockupsByDraft[draft.id].length > 4 && <span className="self-center text-[11px] text-muted-foreground">+{mockupsByDraft[draft.id].length - 4}</span>}
-                                        </div>
-                                      )}
-                                    </div>
-                                  </div>
-                                </TableCell>
-                                <TableCell>
-                                  <div className="font-medium">{user?.full_name || "Guest"}</div>
-                                  <div className="text-xs text-muted-foreground">{user?.email || "—"}</div>
-                                </TableCell>
-                                <TableCell>
-                                  <div className="font-medium">{product?.name || draft.product_label || draft.product_key || "—"}</div>
-                                  <div className="text-xs text-muted-foreground capitalize">{draft.product_key || product?.category || "—"}</div>
-                                </TableCell>
-                                <TableCell>
-                                  <Badge className={cn("border", draftStatusTone(draftStatus))}>{human(draftStatus)}</Badge>
-                                </TableCell>
-                                <TableCell>
-                                  {linkedOrder ? (
-                                    <span className="font-mono text-xs">#{linkedOrder.order_number}</span>
-                                  ) : (
-                                    <span className="text-xs text-muted-foreground">No order</span>
-                                  )}
-                                </TableCell>
-                                <TableCell className="pr-4">{formatDate(draft.last_saved_at)}</TableCell>
-                              </TableRow>
-                            );
-                          })}
-                          {!drafts.length && (
-                            <TableRow><TableCell colSpan={6} className="p-6 text-center text-muted-foreground">No designer drafts yet.</TableCell></TableRow>
-                          )}
-                        </TableBody>
-                      </Table>
-                    </CardContent>
-                  </Card>
-                </section>
+                <DraftsCollection
+                  drafts={drafts}
+                  users={users}
+                  products={products}
+                  orders={orders}
+                  mockupsByDraft={mockupsByDraft}
+                  loading={!data && !loadError}
+                  error={loadError}
+                  onRetry={() => void load()}
+                />
               )}
             </>
           )}
-        </main>
 
-        <UploadArtworkSheet open={uploadOpen} onOpenChange={setUploadOpen} data={data} onUploaded={refresh} />
+        <UploadArtworkSheet open={uploadOpen} onOpenChange={setUploadOpen} data={data} onUploaded={async (record) => { await refresh(record); setMessage({ text: "Upload saved." }); }} />
         <ArtworkReviewSheet record={selectedRecord} data={data} open={Boolean(selectedRecord)} onOpenChange={(open) => !open && setSelectedRecord(null)} onSaved={refresh} />
-      </div>
-    </div>
+        </>
+      )}
+    </AdminShell>
+  );
+}
+
+// ─── Artwork & proofs collection ──────────────────────────────────────────────
+
+function ArtworkCollection({
+  records,
+  data,
+  loading,
+  error,
+  onRetry,
+  onOpen,
+  onSetStatus,
+  message,
+  footer,
+}: {
+  records: ArtworkRecord[];
+  data: AdminDashboardData | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  onOpen: (record: ArtworkRecord) => void;
+  onSetStatus: (rows: ArtworkRecord[], status: string, verb: string) => Promise<CollectionMessage>;
+  message: CollectionMessage | null;
+  footer: React.ReactNode;
+}) {
+  const links = useMemo(() => {
+    const out = new Map<string, ReturnType<typeof getRecordLinks>>();
+    if (!data) return out;
+    for (const record of records) out.set(`${record.kind}-${record.id}`, getRecordLinks(record, data));
+    return out;
+  }, [data, records]);
+  const linkOf = useCallback((record: ArtworkRecord) => links.get(`${record.kind}-${record.id}`) ?? { item: null, order: null, user: null }, [links]);
+  const customerOf = useCallback((record: ArtworkRecord) => {
+    const link = linkOf(record);
+    return link.user?.full_name || link.order?.customer_email || "Customer not linked";
+  }, [linkOf]);
+  const images = useMemo(() => new Map(records.map((record) => [`${record.kind}-${record.id}`, recordImage(record)])), [records]);
+  const imageOf = useCallback((record: ArtworkRecord) => images.get(`${record.kind}-${record.id}`) ?? null, [images]);
+
+  const columns: CollectionColumn<ArtworkRecord>[] = useMemo(
+    () => [
+      { id: "thumb", label: "Preview", hideLabel: true, className: "w-14", cell: (r) => <Thumb src={imageOf(r)} kind={r.kind} /> },
+      {
+        id: "file",
+        label: "File / proof",
+        sort: (r) => recordTitle(r).toLowerCase(),
+        className: "min-w-[14rem]",
+        cell: (r) => (
+          <div className="min-w-0">
+            <div className="truncate font-medium">{recordTitle(r)}</div>
+            <div className="text-xs text-muted-foreground">{human(r.kind)}</div>
+          </div>
+        ),
+      },
+      {
+        id: "order",
+        label: "Order / customer",
+        sort: (r) => linkOf(r).order?.order_number ?? null,
+        cell: (r) => (
+          <div className="min-w-0">
+            <div className="font-mono text-xs">#{linkOf(r).order?.order_number || "No order"}</div>
+            <div className="truncate text-xs text-muted-foreground">{customerOf(r)}</div>
+          </div>
+        ),
+      },
+      {
+        id: "product",
+        label: "Product",
+        sort: (r) => linkOf(r).item?.products?.name?.toLowerCase() ?? null,
+        cell: (r) => (
+          <div className="min-w-0">
+            <div className="truncate font-medium">{linkOf(r).item?.products?.name || "No product"}</div>
+            <div className="truncate text-xs text-muted-foreground">{linkOf(r).item?.products?.category || "No category"}</div>
+          </div>
+        ),
+      },
+      { id: "status", label: "Status", sort: (r) => reviewStatuses.indexOf(recordStatus(r)), cell: (r) => <Badge className={cn("border", statusTone(recordStatus(r)))}>{human(recordStatus(r))}</Badge> },
+      {
+        id: "size",
+        label: "Size",
+        sort: (r) => (r.kind === "artwork" ? Number(r.artwork.file_size_bytes || 0) : null),
+        className: "whitespace-nowrap",
+        cell: (r) => (r.kind === "artwork" ? fileSize(r.artwork.file_size_bytes) : `Revision ${r.proof.revision_number || 1}`),
+      },
+      { id: "created", label: "Uploaded", sort: (r) => recordCreated(r), className: "whitespace-nowrap", cell: (r) => formatDate(recordCreated(r)) },
+    ],
+    [customerOf, imageOf, linkOf],
+  );
+
+  const sorts: CollectionSort<ArtworkRecord>[] = useMemo(() => [{ id: "customer", label: "Customer", get: (r) => customerOf(r).toLowerCase() }], [customerOf]);
+
+  const filters: CollectionFilter<ArtworkRecord>[] = useMemo(
+    () => [
+      { id: "kind-artwork", label: "Artwork files", group: "Type", test: (r) => r.kind === "artwork" },
+      { id: "kind-proof", label: "Proofs", group: "Type", test: (r) => r.kind === "proof" },
+      ...reviewStatuses.filter((status) => records.some((r) => recordStatus(r) === status)).map((status) => ({ id: `status-${status}`, label: human(status), group: "Status", test: (r: ArtworkRecord) => recordStatus(r) === status })),
+      { id: "has-preview", label: "Has a preview", icon: ImageIcon, test: (r) => Boolean(imageOf(r)) },
+      { id: "has-order", label: "Linked to an order", icon: Link2, test: (r) => Boolean(linkOf(r).order) },
+      { id: "no-order", label: "No order", test: (r) => !linkOf(r).order },
+      { id: "low-dpi", label: "Under 300 DPI", test: (r) => r.kind === "artwork" && Boolean(r.artwork.dpi) && Number(r.artwork.dpi) < 300 },
+    ],
+    [imageOf, linkOf, records],
+  );
+
+  const dates: CollectionDate<ArtworkRecord>[] = useMemo(
+    () => [
+      { id: "created", label: "Uploaded", get: (r) => recordCreated(r) },
+      { id: "sent", label: "Proof sent", get: (r) => (r.kind === "proof" ? r.proof.sent_at : null) },
+      { id: "approved", label: "Customer approved", get: (r) => (r.kind === "proof" ? r.proof.customer_approved_at : null) },
+    ],
+    [],
+  );
+
+  const boards: CollectionBoard<ArtworkRecord>[] = useMemo(
+    () => [
+      {
+        id: "status",
+        label: "Review status",
+        lanes: reviewStatuses.map((status) => ({ id: status, label: <Badge className={cn("border", statusTone(status))}>{human(status)}</Badge> })),
+        lane: (r) => recordStatus(r),
+        onMove: (rows, lane) => onSetStatus(rows.filter((r) => recordStatus(r) !== lane), lane, `Moved to ${human(lane)}:`),
+      },
+      {
+        // A file can't become a proof (or back): view-only.
+        id: "kind",
+        label: "Type",
+        lanes: [
+          { id: "artwork", label: "Artwork files", droppable: false },
+          { id: "proof", label: "Proofs", droppable: false },
+        ],
+        lane: (r) => r.kind,
+      },
+    ],
+    [onSetStatus],
+  );
+
+  const actions: CollectionAction<ArtworkRecord>[] = [
+    {
+      label: "Status",
+      icon: CircleDot,
+      options: reviewStatuses.map((status) => ({ value: status, label: human(status) })),
+      pick: (rows, value) => onSetStatus(rows, value, `Set ${human(value).toLowerCase()} on`),
+    },
+    {
+      label: "Open file",
+      icon: ExternalLink,
+      single: true,
+      disabled: (rows) => (rows[0] && !recordUrl(rows[0]) ? "Private customer upload: open it from the review sheet" : null),
+      run: (rows) => {
+        const url = recordUrl(rows[0]);
+        if (url) window.open(url, "_blank", "noopener,noreferrer");
+      },
+    },
+    {
+      label: "Export CSV",
+      icon: Download,
+      run: (rows) =>
+        exportCsv(
+          "artwork",
+          rows,
+          [
+            ["id", (r) => r.id],
+            ["type", (r) => r.kind],
+            ["name", (r) => recordTitle(r)],
+            ["status", (r) => recordStatus(r)],
+            ["order_number", (r) => linkOf(r).order?.order_number],
+            ["customer", (r) => customerOf(r)],
+            ["product", (r) => linkOf(r).item?.products?.name],
+            ["mime_type", (r) => (r.kind === "artwork" ? r.artwork.mime_type : "")],
+            ["size_bytes", (r) => (r.kind === "artwork" ? r.artwork.file_size_bytes : "")],
+            ["dpi", (r) => (r.kind === "artwork" ? r.artwork.dpi : "")],
+            ["revision", (r) => (r.kind === "proof" ? r.proof.revision_number : r.artwork.proof_version)],
+            ["url", (r) => recordUrl(r)],
+            ["storage_path", (r) => (r.kind === "artwork" ? r.artwork.storage_path : r.proof.storage_path)],
+            ["admin_comments", (r) => (r.kind === "artwork" ? r.artwork.admin_comments : r.proof.admin_comments)],
+            ["customer_comments", (r) => (r.kind === "artwork" ? r.artwork.customer_comments : r.proof.customer_comments)],
+            ["uploaded_at", (r) => recordCreated(r)],
+          ],
+          RECORD_NOUN,
+        ),
+    },
+  ];
+
+  return (
+    <>
+      <CollectionView<ArtworkRecord>
+        items={records}
+        loading={loading}
+        error={error}
+        onRetry={onRetry}
+        getId={(r) => `${r.kind}-${r.id}`}
+        title={recordTitle}
+        subtitle={(r) => `#${linkOf(r).order?.order_number || "No order"} · ${customerOf(r)}`}
+        media={(r) => <Thumb src={imageOf(r)} kind={r.kind} />}
+        cardMedia={(r) => (
+          <>
+            <Thumb src={imageOf(r)} kind={r.kind} large />
+            <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium shadow-sm">{r.kind === "proof" ? `Proof v${r.proof.revision_number || 1}` : "Artwork"}</span>
+          </>
+        )}
+        badge={(r) => <Badge className={cn("border", statusTone(recordStatus(r)))}>{human(recordStatus(r))}</Badge>}
+        meta={(r) => (
+          <span className="flex flex-wrap items-center gap-x-2">
+            <span>{linkOf(r).item?.products?.name || "No product"}</span>
+            <span className="text-muted-foreground/70">· {r.kind === "artwork" ? fileSize(r.artwork.file_size_bytes) : `Revision ${r.proof.revision_number || 1}`}</span>
+            <span className="text-muted-foreground/70">· {formatDate(recordCreated(r))}</span>
+          </span>
+        )}
+        columns={columns}
+        sorts={sorts}
+        defaultSort={{ id: "created", dir: "desc" }}
+        searchText={(r) => {
+          const link = linkOf(r);
+          return [r.kind, recordTitle(r), human(recordStatus(r)), link.order?.order_number, link.user?.full_name, link.user?.email, link.order?.customer_email, link.item?.products?.name, link.item?.products?.category]
+            .filter(Boolean)
+            .join(" ");
+        }}
+        filters={filters}
+        boards={boards}
+        dates={dates}
+        actions={actions}
+        onOpen={onOpen}
+        storageKey="admin-artwork-files"
+        defaultView="cards"
+        noun={RECORD_NOUN}
+        empty="No artwork or proofs yet."
+        message={message}
+      />
+      {footer}
+    </>
+  );
+}
+
+// ─── Designer drafts collection ───────────────────────────────────────────────
+
+function DraftsCollection({
+  drafts,
+  users,
+  products,
+  orders,
+  mockupsByDraft,
+  loading,
+  error,
+  onRetry,
+}: {
+  drafts: DesignDraft[];
+  users: AdminDashboardData["users"];
+  products: AdminDashboardData["products"];
+  orders: AdminDashboardData["orders"];
+  mockupsByDraft: Record<string, { id: string; image_url: string }[]>;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  const userById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
+  const productById = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
+  const orderById = useMemo(() => new Map(orders.map((order) => [order.id, order])), [orders]);
+  const customerOf = useCallback((d: DesignDraft) => (d.user_id ? userById.get(d.user_id) : undefined), [userById]);
+  const productName = useCallback((d: DesignDraft) => (d.product_id ? productById.get(d.product_id)?.name : null) || d.product_label || d.product_key || "—", [productById]);
+  const orderOf = useCallback((d: DesignDraft) => (d.order_id ? orderById.get(d.order_id) : undefined), [orderById]);
+  const statusOf = (d: DesignDraft) => d.status || "draft";
+  const imageOf = useCallback((d: DesignDraft) => d.preview_image_url || mockupsByDraft[d.id]?.[0]?.image_url || null, [mockupsByDraft]);
+  const productKeys = useMemo(() => [...new Set(drafts.map((d) => productName(d)).filter((name) => name !== "—"))].sort(), [drafts, productName]);
+  const knownStatuses = useMemo(() => [...new Set([...draftStatuses, ...drafts.map(statusOf)])], [drafts]);
+
+  const columns: CollectionColumn<DesignDraft>[] = useMemo(
+    () => [
+      {
+        id: "thumb",
+        label: "Preview",
+        hideLabel: true,
+        className: "w-16",
+        cell: (d) =>
+          imageOf(d) ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={imageOf(d) as string} alt="" className="h-10 w-14 rounded border object-cover" />
+          ) : (
+            <span className="flex h-10 w-14 items-center justify-center rounded border bg-muted text-muted-foreground"><Sparkles className="h-4 w-4" /></span>
+          ),
+      },
+      {
+        id: "design",
+        label: "Design",
+        sort: (d) => (d.title || "").toLowerCase(),
+        className: "min-w-[12rem]",
+        cell: (d) => (
+          <div className="min-w-0">
+            <div className="truncate font-medium">{d.title || "Untitled design"}</div>
+            {d.notes && <div className="line-clamp-1 text-xs text-muted-foreground">{d.notes}</div>}
+          </div>
+        ),
+      },
+      {
+        id: "customer",
+        label: "Customer",
+        sort: (d) => customerOf(d)?.full_name?.toLowerCase() ?? null,
+        cell: (d) => (
+          <div className="min-w-0">
+            <div className="truncate font-medium">{customerOf(d)?.full_name || "Guest"}</div>
+            <div className="truncate text-xs text-muted-foreground">{customerOf(d)?.email || "—"}</div>
+          </div>
+        ),
+      },
+      { id: "product", label: "Product", sort: (d) => productName(d).toLowerCase(), cell: (d) => productName(d) },
+      { id: "status", label: "Status", sort: (d) => knownStatuses.indexOf(statusOf(d)), cell: (d) => <Badge className={cn("border", draftStatusTone(statusOf(d)))}>{human(statusOf(d))}</Badge> },
+      { id: "mockups", label: "Mockups", sort: (d) => mockupsByDraft[d.id]?.length ?? 0, className: "text-right tabular-nums", cell: (d) => mockupsByDraft[d.id]?.length ?? 0 },
+      { id: "order", label: "Order", sort: (d) => orderOf(d)?.order_number ?? null, cell: (d) => (orderOf(d) ? <span className="font-mono text-xs">#{orderOf(d)?.order_number}</span> : <span className="text-xs text-muted-foreground">No order</span>) },
+      { id: "saved", label: "Last saved", sort: (d) => d.last_saved_at, className: "whitespace-nowrap", cell: (d) => formatDate(d.last_saved_at) },
+    ],
+    [customerOf, imageOf, knownStatuses, mockupsByDraft, orderOf, productName],
+  );
+
+  const filters: CollectionFilter<DesignDraft>[] = useMemo(
+    () => [
+      ...knownStatuses.filter((status) => drafts.some((d) => statusOf(d) === status)).map((status) => ({ id: `status-${status}`, label: human(status), group: "Status", test: (d: DesignDraft) => statusOf(d) === status })),
+      ...productKeys.map((name) => ({ id: `product-${name}`, label: name, group: "Product", test: (d: DesignDraft) => productName(d) === name })),
+      { id: "has-order", label: "Ordered", icon: Link2, test: (d) => Boolean(d.order_id) },
+      { id: "has-mockups", label: "Has mockups", icon: ImageIcon, test: (d) => (mockupsByDraft[d.id]?.length ?? 0) > 0 },
+      { id: "guest", label: "Guest (no account)", test: (d) => !d.user_id },
+    ],
+    [drafts, knownStatuses, mockupsByDraft, productKeys, productName],
+  );
+
+  const dates: CollectionDate<DesignDraft>[] = useMemo(
+    () => [
+      { id: "saved", label: "Last saved", get: (d) => d.last_saved_at },
+      { id: "created", label: "Started", get: (d) => d.created_at },
+    ],
+    [],
+  );
+
+  // There's no admin API to change a draft's status, so the board is view-only.
+  const boards: CollectionBoard<DesignDraft>[] = useMemo(
+    () => [{ id: "status", label: "Status", lanes: knownStatuses.map((status) => ({ id: status, label: <Badge className={cn("border", draftStatusTone(status))}>{human(status)}</Badge>, droppable: false })), lane: statusOf }],
+    [knownStatuses],
+  );
+
+  const actions: CollectionAction<DesignDraft>[] = [
+    {
+      label: "Export CSV",
+      icon: Download,
+      run: (rows) =>
+        exportCsv(
+          "design-drafts",
+          rows,
+          [
+            ["id", (d) => d.id],
+            ["title", (d) => d.title],
+            ["status", (d) => statusOf(d)],
+            ["customer", (d) => customerOf(d)?.full_name],
+            ["email", (d) => customerOf(d)?.email],
+            ["product", (d) => productName(d)],
+            ["order_number", (d) => orderOf(d)?.order_number],
+            ["preview_image_url", (d) => d.preview_image_url],
+            ["mockups", (d) => (mockupsByDraft[d.id] ?? []).map((m) => m.image_url)],
+            ["notes", (d) => d.notes],
+            ["last_saved_at", (d) => d.last_saved_at],
+            ["created_at", (d) => d.created_at],
+          ],
+          DRAFT_NOUN,
+        ),
+    },
+  ];
+
+  return (
+    <CollectionView<DesignDraft>
+      items={drafts}
+      loading={loading}
+      error={error}
+      onRetry={onRetry}
+      getId={(d) => d.id}
+      title={(d) => d.title || "Untitled design"}
+      subtitle={(d) => `${customerOf(d)?.full_name || "Guest"} · ${productName(d)}`}
+      media={(d) =>
+        imageOf(d) ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={imageOf(d) as string} alt="" className="h-9 w-9 shrink-0 rounded-lg border object-cover" />
+        ) : (
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"><Sparkles className="h-4 w-4" /></span>
+        )
+      }
+      cardMedia={(d) =>
+        imageOf(d) ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={imageOf(d) as string} alt="" loading="lazy" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+        ) : (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-muted-foreground">
+            <Sparkles className="h-8 w-8 opacity-60" />
+            <span className="text-[11px]">No preview</span>
+          </div>
+        )
+      }
+      badge={(d) => (
+        <>
+          <Badge className={cn("border", draftStatusTone(statusOf(d)))}>{human(statusOf(d))}</Badge>
+          {(mockupsByDraft[d.id]?.length ?? 0) > 0 && <Badge variant="outline">{mockupsByDraft[d.id].length} mockup{mockupsByDraft[d.id].length === 1 ? "" : "s"}</Badge>}
+        </>
+      )}
+      meta={(d) => (
+        <span>
+          {orderOf(d) ? <span className="font-mono">#{orderOf(d)?.order_number}</span> : "No order"}
+          <span className="text-muted-foreground/70"> · Saved {formatDate(d.last_saved_at)}</span>
+        </span>
+      )}
+      columns={columns}
+      defaultSort={{ id: "saved", dir: "desc" }}
+      searchText={(d) => [d.title, d.notes, statusOf(d), customerOf(d)?.full_name, customerOf(d)?.email, productName(d), d.product_key, orderOf(d)?.order_number].filter(Boolean).join(" ")}
+      filters={filters}
+      boards={boards}
+      dates={dates}
+      actions={actions}
+      preview={(d) => (
+        <div className="space-y-4">
+          <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border bg-muted">
+            {imageOf(d) ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={imageOf(d) as string} alt={d.title || "Design preview"} className="h-full w-full object-contain" />
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground"><Sparkles className="h-8 w-8 opacity-60" /> No preview image</div>
+            )}
+          </div>
+          {(mockupsByDraft[d.id]?.length ?? 0) > 0 && (
+            <div>
+              <p className="mb-2 text-xs font-medium text-muted-foreground">Photorealistic mockups</p>
+              <div className="grid grid-cols-3 gap-2">
+                {mockupsByDraft[d.id].map((m) => (
+                  <a key={m.id} href={m.image_url} target="_blank" rel="noreferrer" title="Open mockup" className="overflow-hidden rounded-lg border">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={m.image_url} alt="Mockup" className="aspect-[4/3] h-full w-full object-cover" />
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+          <DetailList
+            rows={[
+              ["Status", <Badge key="status" className={cn("border", draftStatusTone(statusOf(d)))}>{human(statusOf(d))}</Badge>],
+              ["Customer", customerOf(d) ? `${customerOf(d)?.full_name || "Customer"}${customerOf(d)?.email ? ` · ${customerOf(d)?.email}` : ""}` : "Guest"],
+              ["Product", productName(d)],
+              ["Order", orderOf(d) ? `#${orderOf(d)?.order_number}` : null],
+              ["Notes", d.notes || null],
+              ["Last saved", formatDate(d.last_saved_at)],
+              ["Started", formatDate(d.created_at)],
+            ]}
+          />
+        </div>
+      )}
+      previewActions={(d) =>
+        d.preview_image_url ? (
+          <Button size="sm" variant="outline" asChild>
+            <a href={d.preview_image_url} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /> Open preview</a>
+          </Button>
+        ) : null
+      }
+      storageKey="admin-artwork-drafts"
+      urlPrefix="d_"
+      defaultView="cards"
+      noun={DRAFT_NOUN}
+      empty="No designer drafts yet."
+    />
   );
 }
 
@@ -399,10 +778,6 @@ function getRecordLinks(record: ArtworkRecord, data: { orders: AdminDashboardDat
   const userId = record.kind === "artwork" ? record.artwork.user_id || order?.user_id : order?.user_id;
   const user = data.users.find((candidate) => candidate.id === userId) ?? null;
   return { item, order, user };
-}
-
-function ArtworkStat({ label, value, hint }: { label: string; value: string; hint: string }) {
-  return <Card><CardContent className="p-4"><div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div><div className="mt-2 text-[22px] font-semibold leading-none">{value}</div><div className="mt-2 text-[11px] text-muted-foreground">{hint}</div></CardContent></Card>;
 }
 
 function MiniRow({ title, detail, value }: { title: string; detail: string; value: string }) {

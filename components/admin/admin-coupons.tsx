@@ -1,24 +1,32 @@
-﻿"use client";
+"use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Bell, ChevronDown, ChevronRight, Moon, Pencil, Plus, Sun, Tag, Trash2 } from "lucide-react";
-import { LogOut } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { CalendarClock, Download, Pencil, Plus, Power, RefreshCw, Tag, Trash2 } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 
 import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
-import { AdminNotificationBell } from "@/components/admin/admin-notification-bell";
-import { adminNavGroups, isAdminNavActive } from "@/lib/admin/navigation";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  CollectionView,
+  useCollectionData,
+  type CollectionAction,
+  type CollectionBoard,
+  type CollectionColumn,
+  type CollectionDate,
+  type CollectionFilter,
+  type CollectionMessage,
+} from "@/components/admin/collection/collection-view";
+import { DetailList, IconTile } from "@/components/admin/collection/kit";
+import { exportCsv, runEach, withinDays } from "@/components/admin/orders/collection-helpers";
+import { AdminShell } from "@/components/admin/shell/admin-shell";
+import { StatCards } from "@/components/admin/shell/stat-cards";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
@@ -62,12 +70,6 @@ async function apiFetch(path: string, options?: RequestInit) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "Request failed");
   return data;
-}
-
-async function handleSignOut() {
-  const db = getSupabaseBrowserClient();
-  if (db) await db.auth.signOut();
-  window.location.href = "/login";
 }
 
 function human(value: string | null | undefined) {
@@ -176,38 +178,56 @@ function CouponForm({
   );
 }
 
+type CouponState = "active" | "inactive" | "expired" | "exhausted";
+type CouponRow = Coupon & { state: CouponState };
+
+const STATES: { id: CouponState; label: string; tone: string }[] = [
+  { id: "active", label: "Active", tone: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" },
+  { id: "inactive", label: "Inactive", tone: "border-border bg-secondary text-muted-foreground" },
+  { id: "expired", label: "Expired", tone: "border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-300" },
+  { id: "exhausted", label: "Used up", tone: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300" },
+];
+
+const isExpired = (coupon: Coupon) => Boolean(coupon.expires_at) && new Date(coupon.expires_at as string) < new Date();
+const isExhausted = (coupon: Coupon) => coupon.max_uses !== null && coupon.uses_count >= coupon.max_uses;
+function stateOf(coupon: Coupon): CouponState {
+  if (isExpired(coupon)) return "expired";
+  if (isExhausted(coupon)) return "exhausted";
+  return coupon.active ? "active" : "inactive";
+}
+const discountText = (coupon: Coupon) => (coupon.discount_type === "percentage" ? `${coupon.discount_value}% off` : `${money.format(Number(coupon.discount_value))} off`);
+
+function StateBadge({ state }: { state: CouponState }) {
+  const meta = STATES.find((item) => item.id === state) ?? STATES[1];
+  return <Badge className={cn("border text-[11px]", meta.tone)}>{meta.label}</Badge>;
+}
+
 export function AdminCoupons() {
-  const pathname = usePathname();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
-  const [coupons, setCoupons] = useState<Coupon[]>([]);
-  const [loading, setLoading] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingCoupon, setEditingCoupon] = useState<Coupon | null>(null);
-  const [notice, setNotice] = useState("");
-  const [expandedCouponId, setExpandedCouponId] = useState<string | null>(null);
+  const [message, setMessage] = useState<CollectionMessage | null>(null);
   const [couponOrders, setCouponOrders] = useState<Record<string, CouponOrder[]>>({});
   const [couponOrdersLoading, setCouponOrdersLoading] = useState<Record<string, boolean>>({});
 
+  const data = useCollectionData<Coupon>(async () => {
+    if (authState !== "allowed") return [];
+    const response = await apiFetch("/api/admin/coupons");
+    return (response.coupons ?? []) as Coupon[];
+  }, [authState]);
+  const coupons = data.items;
+  const rows: CouponRow[] = useMemo(() => coupons.map((coupon) => ({ ...coupon, state: stateOf(coupon) })), [coupons]);
+
   async function loadCouponOrders(couponId: string) {
-    if (couponOrders[couponId]) return;
+    if (couponOrders[couponId] || couponOrdersLoading[couponId]) return;
     setCouponOrdersLoading((prev) => ({ ...prev, [couponId]: true }));
     try {
-      const data = await apiFetch(`/api/admin/coupons/${couponId}/orders`);
-      setCouponOrders((prev) => ({ ...prev, [couponId]: data.orders ?? [] }));
+      const response = await apiFetch(`/api/admin/coupons/${couponId}/orders`);
+      setCouponOrders((prev) => ({ ...prev, [couponId]: response.orders ?? [] }));
     } catch {
       setCouponOrders((prev) => ({ ...prev, [couponId]: [] }));
     } finally {
       setCouponOrdersLoading((prev) => ({ ...prev, [couponId]: false }));
-    }
-  }
-
-  function toggleCouponExpand(couponId: string) {
-    if (expandedCouponId === couponId) {
-      setExpandedCouponId(null);
-    } else {
-      setExpandedCouponId(couponId);
-      loadCouponOrders(couponId);
     }
   }
 
@@ -219,21 +239,13 @@ export function AdminCoupons() {
         return;
       }
       setAuthState("allowed");
-      loadCoupons();
     }
     boot();
   }, []);
 
-  async function loadCoupons() {
-    setLoading(true);
-    try {
-      const data = await apiFetch("/api/admin/coupons");
-      setCoupons(data.coupons ?? []);
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not load coupons.");
-    } finally {
-      setLoading(false);
-    }
+  function openEditor(coupon: Coupon | null) {
+    setEditingCoupon(coupon);
+    setSheetOpen(true);
   }
 
   async function handleSave(couponData: Partial<Coupon>) {
@@ -242,74 +254,209 @@ export function AdminCoupons() {
         method: "PATCH",
         body: JSON.stringify({ id: editingCoupon.id, ...couponData }),
       });
-      setNotice("Coupon updated.");
+      setMessage({ text: "Coupon updated." });
     } else {
       await apiFetch("/api/admin/coupons", {
         method: "POST",
         body: JSON.stringify(couponData),
       });
-      setNotice("Coupon created.");
+      setMessage({ text: "Coupon created." });
     }
     setSheetOpen(false);
     setEditingCoupon(null);
-    await loadCoupons();
+    await data.reload();
   }
+
+  const deleteCoupons = async (targets: Coupon[]) => {
+    try {
+      return await runEach(targets, (coupon) => apiFetch(`/api/admin/coupons?id=${coupon.id}`, { method: "DELETE" }), { verb: "Deleted", noun: ["coupon", "coupons"], label: (coupon) => coupon.code });
+    } finally {
+      await data.reload();
+    }
+  };
 
   async function handleDelete(coupon: Coupon) {
     if (!confirm(`Delete coupon "${coupon.code}"? This cannot be undone.`)) return;
-    try {
-      await apiFetch(`/api/admin/coupons?id=${coupon.id}`, { method: "DELETE" });
-      setNotice(`Coupon "${coupon.code}" deleted.`);
-      await loadCoupons();
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not delete coupon.");
-    }
+    setMessage(await deleteCoupons([coupon]));
   }
 
-  async function toggleActive(coupon: Coupon) {
+  const setActive = async (targets: CouponRow[], active: boolean) => {
+    const ids = targets.map((coupon) => coupon.id);
+    data.setItems((list) => list.map((coupon) => (ids.includes(coupon.id) ? { ...coupon, active } : coupon)));
     try {
-      await apiFetch("/api/admin/coupons", {
-        method: "PATCH",
-        body: JSON.stringify({ id: coupon.id, active: !coupon.active }),
-      });
-      await loadCoupons();
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not update coupon.");
+      const result = await runEach(
+        targets,
+        (coupon) => apiFetch("/api/admin/coupons", { method: "PATCH", body: JSON.stringify({ id: coupon.id, active }) }),
+        { verb: active ? "Activated" : "Deactivated", noun: ["coupon", "coupons"], label: (coupon) => coupon.code },
+      );
+      const stuck = active ? targets.filter((coupon) => isExpired(coupon) || isExhausted(coupon)).length : 0;
+      return stuck ? { ...result, text: `${result.text} ${stuck} still can't be used (expired or used up); edit the expiry date or max uses.` } : result;
+    } finally {
+      await data.reload();
     }
+  };
+
+  async function toggleActive(coupon: CouponRow) {
+    setMessage(await setActive([coupon], !coupon.active));
   }
 
   const activeCoupons = coupons.filter((c) => c.active);
-  const inactiveCoupons = coupons.filter((c) => !c.active);
+
+  const columns: CollectionColumn<CouponRow>[] = [
+    {
+      id: "code",
+      label: "Code",
+      sort: (coupon) => coupon.code,
+      cell: (coupon) => (
+        <div>
+          <div className="font-mono text-sm font-semibold">{coupon.code}</div>
+          {coupon.description && <div className="text-xs text-muted-foreground">{coupon.description}</div>}
+        </div>
+      ),
+    },
+    { id: "discount", label: "Discount", sort: (coupon) => Number(coupon.discount_value), cell: (coupon) => <Badge variant="outline">{discountText(coupon)}</Badge> },
+    { id: "minimum", label: "Restrictions", sort: (coupon) => Number(coupon.min_order_total || 0), className: "text-xs text-muted-foreground", cell: (coupon) => (coupon.min_order_total ? `Min ${money.format(Number(coupon.min_order_total))}` : "No minimum") },
+    {
+      id: "uses",
+      label: "Uses",
+      sort: (coupon) => coupon.uses_count,
+      className: "text-sm",
+      cell: (coupon) => (
+        <span className="whitespace-nowrap">
+          {coupon.uses_count}{coupon.max_uses !== null ? ` / ${coupon.max_uses}` : ""}
+          {isExhausted(coupon) && <Badge className="ml-2 border-red-500/20 bg-red-500/10 text-[10px] text-red-700 dark:text-red-300">Exhausted</Badge>}
+        </span>
+      ),
+    },
+    {
+      id: "expires",
+      label: "Expires",
+      sort: (coupon) => coupon.expires_at,
+      className: "text-sm whitespace-nowrap",
+      cell: (coupon) =>
+        coupon.expires_at ? (
+          <span className={cn(isExpired(coupon) && "text-destructive")}>
+            {new Date(coupon.expires_at).toLocaleDateString()}
+            {isExpired(coupon) && " (expired)"}
+          </span>
+        ) : (
+          "Never"
+        ),
+    },
+    {
+      id: "status",
+      label: "Status",
+      sort: (coupon) => STATES.findIndex((state) => state.id === coupon.state),
+      cell: (coupon) => (
+        <button
+          onClick={(e) => { e.stopPropagation(); void toggleActive(coupon); }}
+          title={coupon.active ? "Click to deactivate" : "Click to activate"}
+          className={cn("rounded-full border px-2 py-0.5 text-xs font-medium transition-colors", coupon.active ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20" : "border-border bg-secondary text-muted-foreground hover:bg-accent")}
+        >
+          {coupon.active ? "Active" : "Inactive"}
+        </button>
+      ),
+    },
+    { id: "created", label: "Created", sort: (coupon) => coupon.created_at, className: "whitespace-nowrap text-muted-foreground", cell: (coupon) => new Date(coupon.created_at).toLocaleDateString() },
+    {
+      id: "actions",
+      label: "Actions",
+      hideLabel: true,
+      className: "text-right",
+      cell: (coupon) => (
+        <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+          <button aria-label={`Edit ${coupon.code}`} onClick={() => openEditor(coupon)} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><Pencil className="h-3.5 w-3.5" /></button>
+          <button aria-label={`Delete ${coupon.code}`} onClick={() => void handleDelete(coupon)} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
+        </div>
+      ),
+    },
+  ];
+
+  const filters: CollectionFilter<CouponRow>[] = [
+    ...STATES.map((state) => ({ id: `state-${state.id}`, label: state.label, group: "Status", test: (coupon: CouponRow) => coupon.state === state.id })),
+    { id: "type-percentage", label: "Percentage", group: "Type", test: (coupon) => coupon.discount_type === "percentage" },
+    { id: "type-fixed", label: "Fixed amount", group: "Type", test: (coupon) => coupon.discount_type !== "percentage" },
+    { id: "expiring", label: "Expires in 30 days", icon: CalendarClock, test: (coupon) => !isExpired(coupon) && withinDays(coupon.expires_at, 30) },
+    { id: "never-expires", label: "Never expires", test: (coupon) => !coupon.expires_at },
+    { id: "minimum", label: "Has minimum order", test: (coupon) => Number(coupon.min_order_total || 0) > 0 },
+    { id: "unused", label: "Never used", test: (coupon) => !coupon.uses_count },
+  ];
+
+  const boards: CollectionBoard<CouponRow>[] = [
+    {
+      id: "state",
+      label: "Status",
+      lanes: STATES.map((state) => ({ id: state.id, label: <StateBadge state={state.id} />, droppable: state.id === "active" || state.id === "inactive" })),
+      lane: (coupon) => coupon.state,
+      onMove: (targets, lane) => setActive(targets, lane === "active"),
+    },
+    {
+      id: "type",
+      label: "Discount type",
+      lanes: [
+        { id: "percentage", label: "Percentage" },
+        { id: "fixed", label: "Fixed amount" },
+      ],
+      lane: (coupon) => (coupon.discount_type === "percentage" ? "percentage" : "fixed"),
+    },
+  ];
+
+  const dates: CollectionDate<CouponRow>[] = [
+    { id: "expires", label: "Expires", get: (coupon) => coupon.expires_at },
+    { id: "created", label: "Created", get: (coupon) => coupon.created_at },
+  ];
+
+  const actions: CollectionAction<CouponRow>[] = [
+    { label: "Edit", icon: Pencil, single: true, run: (targets) => openEditor(targets[0]) },
+    {
+      label: "Status",
+      icon: Power,
+      options: [
+        { value: "active", label: "Activate" },
+        { value: "inactive", label: "Deactivate" },
+      ],
+      pick: (targets, value) => setActive(targets, value === "active"),
+    },
+    {
+      label: "Export CSV",
+      icon: Download,
+      run: (targets) =>
+        exportCsv(
+          "coupons",
+          targets,
+          [
+            ["code", (c) => c.code],
+            ["description", (c) => c.description],
+            ["discount_type", (c) => c.discount_type],
+            ["discount_value", (c) => c.discount_value],
+            ["min_order_total", (c) => c.min_order_total],
+            ["max_uses", (c) => c.max_uses],
+            ["uses_count", (c) => c.uses_count],
+            ["expires_at", (c) => c.expires_at],
+            ["active", (c) => c.active],
+            ["status", (c) => c.state],
+            ["created_at", (c) => c.created_at],
+          ],
+          ["coupon", "coupons"],
+        ),
+    },
+    {
+      label: "Delete",
+      icon: Trash2,
+      destructive: true,
+      confirm: {
+        title: (targets) => `Delete ${targets.length === 1 ? `coupon “${targets[0].code}”` : `${targets.length} coupons`}?`,
+        description: "This cannot be undone. Orders that already used a coupon keep their discount.",
+        confirmLabel: "Delete",
+      },
+      run: (targets) => deleteCoupons(targets),
+    },
+  ];
 
   return (
-    <div className={cn(theme === "dark" && "dark")}>
-      <div className="min-h-screen bg-background text-foreground">
-        <aside className="fixed inset-y-0 left-0 z-20 hidden w-[238px] border-r bg-card/95 px-3 py-3 lg:block">
-          <div className="mb-[45px] px-2 pt-[5px]"><a href="/admin"><img src="/logos/logo-light-lime.svg" alt="ControlP.io" className="h-auto w-[125px] dark:hidden" /><img src="/logos/logo-darkgreen-lime.svg" alt="ControlP.io" className="hidden h-auto w-[125px] dark:block" /></a></div>
-          <nav className="space-y-4">{adminNavGroups.map((group) => <div key={group.label}>{group.label !== "Main" && <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>}<div className="space-y-0.5">{group.items.map(([label, Icon, href]) => <Link href={href} key={label} className={cn("flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground", isAdminNavActive(label, pathname) && "bg-accent font-medium text-accent-foreground")}><Icon className="h-4 w-4" />{label}</Link>)}</div></div>)}</nav>
-          <div className="absolute bottom-3 left-3 right-3">
-            <div className="mb-3 border-t border-border" />
-            <div className="flex items-center gap-2 rounded-lg border bg-background/60 p-2">
-              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold">JW</div>
-              <div className="min-w-0 flex-1"><div className="truncate text-xs font-medium">Jeremy Waters</div><div className="truncate text-[10px] text-muted-foreground">Owner - Super Admin</div></div>
-              <button onClick={handleSignOut} aria-label="Sign out" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><LogOut className="h-3.5 w-3.5" /></button>
-            </div>
-          </div>
-        </aside>
-
-        <header className="sticky top-0 z-10 border-b bg-background/90 backdrop-blur lg:pl-[238px]">
-          <div className="flex h-12 items-center gap-3 px-5">
-            <span className="hidden text-xs text-muted-foreground md:block">Super Admin</span>
-            <span className="hidden text-muted-foreground md:block text-xs">/</span>
-            <span className="hidden text-xs font-medium text-foreground md:block">Coupons</span>
-            <div className="ml-auto flex items-center gap-2">
-              <AdminNotificationBell />
-              <Button variant="outline" size="icon" aria-label="Toggle theme" className="h-8 w-8" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}</Button>
-            </div>
-          </div>
-        </header>
-
-        <main className="px-4 py-5 lg:pl-[258px] lg:pr-6">
+    <AdminShell crumb={["Coupons"]}>
+      {() => (
+        <>
           {authState === "checking" && <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>}
           {authState === "denied" && <Card className="border-red-500/30"><CardContent className="p-5"><div className="font-semibold text-red-600 dark:text-red-300">Admin access required</div><Button className="mt-4" asChild><a href="/login?redirect=/admin/coupons">Go to login</a></Button></CardContent></Card>}
 
@@ -320,134 +467,65 @@ export function AdminCoupons() {
                   <h1 className="text-[25px] font-semibold tracking-tight">Coupon codes</h1>
                   <p className="mt-1 text-sm text-muted-foreground">Create and manage discount coupons for customers and manual orders.</p>
                 </div>
-                <Button onClick={() => { setEditingCoupon(null); setSheetOpen(true); }}>
-                  <Plus className="h-4 w-4" />Create coupon
-                </Button>
+                <div className="flex gap-2">
+                  <Button variant="outline" size="icon" aria-label="Refresh coupons" title="Refresh" onClick={() => void data.reload()} disabled={data.loading}>
+                    <RefreshCw className={cn("h-4 w-4", data.loading && "animate-spin")} />
+                  </Button>
+                  <Button onClick={() => openEditor(null)}>
+                    <Plus className="h-4 w-4" />Create coupon
+                  </Button>
+                </div>
               </div>
 
-              {notice && <div className="mb-4 rounded-lg border bg-secondary/35 px-3 py-2 text-sm text-muted-foreground">{notice}</div>}
+              <StatCards
+                pageKey="coupons"
+                className="mb-4"
+                gridClassName="md:grid-cols-3"
+                items={[
+                  { label: "Total coupons", value: coupons.length, loading: data.loading && !coupons.length },
+                  { label: "Active", value: activeCoupons.length, loading: data.loading && !coupons.length },
+                  { label: "Total uses", value: coupons.reduce((s, c) => s + (c.uses_count || 0), 0), loading: data.loading && !coupons.length },
+                ]}
+              />
 
-              <section className="mb-4 grid gap-3 md:grid-cols-3">
-                <Card><CardContent className="p-4"><div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Total coupons</div><div className="mt-2 text-[22px] font-semibold">{coupons.length}</div></CardContent></Card>
-                <Card><CardContent className="p-4"><div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Active</div><div className="mt-2 text-[22px] font-semibold">{activeCoupons.length}</div></CardContent></Card>
-                <Card><CardContent className="p-4"><div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Total uses</div><div className="mt-2 text-[22px] font-semibold">{coupons.reduce((s, c) => s + (c.uses_count || 0), 0)}</div></CardContent></Card>
-              </section>
-
-              {loading ? (
-                <Card><CardContent className="p-5 text-sm text-muted-foreground">Loading coupons...</CardContent></Card>
-              ) : (
-                <Card>
-                  <CardHeader className="pb-3">
-                    <CardTitle className="text-base flex items-center gap-2"><Tag className="h-4 w-4" />All coupons</CardTitle>
-                    <CardDescription>Click the edit icon to modify a coupon, or toggle to activate/deactivate.</CardDescription>
-                  </CardHeader>
-                  <CardContent className="p-0">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="pl-4">Code</TableHead>
-                          <TableHead>Discount</TableHead>
-                          <TableHead>Restrictions</TableHead>
-                          <TableHead>Uses</TableHead>
-                          <TableHead>Expires</TableHead>
-                          <TableHead>Status</TableHead>
-                          <TableHead className="pr-4 text-right">Actions</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {coupons.map((coupon) => {
-                          const isExpired = coupon.expires_at && new Date(coupon.expires_at) < new Date();
-                          const isExhausted = coupon.max_uses !== null && coupon.uses_count >= coupon.max_uses;
-                          const isExpanded = expandedCouponId === coupon.id;
-                          const orders = couponOrders[coupon.id] ?? [];
-                          const ordersLoading = couponOrdersLoading[coupon.id];
-                          return (
-                            <>
-                            <TableRow key={coupon.id} className="cursor-pointer hover:bg-accent/30" onClick={() => toggleCouponExpand(coupon.id)}>
-                              <TableCell className="pl-4">
-                                <div className="flex items-center gap-2">
-                                  {isExpanded ? <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" /> : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />}
-                                  <div>
-                                    <div className="font-mono text-sm font-semibold">{coupon.code}</div>
-                                    {coupon.description && <div className="text-xs text-muted-foreground">{coupon.description}</div>}
-                                  </div>
-                                </div>
-                              </TableCell>
-                              <TableCell>
-                                <Badge variant="outline">
-                                  {coupon.discount_type === "percentage" ? `${coupon.discount_value}% off` : `${money.format(Number(coupon.discount_value))} off`}
-                                </Badge>
-                              </TableCell>
-                              <TableCell className="text-xs text-muted-foreground">
-                                {coupon.min_order_total ? `Min ${money.format(Number(coupon.min_order_total))}` : "No minimum"}
-                              </TableCell>
-                              <TableCell className="text-sm">
-                                {coupon.uses_count}{coupon.max_uses !== null ? ` / ${coupon.max_uses}` : ""}
-                                {isExhausted && <Badge className="ml-2 border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-300 text-[10px]">Exhausted</Badge>}
-                              </TableCell>
-                              <TableCell className="text-sm">
-                                {coupon.expires_at ? (
-                                  <span className={cn(isExpired && "text-destructive")}>
-                                    {new Date(coupon.expires_at).toLocaleDateString()}
-                                    {isExpired && " (expired)"}
-                                  </span>
-                                ) : "Never"}
-                              </TableCell>
-                              <TableCell onClick={(e) => e.stopPropagation()}>
-                                <button onClick={() => toggleActive(coupon)} className={cn("rounded-full border px-2 py-0.5 text-xs font-medium transition-colors", coupon.active ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20" : "border-border bg-secondary text-muted-foreground hover:bg-accent")}>
-                                  {coupon.active ? "Active" : "Inactive"}
-                                </button>
-                              </TableCell>
-                              <TableCell className="pr-4 text-right" onClick={(e) => e.stopPropagation()}>
-                                <div className="flex items-center justify-end gap-1">
-                                  <button onClick={() => { setEditingCoupon(coupon); setSheetOpen(true); }} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><Pencil className="h-3.5 w-3.5" /></button>
-                                  <button onClick={() => handleDelete(coupon)} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                            {isExpanded && (
-                              <TableRow key={`${coupon.id}-orders`} className="bg-muted/20 hover:bg-muted/20">
-                                <TableCell colSpan={7} className="px-6 pb-4 pt-2">
-                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-2">Orders using this coupon</div>
-                                  {ordersLoading ? (
-                                    <div className="text-sm text-muted-foreground">Loading orders...</div>
-                                  ) : orders.length ? (
-                                    <div className="space-y-1.5">
-                                      {orders.map((order) => (
-                                        <div key={order.id} className="flex items-center justify-between gap-3 rounded-lg border bg-background/60 px-3 py-2 text-sm">
-                                          <div className="font-mono text-xs font-medium">#{order.order_number || order.id.slice(0, 8)}</div>
-                                          <div className="min-w-0 flex-1 truncate text-muted-foreground">{order.customer_email || "Guest"}</div>
-                                          <div className="text-emerald-600 dark:text-emerald-400 text-xs">-{money.format(Number(order.discount_amount || 0))}</div>
-                                          <Badge className={cn("border text-xs", order.payment_status === "paid" ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-border bg-secondary text-secondary-foreground")}>{human(order.payment_status)}</Badge>
-                                          <div className="font-semibold">{money.format(Number(order.total || 0))}</div>
-                                          <div className="text-xs text-muted-foreground">{new Date(order.created_at).toLocaleDateString()}</div>
-                                        </div>
-                                      ))}
-                                      <div className="pt-1 text-xs text-muted-foreground">
-                                        Total discount given: {money.format(orders.reduce((s, o) => s + Number(o.discount_amount || 0), 0))}
-                                        &nbsp;&bull;&nbsp;Revenue from these orders: {money.format(orders.filter((o) => o.payment_status === "paid").reduce((s, o) => s + Number(o.total || 0), 0))}
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <div className="text-sm text-muted-foreground">No orders have used this coupon yet.</div>
-                                  )}
-                                </TableCell>
-                              </TableRow>
-                            )}
-                            </>
-                          );
-                        })}
-                        {!coupons.length && (
-                          <TableRow><TableCell colSpan={7} className="p-6 text-center text-muted-foreground">No coupons yet. Create one to get started.</TableCell></TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
-                  </CardContent>
-                </Card>
-              )}
+              <CollectionView<CouponRow>
+                {...data.collection}
+                items={rows}
+                getId={(coupon) => coupon.id}
+                title={(coupon) => coupon.code}
+                subtitle={(coupon) => [discountText(coupon), coupon.description].filter(Boolean).join(" · ")}
+                media={() => <IconTile icon={Tag} />}
+                badge={(coupon) => <StateBadge state={coupon.state} />}
+                meta={(coupon) => `${coupon.uses_count}${coupon.max_uses !== null ? ` / ${coupon.max_uses}` : ""} uses · ${coupon.expires_at ? `expires ${new Date(coupon.expires_at).toLocaleDateString()}` : "never expires"}`}
+                columns={columns}
+                defaultSort={{ id: "created", dir: "desc" }}
+                searchText={(coupon) => [coupon.code, coupon.description, coupon.discount_type, coupon.state].filter(Boolean).join(" ")}
+                filters={filters}
+                boards={boards}
+                dates={dates}
+                actions={actions}
+                preview={(coupon) => <CouponPreview coupon={coupon} orders={couponOrders[coupon.id]} loading={Boolean(couponOrdersLoading[coupon.id])} onLoad={() => void loadCouponOrders(coupon.id)} />}
+                previewActions={(coupon, close) => (
+                  <>
+                    <Button variant="outline" size="sm" onClick={() => void toggleActive(coupon)}>
+                      <Power className="h-4 w-4" /> {coupon.active ? "Deactivate" : "Activate"}
+                    </Button>
+                    <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => { close(); void handleDelete(coupon); }}>
+                      <Trash2 className="h-4 w-4" /> Delete
+                    </Button>
+                    <Button size="sm" onClick={() => { close(); openEditor(coupon); }}>
+                      <Pencil className="h-4 w-4" /> Edit
+                    </Button>
+                  </>
+                )}
+                storageKey="admin-coupons"
+                defaultView="table"
+                noun={["coupon", "coupons"]}
+                empty="No coupons yet. Create one to get started."
+                message={message}
+              />
             </>
           )}
-        </main>
 
         <Sheet open={sheetOpen} onOpenChange={(open) => { setSheetOpen(open); if (!open) setEditingCoupon(null); }}>
           <SheetContent className="overflow-y-auto sm:max-w-[480px]">
@@ -459,6 +537,7 @@ export function AdminCoupons() {
             </SheetHeader>
             <div className="mt-6">
               <CouponForm
+                key={editingCoupon?.id ?? "new"}
                 initial={editingCoupon || undefined}
                 onSave={handleSave}
                 onCancel={() => { setSheetOpen(false); setEditingCoupon(null); }}
@@ -466,6 +545,57 @@ export function AdminCoupons() {
             </div>
           </SheetContent>
         </Sheet>
+        </>
+      )}
+    </AdminShell>
+  );
+}
+
+/** The coupon's settings and the orders that used it (loaded when the preview opens). */
+function CouponPreview({ coupon, orders, loading, onLoad }: { coupon: CouponRow; orders: CouponOrder[] | undefined; loading: boolean; onLoad: () => void }) {
+  useEffect(() => {
+    if (!orders) onLoad();
+    // Load once per coupon opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coupon.id]);
+
+  return (
+    <div className="space-y-4">
+      <DetailList
+        rows={[
+          ["Code", <span key="code" className="font-mono font-semibold">{coupon.code}</span>],
+          ["Status", <StateBadge key="state" state={coupon.state} />],
+          ["Discount", discountText(coupon)],
+          ["Minimum order", coupon.min_order_total ? money.format(Number(coupon.min_order_total)) : "No minimum"],
+          ["Uses", `${coupon.uses_count}${coupon.max_uses !== null ? ` of ${coupon.max_uses}` : " (unlimited)"}`],
+          ["Expires", coupon.expires_at ? new Date(coupon.expires_at).toLocaleDateString() : "Never"],
+          ["Description", coupon.description || null],
+          ["Created", new Date(coupon.created_at).toLocaleDateString()],
+        ]}
+      />
+      <div>
+        <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Orders using this coupon</div>
+        {loading || !orders ? (
+          <div className="text-sm text-muted-foreground">Loading orders...</div>
+        ) : orders.length ? (
+          <div className="space-y-1.5">
+            {orders.map((order) => (
+              <div key={order.id} className="flex items-center justify-between gap-3 rounded-lg border bg-background/60 px-3 py-2 text-sm">
+                <div className="font-mono text-xs font-medium">#{order.order_number || order.id.slice(0, 8)}</div>
+                <div className="min-w-0 flex-1 truncate text-muted-foreground">{order.customer_email || "Guest"}</div>
+                <div className="text-xs text-emerald-600 dark:text-emerald-400">-{money.format(Number(order.discount_amount || 0))}</div>
+                <Badge className={cn("border text-xs", order.payment_status === "paid" ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-border bg-secondary text-secondary-foreground")}>{human(order.payment_status)}</Badge>
+                <div className="font-semibold">{money.format(Number(order.total || 0))}</div>
+              </div>
+            ))}
+            <div className="pt-1 text-xs text-muted-foreground">
+              Total discount given: {money.format(orders.reduce((s, o) => s + Number(o.discount_amount || 0), 0))}
+              &nbsp;&bull;&nbsp;Revenue from these orders: {money.format(orders.filter((o) => o.payment_status === "paid").reduce((s, o) => s + Number(o.total || 0), 0))}
+            </div>
+          </div>
+        ) : (
+          <div className="text-sm text-muted-foreground">No orders have used this coupon yet.</div>
+        )}
       </div>
     </div>
   );

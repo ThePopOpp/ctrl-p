@@ -69,7 +69,9 @@ export async function loadAdminDashboardData(): Promise<AdminDashboardData> {
       .limit(200),
     db
       .from("design_drafts")
-      .select("id, user_id, product_id, product_key, product_label, title, status, state, artwork_file_id, preview_image_url, order_id, notes, last_saved_at, created_at, updated_at")
+      // No `state` here: a design can carry megabytes of embedded images, and the
+      // list views never read it (the designer loads one draft by id).
+      .select("id, user_id, product_id, product_key, product_label, title, status, artwork_file_id, preview_image_url, order_id, notes, last_saved_at, created_at, updated_at")
       .order("last_saved_at", { ascending: false })
       .limit(100),
     db
@@ -107,8 +109,13 @@ export async function loadAdminDashboardData(): Promise<AdminDashboardData> {
       .limit(200),
   ]);
 
-  const hasError = [orders, orderItems, productionJobs, artworkFiles, proofs, designDrafts, shipments, payments, messages, users, activityLogs, products].some((result) => result.error);
-  if (hasError) return mockAdminData;
+  const results = { orders, orderItems, productionJobs, artworkFiles, proofs, designDrafts, shipments, payments, messages, users, activityLogs, products };
+  const failed = Object.entries(results).filter(([, result]) => result.error);
+  if (failed.length) {
+    // Falling back to sample data hides the real problem, so say which query failed.
+    console.error("[admin] dashboard data failed to load:", failed.map(([name, result]) => `${name}: ${result.error?.message}`).join("; "));
+    return mockAdminData;
+  }
 
   return {
     orders: orders.data ?? [],

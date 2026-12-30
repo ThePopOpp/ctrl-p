@@ -241,19 +241,12 @@ function AuthShell({ children }: { children?: React.ReactNode }) {
               <span className="h-2 w-2 rounded-full bg-emerald-400" />
               Trusted by 3,400+ businesses
             </div>
-            <blockquote className="mb-8 max-w-lg text-[32px] font-bold leading-[1.2] tracking-tight text-white">
-              &ldquo;Fastest banner order I&apos;ve ever placed. Uploaded files Monday, signs on Wednesday. Quality was better than what we used to pay 3× for.&rdquo;
-            </blockquote>
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-400 text-[14px] font-semibold text-zinc-900">KD</div>
-              <div>
-                <div className="text-[14px] font-semibold text-white">Kristy Dale</div>
-                <div className="text-[12px] text-zinc-400">Owner, Bright Mornings Bakery · Scottsdale</div>
-              </div>
-            </div>
+            <p className="mb-8 max-w-lg text-[32px] font-bold leading-[1.2] tracking-tight text-white">
+              Prints, signs, wraps &amp; designs. Done right.
+            </p>
           </div>
-          <div className="relative z-10 grid grid-cols-3 gap-6">
-            {[["12.4k+", "Projects shipped"], ["4.9/5", "Customer rating"], ["2-day", "Avg turnaround"]].map(([val, label]) => (
+          <div className="relative z-10 grid grid-cols-2 gap-6">
+            {[["12.4k+", "Projects shipped"], ["2-day", "Avg turnaround"]].map(([val, label]) => (
               <div key={label}>
                 <div className="text-[28px] font-bold tracking-tight text-white">{val}</div>
                 <div className="mt-0.5 text-[11.5px] text-zinc-400">{label}</div>

@@ -1,0 +1,835 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ArrowRight, Check, Clock, ExternalLink, Minus, Palette, Plus, Save, ShoppingCart, UserCheck } from "lucide-react";
+
+import { useCart, type CartArtworkRef } from "@/lib/cart/cart-context";
+import { quoteProductPrice, type PriceConfig, type PriceQuote, type RetailMatrix } from "@/lib/pricing/product-price";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { DesignerBookingModal } from "@/components/shop/designer-booking-modal";
+import { cn } from "@/lib/utils";
+
+import { ArtworkSlot, type SlotState } from "./artwork";
+import {
+  activeLine,
+  addBusinessDays,
+  addonGroups,
+  addonKeysForPricing,
+  addonPriceLabel,
+  artworkSides,
+  businessDays,
+  cartLineId,
+  colorspecLabel,
+  colorspecShort,
+  customBounds,
+  fitsLine,
+  formatMoney,
+  isDoubleSided,
+  isNoneLabel,
+  isPreviewable,
+  NONE_KEY,
+  parseSizeInches,
+  pickTurnaround,
+  qtyLimits,
+  quantityRows,
+  runSizes,
+  selectedAddons,
+  shippingChoices,
+  specOptions,
+  turnaroundOptions,
+  uniq,
+  type ArtworkSide,
+  type ShippingChoice,
+  type SpecSelection,
+} from "./options";
+import { Field, StepCard, StepSection, outlinePill, primaryPill } from "./step-shell";
+
+export type ConfiguratorProduct = {
+  id: string;
+  sku: string;
+  slug: string;
+  name: string;
+  category: string;
+  stock_status: string | null;
+  customizer_enabled: boolean | null;
+  image: string | null;
+  /** Legacy (flat-priced) choices, recorded with the order. */
+  sizes: string[];
+  materials: string[];
+  printOptions: string[];
+};
+
+/** Business-card style quantity packs (retail pack totals from /api/products/options). */
+export type PackOption = { id: string; option_group: string; option_key: string; label: string; pack_total: number; sort_order: number };
+
+const TOTAL_STEPS = 3;
+const COMMON_SIZES: [number, number][] = [[12, 18], [18, 24], [24, 36], [36, 48], [24, 72], [36, 72], [48, 96]];
+const triggerCls = "h-11 rounded-xl bg-background text-left";
+const dayFmt = (d: Date) => d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+
+type Draft = {
+  v: 1;
+  projectName: string;
+  sel: Partial<SpecSelection>;
+  customW: string;
+  customH: string;
+  qty: number;
+  runQty: number | null;
+  packId: string | null;
+  addonSel: Record<string, string>;
+  turnaroundKey: string | null;
+  shipping: ShippingChoice["value"];
+  legacy: { size: string | null; material: string | null; finish: string | null; sides: string };
+  savedAt: string;
+};
+const draftKey = (slug: string) => `ctrlp_product_draft:${slug}`;
+function readDraft(slug: string): Draft | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const d = JSON.parse(localStorage.getItem(draftKey(slug)) || "null") as Draft | null;
+    return d && d.v === 1 ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+async function sessionToken(): Promise<string | null> {
+  try {
+    const { getSupabaseBrowserClient } = await import("@/lib/supabase/browser");
+    const result = await getSupabaseBrowserClient()?.auth.getSession();
+    return result?.data?.session?.access_token ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** sign → upload straight to storage → record (see app/api/shop/artwork). */
+async function uploadArtwork(file: File, token: string): Promise<{ id: string; filename: string }> {
+  const headers = { "content-type": "application/json", authorization: `Bearer ${token}` };
+  const signRes = await fetch("/api/shop/artwork", { method: "POST", headers, body: JSON.stringify({ action: "sign", filename: file.name, size: file.size }) });
+  const sign = await signRes.json().catch(() => ({}));
+  if (!signRes.ok) throw new Error(sign.error || "Upload failed.");
+
+  const { getSupabaseBrowserClient } = await import("@/lib/supabase/browser");
+  const sb = getSupabaseBrowserClient();
+  if (!sb) throw new Error("Uploads aren't available right now.");
+  const up = await sb.storage.from(sign.bucket).uploadToSignedUrl(sign.path, sign.token, file, { contentType: file.type || "application/octet-stream" });
+  if (up.error) throw new Error(/exceed|too large|size/i.test(String(up.error.message)) ? "That file is too large to upload here. Choose “upload after purchase” and we'll collect it." : "Upload failed. Please try again.");
+
+  const doneRes = await fetch("/api/shop/artwork", { method: "POST", headers, body: JSON.stringify({ action: "complete", path: sign.path, filename: file.name, size: file.size, mime: file.type }) });
+  const done = await doneRes.json().catch(() => ({}));
+  if (!doneRes.ok || !done.artwork_file) throw new Error(done.error || "Upload failed.");
+  return { id: done.artwork_file.id, filename: done.artwork_file.filename };
+}
+
+export function ProductConfigurator({ product, matrix, packs }: { product: ConfiguratorProduct; matrix: RetailMatrix; packs: PackOption[] }) {
+  const { addItem } = useCart();
+  const saved = useMemo(() => readDraft(product.slug), [product.slug]);
+
+  const [step, setStep] = useState(1);
+  const [direction, setDirection] = useState<"forward" | "back">("forward");
+  const [attempted, setAttempted] = useState(false);
+
+  // Step 1
+  const [projectName, setProjectName] = useState(saved?.projectName ?? "");
+  const [sel, setSel] = useState<Partial<SpecSelection>>(saved?.sel ?? {});
+  const [customW, setCustomW] = useState(saved?.customW ?? "");
+  const [customH, setCustomH] = useState(saved?.customH ?? "");
+  const [qtyInput, setQtyInput] = useState<number>(saved?.qty ?? 0);
+  const [runQty, setRunQty] = useState<number | null>(saved?.runQty ?? null);
+  const [packId, setPackId] = useState<string | null>(saved?.packId ?? null);
+  const [addonSel, setAddonSel] = useState<Record<string, string>>(saved?.addonSel ?? {});
+  const [turnaroundKey, setTurnaroundKey] = useState<string | null>(saved?.turnaroundKey ?? null);
+  const [legacy, setLegacy] = useState(saved?.legacy ?? { size: null, material: null, finish: null, sides: "Single-Sided" });
+  // Step 2
+  const [shipping, setShipping] = useState<ShippingChoice["value"]>(saved?.shipping ?? "pickup");
+  // Step 3
+  const [signedIn, setSignedIn] = useState(false);
+  const [slots, setSlots] = useState<Record<ArtworkSide, SlotState>>({ front: { status: "idle" }, back: { status: "idle" } });
+  const [uploadLater, setUploadLater] = useState(false);
+  const [altMode, setAltMode] = useState<"design" | "hire" | null>(null);
+  const [designerOpen, setDesignerOpen] = useState(false);
+  // Result
+  const [added, setAdded] = useState(false);
+  const [draftNote, setDraftNote] = useState(saved ? `Restored your draft from ${new Date(saved.savedAt).toLocaleDateString()}.` : "");
+
+  useEffect(() => {
+    sessionToken().then((t) => setSignedIn(!!t));
+  }, []);
+
+  // ── Pricing state ──────────────────────────────────────────────────────
+  const method = matrix.method;
+  const isMatrix = method !== "flat" && matrix.lines.length > 0;
+  const spec = specOptions(matrix, sel);
+  const bounds = method === "sq_in" ? customBounds(spec.lines) : null;
+
+  // Custom size: start at a common size this material can print.
+  useEffect(() => {
+    if (method !== "sq_in" || customW || customH || !spec.lines.length) return;
+    const preset = [[24, 36] as [number, number], ...COMMON_SIZES].find(([w, h]) => spec.lines.some((l) => fitsLine(l, w, h)));
+    const [w, h] = preset ?? [spec.lines[0].width_min ?? 12, spec.lines[0].height_min ?? 12];
+    setCustomW(String(w));
+    setCustomH(String(h));
+  }, [method, customW, customH, spec.lines]);
+
+  const wIn = parseFloat(customW) || 0;
+  const hIn = parseFloat(customH) || 0;
+  const presets = bounds ? COMMON_SIZES.filter(([w, h]) => spec.lines.some((l) => fitsLine(l, w, h))) : [];
+
+  const qtyPacks = packs.filter((o) => o.option_group === "quantity");
+  const usePacks = !isMatrix && product.category === "print" && qtyPacks.length > 0;
+  const pack = usePacks ? qtyPacks.find((p) => p.id === packId) ?? qtyPacks[0] : null;
+  const packQty = pack ? parseInt(pack.option_key, 10) || 1 : null;
+
+  const runs = method === "run_size" ? runSizes(spec.lines) : [];
+  const effRun = runQty && runs.includes(runQty) ? runQty : runs[0] ?? null;
+  const limits = qtyLimits(spec.lines);
+  const freeQty = Math.max(limits.min, Math.floor(qtyInput) || limits.min);
+  const qty = isMatrix && method === "run_size" ? effRun ?? 1 : packQty ?? freeQty;
+  const lockQty = (isMatrix && method === "run_size") || usePacks;
+
+  const line = isMatrix ? activeLine(method, spec.lines, qty, wIn, hIn) : undefined;
+  const groups = addonGroups(line);
+  const chosen = selectedAddons(groups, addonSel);
+  const turnarounds = turnaroundOptions(line, qty);
+  const turnaround = pickTurnaround(turnarounds, turnaroundKey);
+
+  // Legacy flat products
+  const legacySize = !isMatrix ? (legacy.size && product.sizes.includes(legacy.size) ? legacy.size : product.sizes[0] ?? null) : null;
+  const legacyMaterial = !isMatrix ? (legacy.material && product.materials.includes(legacy.material) ? legacy.material : product.materials[0] ?? null) : null;
+  const finishOptions = product.printOptions.filter((o) => /gloss|matte|satin|soft/i.test(o));
+  const legacyFinish = !isMatrix && finishOptions.length ? (legacy.finish && finishOptions.includes(legacy.finish) ? legacy.finish : finishOptions[0]) : null;
+  const hasSidesOption = !isMatrix && product.printOptions.some((o) => /double/i.test(o));
+
+  const config: PriceConfig = isMatrix
+    ? {
+        qty,
+        stock: spec.resolved.stock,
+        colorspec: spec.resolved.colorspec,
+        ...(method === "sq_in" ? { width: wIn, height: hIn } : { size: spec.resolved.size }),
+        addons: addonKeysForPricing(chosen),
+        turnaround: turnaround?.key ?? null,
+      }
+    : { qty };
+
+  // Same function checkout uses, so the price shown is the price charged.
+  const noPrice = "This product doesn't have an online price yet. Please contact us for a quote.";
+  let quote: PriceQuote;
+  if (usePacks && pack && packQty) {
+    const total = Number(pack.pack_total) || 0;
+    quote = total > 0
+      ? { ok: true, unit: Number((total / packQty).toFixed(2)), total, breakdown: { base: total, addons: [], turnaround: null, discount: 0, line_id: null, sq_ft: null } }
+      : { ok: false, error: noPrice };
+  } else {
+    quote = quoteProductPrice(matrix, config);
+    if (quote.ok && !quote.total) quote = { ok: false, error: noPrice };
+    // Every turnaround has a quantity cap and this quantity is over all of them.
+    if (quote.ok && line?.turnaround.length && !turnarounds.length) {
+      const cap = Math.max(...line.turnaround.map((t) => t.max_qty ?? Infinity));
+      quote = { ok: false, error: `We can make up to ${cap.toLocaleString()} per set online. For more, add another set or contact us for a quote.` };
+    }
+  }
+  const subtotal = quote.ok ? quote.total : 0;
+  const originalPrice = quote.ok && quote.breakdown.discount > 0 ? Number((quote.total + quote.breakdown.discount).toFixed(2)) : null;
+
+  const qtyRows = isMatrix ? quantityRows(matrix, config, spec.lines) : [];
+  const pickRow = (q: number) => (method === "run_size" ? setRunQty(q) : !lockQty ? setQtyInput(q) : undefined);
+  const rowsClickable = isMatrix && (method === "run_size" || !lockQty);
+  const shipDate = addBusinessDays(new Date(), businessDays(turnaround?.label, 4));
+
+  const doubleSided = isMatrix ? isDoubleSided(spec.resolved.colorspec) : hasSidesOption && /double/i.test(legacy.sides);
+  const sides = isMatrix ? artworkSides(spec.resolved.colorspec) : doubleSided ? (["front", "back"] as ArtworkSide[]) : (["front"] as ArtworkSide[]);
+  const printSize = isMatrix
+    ? method === "sq_in" ? (wIn > 0 && hIn > 0 ? { w: wIn, h: hIn } : null) : parseSizeInches(spec.resolved.size)
+    : parseSizeInches(legacySize);
+
+  const shippingOpts = shippingChoices(subtotal);
+  const ship = shippingOpts.find((s) => s.value === shipping) ?? shippingOpts[0];
+
+  const outOfStock = product.stock_status === "out_of_stock";
+  const projectOk = projectName.trim().length > 0;
+  const step1Ok = projectOk && quote.ok;
+
+  // ── Artwork ────────────────────────────────────────────────────────────
+  const uploadedRefs: CartArtworkRef[] = sides
+    .map((s) => slots[s])
+    .flatMap((st, i) => (st.status === "done" ? [{ ...st.ref, side: sides[i] }] : []));
+  const allUploaded = uploadedRefs.length === sides.length;
+  const anyUploading = sides.some((s) => slots[s].status === "uploading");
+  const artworkMode: "upload" | "later" | "design" | "hire" | null =
+    allUploaded ? "upload" : uploadLater ? "later" : altMode;
+  const step3Ok = !!artworkMode && !anyUploading;
+
+  async function handleFile(side: ArtworkSide, file: File) {
+    const previewUrl = isPreviewable(file) ? URL.createObjectURL(file) : null;
+    const prev = slots[side];
+    if (prev.status !== "idle" && prev.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+    setSlots((s) => ({ ...s, [side]: { status: "uploading", fileName: file.name, previewUrl } }));
+    const token = await sessionToken();
+    if (!token) {
+      setSignedIn(false);
+      setSlots((s) => ({ ...s, [side]: { status: "error", fileName: file.name, previewUrl, error: "Please sign in again to upload." } }));
+      return;
+    }
+    if (prev.status === "done") void removeUploaded(prev.ref.artwork_file_id, token);
+    try {
+      const f = await uploadArtwork(file, token);
+      setSlots((s) => ({ ...s, [side]: { status: "done", previewUrl, ref: { side, artwork_file_id: f.id, filename: f.filename } } }));
+      setUploadLater(false);
+    } catch (e) {
+      setSlots((s) => ({ ...s, [side]: { status: "error", fileName: file.name, previewUrl, error: e instanceof Error ? e.message : "Upload failed." } }));
+    }
+  }
+
+  async function removeUploaded(id: string, token?: string | null) {
+    const t = token ?? (await sessionToken());
+    if (!t) return;
+    await fetch(`/api/shop/artwork?id=${encodeURIComponent(id)}`, { method: "DELETE", headers: { authorization: `Bearer ${t}` } }).catch(() => null);
+  }
+
+  function clearSlot(side: ArtworkSide) {
+    const prev = slots[side];
+    if (prev.status !== "idle" && prev.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+    if (prev.status === "done") void removeUploaded(prev.ref.artwork_file_id);
+    setSlots((s) => ({ ...s, [side]: { status: "idle" } }));
+  }
+
+  // ── Summary ────────────────────────────────────────────────────────────
+  const optionParts = uniq<string>(
+    isMatrix
+      ? [
+          method === "sq_in" ? `${wIn}×${hIn} in` : spec.resolved.size,
+          spec.resolved.stock,
+          spec.resolved.colorspec ? colorspecShort(spec.resolved.colorspec) : null,
+          ...chosen.filter((a) => a.key !== NONE_KEY && !isNoneLabel(a.label)).map((a) => (/^yes$/i.test(a.label) ? a.group : a.label)),
+          turnaround?.label ?? null,
+        ]
+      : [pack?.label, legacySize, legacyMaterial, legacyFinish, hasSidesOption ? legacy.sides : null],
+  );
+  const summary = [projectName.trim() ? `Project: ${projectName.trim().slice(0, 60)}` : null, ...optionParts].filter(Boolean).join(" · ");
+
+  const summaryRows: { label: string; value: string }[] = [
+    { label: "Project / P.O.", value: projectName.trim() || "—" },
+    ...(isMatrix
+      ? [
+          ...(method === "sq_in" ? [{ label: "Size", value: `${wIn}″ × ${hIn}″` }] : spec.resolved.size ? [{ label: "Size", value: spec.resolved.size }] : []),
+          ...(spec.resolved.stock ? [{ label: "Stock", value: spec.resolved.stock }] : []),
+          ...(spec.resolved.colorspec ? [{ label: "Color spec", value: colorspecLabel(spec.resolved.colorspec) }] : []),
+          ...groups.map((g, i) => ({ label: g.group, value: `${chosen[i].label}${chosen[i].price ? ` (${addonPriceLabel(chosen[i])})` : ""}` })),
+        ]
+      : [
+          ...(pack ? [{ label: "Pack", value: pack.label }] : []),
+          ...(legacySize ? [{ label: "Size", value: legacySize }] : []),
+          ...(legacyMaterial ? [{ label: "Material", value: legacyMaterial }] : []),
+          ...(legacyFinish ? [{ label: "Finish", value: legacyFinish }] : []),
+          ...(hasSidesOption ? [{ label: "Printed sides", value: legacy.sides }] : []),
+        ]),
+    { label: "Quantity", value: qty.toLocaleString() },
+    ...(turnaround ? [{ label: "Turnaround", value: `${turnaround.label} · ships by ${dayFmt(shipDate)}` }] : []),
+  ];
+
+  // ── Actions ────────────────────────────────────────────────────────────
+  function go(to: number) {
+    setDirection(to > step ? "forward" : "back");
+    setStep(to);
+    setAttempted(false);
+    if (typeof window !== "undefined") document.getElementById("product-configurator")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function saveDraft(note = true) {
+    const d: Draft = {
+      v: 1, projectName, sel: spec.resolved, customW, customH, qty: freeQty, runQty: effRun, packId: pack?.id ?? null,
+      addonSel, turnaroundKey: turnaround?.key ?? null, shipping, legacy, savedAt: new Date().toISOString(),
+    };
+    try {
+      localStorage.setItem(draftKey(product.slug), JSON.stringify(d));
+      if (note) setDraftNote("Draft saved on this device. Come back any time to finish it.");
+    } catch {
+      if (note) setDraftNote("Couldn't save a draft in this browser.");
+    }
+  }
+
+  function discardDraft() {
+    try { localStorage.removeItem(draftKey(product.slug)); } catch { /* ignore */ }
+    setDraftNote("");
+  }
+
+  function handleAddToCart() {
+    if (outOfStock || !quote.ok || !step1Ok || !step3Ok) return;
+    const artwork = artworkMode === "upload" ? uploadedRefs : [];
+    addItem({
+      product_id: product.id,
+      name: product.name,
+      sku: product.sku,
+      unit_price: Number((quote.total / qty).toFixed(2)),
+      image: product.image,
+      quantity: qty,
+      line_id: cartLineId(product.id, config, summary, lockQty, artwork.map((a) => a.artwork_file_id)),
+      config,
+      summary: summary || undefined,
+      lock_quantity: lockQty || undefined,
+      project_name: projectName.trim(),
+      artwork: artwork.length ? artwork : undefined,
+      artwork_mode: artworkMode ?? undefined,
+      shipping_pref: shipping,
+    });
+    try { localStorage.setItem("ctrlp_shipping_pref", shipping); } catch { /* ignore */ }
+    discardDraft();
+    setAdded(true);
+  }
+
+  function configureAnother() {
+    setAdded(false);
+    setSlots({ front: { status: "idle" }, back: { status: "idle" } });
+    setUploadLater(false);
+    setAltMode(null);
+    setProjectName("");
+    go(1);
+  }
+
+  const designerHref = product.slug === "vision-art-chart"
+    ? "https://controlp.io/vision-art-chart.html"
+    : `/designer.html?product=${encodeURIComponent(product.slug)}${doubleSided ? "&sides=2" : ""}`;
+
+  // ── Footer pieces ──────────────────────────────────────────────────────
+  const priceBlock = (
+    <div className="min-w-0">
+      {quote.ok ? (
+        <>
+          <div className="flex items-baseline gap-2">
+            <span className="text-xl font-bold tabular-nums">{formatMoney(subtotal)}</span>
+            {originalPrice !== null && <span className="text-sm text-muted-foreground line-through">{formatMoney(originalPrice)}</span>}
+          </div>
+          <div className="text-xs text-muted-foreground">{qty.toLocaleString()} × {formatMoney(quote.unit)} each</div>
+        </>
+      ) : (
+        <p role="alert" className="max-w-[240px] text-xs font-medium text-destructive">{quote.error}</p>
+      )}
+    </div>
+  );
+
+  const draftRow = (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+      <button type="button" onClick={() => saveDraft()} className="inline-flex items-center gap-1.5 font-medium hover:text-foreground">
+        <Save className="h-3.5 w-3.5" />Save as draft
+      </button>
+      {draftNote && (
+        <span className="flex items-center gap-2">
+          {draftNote}
+          {saved && <button type="button" onClick={discardDraft} className="underline underline-offset-2 hover:text-foreground">Discard</button>}
+        </span>
+      )}
+    </div>
+  );
+
+  // ── Added state ────────────────────────────────────────────────────────
+  if (added) {
+    return (
+      <section id="product-configurator" className="rounded-2xl border border-zinc-200 bg-card p-7 text-center shadow-sm dark:border-zinc-800">
+        <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"><Check className="h-6 w-6" /></div>
+        <h2 className="text-2xl font-bold tracking-tight">Added to your cart</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{product.name} · {summary}</p>
+        {artworkMode === "later" && <p className="mt-2 text-sm text-muted-foreground">After checkout we&apos;ll email you a link to upload your artwork.</p>}
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <button type="button" onClick={configureAnother} className={outlinePill}>Configure another</button>
+          <a href="/cart" className={primaryPill}><ShoppingCart className="h-4 w-4" />View cart &amp; check out</a>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <div id="product-configurator" className="scroll-mt-24">
+      {step === 1 && (
+        <StepCard
+          eyebrow="Product options"
+          title={`Configure your ${product.name}`}
+          step={1}
+          total={TOTAL_STEPS}
+          direction={direction}
+          footer={
+            <>
+              <div className="flex items-center justify-between gap-4">
+                {priceBlock}
+                <button type="button" className={primaryPill} disabled={outOfStock} onClick={() => { setAttempted(true); if (step1Ok) go(2); }}>
+                  Proceed to Shipping<ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+              {outOfStock && <p className="mt-2 text-xs font-medium text-destructive">Currently out of stock.</p>}
+              {attempted && !projectOk && <p role="alert" className="mt-2 text-xs font-medium text-destructive">Add a project name or P.O. to continue.</p>}
+              {draftRow}
+            </>
+          }
+        >
+          <Field label="Project Name / P.O. *" htmlFor="cfg-project">
+            <Input
+              id="cfg-project"
+              value={projectName}
+              maxLength={80}
+              onChange={(e) => setProjectName(e.target.value)}
+              placeholder="e.g. Spring Open House or PO-10432"
+              aria-invalid={attempted && !projectOk}
+              className={cn("h-11 rounded-xl", attempted && !projectOk && "border-destructive focus-visible:ring-destructive")}
+            />
+          </Field>
+
+          <StepSection title="Product Specifications">
+            <div className="grid gap-3 sm:grid-cols-2">
+              {isMatrix && method !== "sq_in" && spec.sizes.length > 0 && (
+                <Field label="Size" className="sm:col-span-2">
+                  <Select value={spec.resolved.size ?? ""} onValueChange={(v) => setSel((s) => ({ ...s, size: v }))}>
+                    <SelectTrigger className={triggerCls} aria-label="Size"><SelectValue placeholder="Choose a size" /></SelectTrigger>
+                    <SelectContent className="max-h-80">
+                      {spec.sizes.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+              {isMatrix && spec.stocks.length > 0 && (
+                <Field label="Stock">
+                  <Select value={spec.resolved.stock ?? ""} onValueChange={(v) => setSel((s) => ({ ...s, stock: v }))}>
+                    <SelectTrigger className={triggerCls} aria-label="Stock"><SelectValue /></SelectTrigger>
+                    <SelectContent className="max-h-80">
+                      {spec.stocks.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+              {isMatrix && spec.colorspecs.length > 0 && (
+                <Field label="Color Spec">
+                  <Select value={spec.resolved.colorspec ?? ""} onValueChange={(v) => setSel((s) => ({ ...s, colorspec: v }))}>
+                    <SelectTrigger className={triggerCls} aria-label="Color spec"><SelectValue /></SelectTrigger>
+                    <SelectContent className="max-h-80">
+                      {spec.colorspecs.map((c) => <SelectItem key={c} value={c}>{colorspecLabel(c)}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+
+              {/* Custom size (sq_in) */}
+              {isMatrix && method === "sq_in" && bounds && (
+                <div className="sm:col-span-2">
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+                    <Field label={`Width (in) · ${bounds.wmin}–${Math.max(bounds.wmax, bounds.hmax)}`} htmlFor="cfg-w">
+                      <Input id="cfg-w" type="number" inputMode="decimal" min={bounds.wmin} max={Math.max(bounds.wmax, bounds.hmax)} step={bounds.step}
+                        value={customW} onChange={(e) => setCustomW(e.target.value)} className="h-11 rounded-xl" />
+                    </Field>
+                    <span className="pb-3 text-sm text-muted-foreground">×</span>
+                    <Field label={`Height (in) · ${bounds.hmin}–${Math.max(bounds.wmax, bounds.hmax)}`} htmlFor="cfg-h">
+                      <Input id="cfg-h" type="number" inputMode="decimal" min={bounds.hmin} max={Math.max(bounds.wmax, bounds.hmax)} step={bounds.step}
+                        value={customH} onChange={(e) => setCustomH(e.target.value)} className="h-11 rounded-xl" />
+                    </Field>
+                  </div>
+                  {presets.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {presets.map(([w, h]) => {
+                        const active = (wIn === w && hIn === h) || (wIn === h && hIn === w);
+                        return (
+                          <button key={`${w}x${h}`} type="button" onClick={() => { setCustomW(String(w)); setCustomH(String(h)); }}
+                            className={cn("rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                              active ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900" : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-700")}>
+                            {w}×{h}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {wIn > 0 && hIn > 0 && <p className="mt-1.5 text-xs text-muted-foreground">{((wIn * hIn) / 144).toFixed(1)} sq ft each</p>}
+                </div>
+              )}
+
+              {/* Legacy (flat) products */}
+              {!isMatrix && product.sizes.length > 0 && (
+                <Field label="Size">
+                  <Select value={legacySize ?? ""} onValueChange={(v) => setLegacy((l) => ({ ...l, size: v }))}>
+                    <SelectTrigger className={triggerCls} aria-label="Size"><SelectValue /></SelectTrigger>
+                    <SelectContent className="max-h-80">{product.sizes.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>
+              )}
+              {!isMatrix && product.materials.length > 0 && (
+                <Field label="Stock">
+                  <Select value={legacyMaterial ?? ""} onValueChange={(v) => setLegacy((l) => ({ ...l, material: v }))}>
+                    <SelectTrigger className={triggerCls} aria-label="Stock"><SelectValue /></SelectTrigger>
+                    <SelectContent className="max-h-80">{product.materials.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>
+              )}
+              {!isMatrix && finishOptions.length > 0 && (
+                <Field label="Finish">
+                  <Select value={legacyFinish ?? ""} onValueChange={(v) => setLegacy((l) => ({ ...l, finish: v }))}>
+                    <SelectTrigger className={triggerCls} aria-label="Finish"><SelectValue /></SelectTrigger>
+                    <SelectContent>{finishOptions.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>
+              )}
+              {hasSidesOption && (
+                <Field label="Color Spec">
+                  <Select value={legacy.sides} onValueChange={(v) => setLegacy((l) => ({ ...l, sides: v }))}>
+                    <SelectTrigger className={triggerCls} aria-label="Printed sides"><SelectValue /></SelectTrigger>
+                    <SelectContent>{["Single-Sided", "Double-Sided"].map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>
+              )}
+            </div>
+            {isMatrix && line?.other_specs && <p className="mt-2 text-xs text-muted-foreground">{line.other_specs}</p>}
+          </StepSection>
+
+          <StepSection title="Quantity" hint={limits.max && !lockQty ? `Up to ${limits.max.toLocaleString()} per set` : undefined}>
+            {usePacks ? (
+              <Select value={pack?.id ?? ""} onValueChange={setPackId}>
+                <SelectTrigger className={triggerCls} aria-label="Quantity"><SelectValue /></SelectTrigger>
+                <SelectContent className="max-h-80">
+                  {qtyPacks.map((p) => <SelectItem key={p.id} value={p.id}>{p.label}<span className="ml-2 text-muted-foreground">{formatMoney(Number(p.pack_total) || 0)}</span></SelectItem>)}
+                </SelectContent>
+              </Select>
+            ) : isMatrix && method === "run_size" ? (
+              <Select value={effRun ? String(effRun) : ""} onValueChange={(v) => setRunQty(Number(v))}>
+                <SelectTrigger className={triggerCls} aria-label="Quantity"><SelectValue /></SelectTrigger>
+                <SelectContent className="max-h-80">
+                  {runs.map((r) => {
+                    const q = quoteProductPrice(matrix, { ...config, qty: r });
+                    return <SelectItem key={r} value={String(r)}>{r.toLocaleString()} pcs{q.ok ? <span className="ml-2 text-muted-foreground">{formatMoney(q.total)}</span> : null}</SelectItem>;
+                  })}
+                </SelectContent>
+              </Select>
+            ) : (
+              <div className="flex h-11 w-40 items-center overflow-hidden rounded-xl border border-input">
+                <button type="button" onClick={() => setQtyInput(Math.max(limits.min, freeQty - 1))} aria-label="Decrease quantity" className="grid h-full w-11 place-items-center hover:bg-zinc-100 dark:hover:bg-zinc-800"><Minus className="h-3.5 w-3.5" /></button>
+                <input type="number" min={limits.min} max={limits.max ?? undefined} inputMode="numeric" aria-label="Quantity" value={freeQty}
+                  onChange={(e) => setQtyInput(Math.max(limits.min, Math.floor(Number(e.target.value) || limits.min)))}
+                  className="h-full min-w-0 flex-1 bg-transparent text-center text-sm font-semibold [appearance:textfield] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
+                <button type="button" onClick={() => setQtyInput(freeQty + 1)} aria-label="Increase quantity" className="grid h-full w-11 place-items-center hover:bg-zinc-100 dark:hover:bg-zinc-800"><Plus className="h-3.5 w-3.5" /></button>
+              </div>
+            )}
+
+            <div className="mt-3 overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
+              <table className="w-full text-sm">
+                <thead className="bg-zinc-50 text-xs text-muted-foreground dark:bg-zinc-900/60">
+                  <tr>
+                    <th scope="col" className="px-3 py-2 text-left font-medium">Qty</th>
+                    <th scope="col" className="px-3 py-2 text-right font-medium">Price Per Unit</th>
+                    <th scope="col" className="px-3 py-2 text-right font-medium">Total Price</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                  {(qtyRows.length ? qtyRows : quote.ok ? [{ qty, unit: quote.unit, total: quote.total, current: true }] : []).map((r) => (
+                    <tr key={r.qty}
+                      onClick={rowsClickable && !r.current ? () => pickRow(r.qty) : undefined}
+                      className={cn(r.current ? "bg-zinc-100/80 font-semibold dark:bg-zinc-800/60" : rowsClickable && "cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900")}>
+                      <td className="px-3 py-2 tabular-nums">{r.qty.toLocaleString()}{r.current && <span className="ml-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">selected</span>}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{formatMoney(r.unit)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{formatMoney(r.total)}</td>
+                    </tr>
+                  ))}
+                  {!quote.ok && (
+                    <tr><td colSpan={3} className="px-3 py-2 text-xs text-destructive">{quote.error}</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </StepSection>
+
+          {groups.length > 0 && (
+            <StepSection title="Finishing Options">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {groups.map((g, i) => (
+                  <Field key={`${g.group}-${i}`} label={g.group}>
+                    <Select value={chosen[i].key} onValueChange={(v) => setAddonSel((p) => ({ ...p, [g.group]: v }))}>
+                      <SelectTrigger className={triggerCls} aria-label={g.group}><SelectValue /></SelectTrigger>
+                      <SelectContent className="max-h-80">
+                        {g.options.map((o) => (
+                          <SelectItem key={o.key} value={o.key}>
+                            {o.label}{o.price ? <span className="ml-2 text-muted-foreground">{addonPriceLabel(o)}</span> : null}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                ))}
+              </div>
+            </StepSection>
+          )}
+
+          {turnarounds.length > 0 && (
+            <StepSection title="Turnaround Time" hint="Production time, before shipping">
+              <div role="radiogroup" aria-label="Turnaround time" className="grid gap-2 sm:grid-cols-2">
+                {turnarounds.map((t) => {
+                  const active = turnaround?.key === t.key;
+                  const base = quoteProductPrice(matrix, { ...config, turnaround: null });
+                  const withT = quoteProductPrice(matrix, { ...config, turnaround: t.key });
+                  const extra = base.ok && withT.ok ? Number((withT.total - base.total).toFixed(2)) : 0;
+                  return (
+                    <button key={t.key} type="button" role="radio" aria-checked={active} onClick={() => setTurnaroundKey(t.key)}
+                      className={cn("flex items-start gap-3 rounded-xl border p-3 text-left transition-colors",
+                        active ? "border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900 dark:border-zinc-100 dark:bg-zinc-900 dark:ring-zinc-100" : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-700 dark:hover:border-zinc-500")}>
+                      <span className={cn("mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border", active ? "border-zinc-900 dark:border-zinc-100" : "border-zinc-300 dark:border-zinc-600")}>
+                        {active && <span className="h-2 w-2 rounded-full bg-zinc-900 dark:bg-zinc-100" />}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold">{t.label}</span>
+                        <span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                          <Clock className="h-3 w-3" />Ships by {dayFmt(addBusinessDays(new Date(), businessDays(t.label, 4)))}
+                        </span>
+                      </span>
+                      <span className="text-xs font-medium tabular-nums">{extra > 0 ? `+${formatMoney(extra)}` : "Included"}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </StepSection>
+          )}
+        </StepCard>
+      )}
+
+      {step === 2 && (
+        <StepCard
+          eyebrow="Sets & shipping"
+          title="How should we get it to you?"
+          description={`This order is 1 set of ${qty.toLocaleString()} ${qty === 1 ? "piece" : "pieces"}. Need different artwork per set? Add each set to your cart separately.`}
+          step={2}
+          total={TOTAL_STEPS}
+          direction={direction}
+          footer={
+            <>
+              <div className="flex items-center justify-between gap-3">
+                <button type="button" className={outlinePill} onClick={() => go(1)}><ArrowLeft className="h-4 w-4" />Back</button>
+                <button type="button" className={primaryPill} onClick={() => go(3)}>Continue to Artwork<ArrowRight className="h-4 w-4" /></button>
+              </div>
+              {draftRow}
+            </>
+          }
+        >
+          <Field label="Shipping type">
+            <Select value={ship.value} onValueChange={(v) => setShipping(v as ShippingChoice["value"])}>
+              <SelectTrigger className={triggerCls} aria-label="Shipping type"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {shippingOpts.map((s) => (
+                  <SelectItem key={s.value} value={s.value}>{s.label}<span className="ml-2 text-muted-foreground">{s.priceLabel}</span></SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="mt-1.5 text-xs text-muted-foreground">{ship.description}</p>
+          </Field>
+
+          <div className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+            <dl className="space-y-2 text-sm">
+              <div className="flex justify-between"><dt className="text-muted-foreground">Subtotal</dt><dd className="tabular-nums">{formatMoney(subtotal)}</dd></div>
+              <div className="flex justify-between">
+                <dt className="text-muted-foreground">Shipping</dt>
+                <dd className="tabular-nums">{ship.price === 0 ? "Free" : "Quoted after order"}</dd>
+              </div>
+              <div className="flex justify-between border-t border-zinc-200 pt-2 text-base font-bold dark:border-zinc-800">
+                <dt>Total</dt><dd className="tabular-nums">{formatMoney(subtotal + (ship.price ?? 0))}</dd>
+              </div>
+            </dl>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Tax is calculated at checkout.{ship.price === null ? " Delivery charges for this option are quoted by our team after you order — nothing extra is charged online." : ""}
+            </p>
+          </div>
+
+          <Accordion type="single" collapsible className="rounded-xl border border-zinc-200 px-4 dark:border-zinc-800">
+            <AccordionItem value="summary" className="border-0">
+              <AccordionTrigger className="py-3 text-sm font-semibold">Product Options Summary</AccordionTrigger>
+              <AccordionContent>
+                <dl className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
+                  {summaryRows.map((r) => (
+                    <div key={r.label} className="flex justify-between gap-4 py-1.5">
+                      <dt className="text-muted-foreground">{r.label}</dt>
+                      <dd className="text-right font-medium">{r.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </AccordionContent>
+            </AccordionItem>
+          </Accordion>
+        </StepCard>
+      )}
+
+      {step === 3 && (
+        <StepCard
+          eyebrow="Artwork"
+          title="Upload Artwork"
+          description={sides.length === 2 ? "This product prints on both sides — upload a front and a back." : "This product prints on one side — upload your front artwork."}
+          step={3}
+          total={TOTAL_STEPS}
+          direction={direction}
+          footer={
+            <>
+              <div className="flex items-center justify-between gap-3">
+                <button type="button" className={outlinePill} onClick={() => go(2)}><ArrowLeft className="h-4 w-4" />Back</button>
+                <div className="flex items-center gap-3">
+                  <div className="hidden text-right sm:block">{priceBlock}</div>
+                  <button type="button" className={primaryPill} disabled={outOfStock || !quote.ok || !step3Ok} onClick={() => { setAttempted(true); handleAddToCart(); }}>
+                    <ShoppingCart className="h-4 w-4" />Add to cart
+                  </button>
+                </div>
+              </div>
+              {!step3Ok && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {anyUploading ? "Waiting for your upload to finish…" : "Upload your artwork, choose to upload it after purchase, or pick another option below."}
+                </p>
+              )}
+              {draftRow}
+            </>
+          }
+        >
+          <div className="space-y-3">
+            {sides.map((side) => (
+              <ArtworkSlot
+                key={side}
+                side={side}
+                state={slots[side]}
+                size={printSize}
+                signedIn={signedIn}
+                signInHref={`/login?redirect=${encodeURIComponent(`/shop/${product.slug}`)}`}
+                onSignIn={() => saveDraft(false)}
+                onFile={(f) => void handleFile(side, f)}
+                onClear={() => clearSlot(side)}
+              />
+            ))}
+          </div>
+
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+            <Checkbox checked={uploadLater} onCheckedChange={(v) => { setUploadLater(v === true); if (v === true) setAltMode(null); }} className="mt-0.5" />
+            <span>
+              <span className="block text-sm font-medium">I will upload my artwork after I complete my purchase</span>
+              <span className="block text-xs text-muted-foreground">We&apos;ll email you a link. Production starts once your file is approved.</span>
+            </span>
+          </label>
+
+          <StepSection title="Other ways to get artwork">
+            <div className={cn("grid gap-2", product.customizer_enabled ? "sm:grid-cols-2" : "")}>
+              {product.customizer_enabled && (
+                <div className={cn("rounded-xl border p-3", altMode === "design" ? "border-zinc-900 ring-1 ring-zinc-900 dark:border-zinc-100 dark:ring-zinc-100" : "border-zinc-200 dark:border-zinc-800")}>
+                  <div className="flex items-center gap-2 text-sm font-semibold"><Palette className="h-4 w-4" />Design Online</div>
+                  <p className="mt-1 text-xs text-muted-foreground">Add text, logos and layouts in our free browser designer.</p>
+                  <a href={designerHref} target="_blank" rel="noopener noreferrer"
+                    onClick={() => { setAltMode("design"); setUploadLater(false); }}
+                    className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold underline-offset-2 hover:underline">
+                    <ExternalLink className="h-3.5 w-3.5" />Launch designer
+                  </a>
+                </div>
+              )}
+              <div className={cn("rounded-xl border p-3", altMode === "hire" ? "border-zinc-900 ring-1 ring-zinc-900 dark:border-zinc-100 dark:ring-zinc-100" : "border-zinc-200 dark:border-zinc-800")}>
+                <div className="flex items-center gap-2 text-sm font-semibold"><UserCheck className="h-4 w-4" />Hire Designer</div>
+                <p className="mt-1 text-xs text-muted-foreground">One of our designers makes print-ready artwork for you. From $100/hr.</p>
+                <button type="button" onClick={() => { setAltMode("hire"); setUploadLater(false); setDesignerOpen(true); }}
+                  className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold underline-offset-2 hover:underline">
+                  Book a designer session →
+                </button>
+              </div>
+            </div>
+          </StepSection>
+
+          <a href="/resources" className="inline-block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">File prep guide →</a>
+        </StepCard>
+      )}
+
+      <DesignerBookingModal open={designerOpen} onClose={() => setDesignerOpen(false)} />
+    </div>
+  );
+}

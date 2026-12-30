@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Search, Star, ChevronDown, Sparkles } from "lucide-react";
+import { Search, ChevronDown, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const CATEGORIES = [
@@ -20,29 +20,19 @@ const CATEGORIES = [
 const SORT_OPTIONS = ["Most popular", "Newest", "A–Z"];
 
 const TEMPLATES = [
-  { id: 1, type: "Business Card", name: "Clean Minimal", badge: "Free", uses: 4820, rating: 4.9, color: "#f0fdf4", accent: "#16a34a" },
-  { id: 2, type: "Banner", name: "Grand Opening", badge: "Trending", uses: 3210, rating: 4.8, color: "#fff7ed", accent: "#ea580c" },
-  { id: 3, type: "Yard Sign", name: "Real Estate Pro", badge: "Premium", uses: 2890, rating: 4.9, color: "#eff6ff", accent: "#2563eb" },
-  { id: 4, type: "Poster", name: "Event Announcement", badge: "Free", uses: 5100, rating: 4.7, color: "#fdf4ff", accent: "#9333ea" },
-  { id: 5, type: "Business Card", name: "Bold Contrast", badge: "Premium", uses: 1940, rating: 4.8, color: "#0f172a", accent: "#a3e635" },
-  { id: 6, type: "Banner", name: "Sale Promotion", badge: "Free", uses: 6730, rating: 4.9, color: "#fef2f2", accent: "#dc2626" },
-  { id: 7, type: "Flyer", name: "Restaurant Menu", badge: "Trending", uses: 2440, rating: 4.6, color: "#fefce8", accent: "#ca8a04" },
-  { id: 8, type: "Event Signage", name: "Conference Backdrop", badge: "Premium", uses: 890, rating: 4.9, color: "#f0f9ff", accent: "#0284c7" },
-  { id: 9, type: "Business Card", name: "Rounded Soft", badge: "Free", uses: 7200, rating: 4.8, color: "#fdf4ff", accent: "#c026d3" },
-  { id: 10, type: "Yard Sign", name: "Political Campaign", badge: "Free", uses: 3670, rating: 4.7, color: "#eff6ff", accent: "#1d4ed8" },
-  { id: 11, type: "Banner", name: "Now Hiring", badge: "Free", uses: 4180, rating: 4.8, color: "#f0fdf4", accent: "#15803d" },
-  { id: 12, type: "Poster", name: "Concert Night", badge: "Trending", uses: 2960, rating: 4.9, color: "#1e1b4b", accent: "#818cf8" },
+  { id: 1, type: "Business Card", name: "Clean Minimal", badge: "Free", color: "#f0fdf4", accent: "#16a34a" },
+  { id: 2, type: "Banner", name: "Grand Opening", badge: "Trending", color: "#fff7ed", accent: "#ea580c" },
+  { id: 3, type: "Yard Sign", name: "Real Estate Pro", badge: "Premium", color: "#eff6ff", accent: "#2563eb" },
+  { id: 4, type: "Poster", name: "Event Announcement", badge: "Free", color: "#fdf4ff", accent: "#9333ea" },
+  { id: 5, type: "Business Card", name: "Bold Contrast", badge: "Premium", color: "#0f172a", accent: "#a3e635" },
+  { id: 6, type: "Banner", name: "Sale Promotion", badge: "Free", color: "#fef2f2", accent: "#dc2626" },
+  { id: 7, type: "Flyer", name: "Restaurant Menu", badge: "Trending", color: "#fefce8", accent: "#ca8a04" },
+  { id: 8, type: "Event Signage", name: "Conference Backdrop", badge: "Premium", color: "#f0f9ff", accent: "#0284c7" },
+  { id: 9, type: "Business Card", name: "Rounded Soft", badge: "Free", color: "#fdf4ff", accent: "#c026d3" },
+  { id: 10, type: "Yard Sign", name: "Political Campaign", badge: "Free", color: "#eff6ff", accent: "#1d4ed8" },
+  { id: 11, type: "Banner", name: "Now Hiring", badge: "Free", color: "#f0fdf4", accent: "#15803d" },
+  { id: 12, type: "Poster", name: "Concert Night", badge: "Trending", color: "#1e1b4b", accent: "#818cf8" },
 ];
-
-function Stars({ rating }: { rating: number }) {
-  return (
-    <div className="flex items-center gap-0.5">
-      {[1, 2, 3, 4, 5].map((i) => (
-        <Star key={i} className={cn("h-3 w-3", i <= Math.round(rating) ? "fill-amber-400 text-amber-400" : "text-zinc-300 dark:text-zinc-600")} />
-      ))}
-    </div>
-  );
-}
 
 function badgeClass(badge: string) {
   if (badge === "Free") return "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400";
@@ -149,14 +139,7 @@ export default function TemplatesPage() {
               </div>
               <div className="p-4">
                 <div className="mb-0.5 text-[11px] font-medium uppercase tracking-wide text-zinc-400">{t.type}</div>
-                <div className="mb-2 font-semibold text-zinc-900 dark:text-zinc-100 leading-tight">{t.name}</div>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <Stars rating={t.rating} />
-                    <span className="text-[11px] text-zinc-400">{t.rating}</span>
-                  </div>
-                  <span className="text-[11px] text-zinc-400">{t.uses.toLocaleString()} uses</span>
-                </div>
+                <div className="font-semibold text-zinc-900 dark:text-zinc-100 leading-tight">{t.name}</div>
               </div>
             </div>
           ))}

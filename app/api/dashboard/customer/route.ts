@@ -107,7 +107,7 @@ export async function GET(request: Request) {
       : Promise.resolve({ data: [], error: null }),
     adminClient
       .from("design_drafts")
-      .select("id, user_id, product_id, product_key, product_label, title, state, status, preview_svg, preview_image_url, order_id, order_item_id, notes, last_saved_at, created_at, updated_at, products(id, name, slug, category)")
+      .select("id, user_id, product_id, product_key, product_label, title, status, preview_svg, preview_image_url, order_id, order_item_id, notes, last_saved_at, created_at, updated_at, products(id, name, slug, category)")
       .eq("user_id", actorId)
       .order("last_saved_at", { ascending: false })
       .limit(50),

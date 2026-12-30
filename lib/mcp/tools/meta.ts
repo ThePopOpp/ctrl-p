@@ -17,9 +17,9 @@ export function registerAccountTools(server: McpServer, ctx: McpContext) {
       role: ctx.user.role,
       connected_app: ctx.user.clientId || null,
       access: ctx.user.admin
-        ? "full: read, create, update and delete every table; deletes, bulk changes and sends ask first"
+        ? "full: every table and every admin dashboard action (admin_actions_list); deletes, bulk changes, sends, refunds and paid AI ask first"
         : ctx.user.staff
-          ? "staff: read, create and update; deletes, bulk changes and user changes need an admin"
+          ? "staff: read, create and update, plus the dashboard actions your role has in the dashboard; deletes, bulk changes and user changes need an admin"
           : "none: this connector is for active Ctrl+P staff and admins",
     },
   }));

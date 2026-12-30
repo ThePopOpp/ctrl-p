@@ -1,7 +1,6 @@
 
 const STATS = [
   { value: "12,400+", label: "Projects completed" },
-  { value: "4.9/5", label: "Average rating" },
   { value: "7 years", label: "Serving Arizona" },
   { value: "342", label: "Vehicles wrapped" },
 ];
@@ -92,7 +91,7 @@ export default function AboutPage() {
       {/* Stats */}
       <section className="border-y border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/40 px-4 py-12">
         <div className="mx-auto max-w-4xl">
-          <div className="grid grid-cols-2 gap-8 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3">
             {STATS.map((s) => (
               <div key={s.label} className="text-center">
                 <div className="text-3xl font-bold text-zinc-900 dark:text-zinc-100">{s.value}</div>

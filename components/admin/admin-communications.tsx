@@ -1,72 +1,29 @@
-﻿"use client";
+"use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Bell,
-  Bot,
-  ChevronDown,
-  ChevronRight,
-  Circle,
-  Clock,
-  Disc,
-  Download,
-  FileText,
-  LogOut,
-  Mail,
-  MessageSquare,
-  Mic,
-  MicOff,
-  Moon,
-  Pause,
-  Phone,
-  PhoneCall,
-  PhoneIncoming,
-  PhoneMissed,
-  PhoneOff,
-  PhoneOutgoing,
-  Play,
-  RefreshCw,
-  Search,
-  Send,
-  Smartphone,
-  Sparkles,
-  Sun,
-  Trash2,
-  Users,
-  Voicemail,
-  X,
-} from "lucide-react";
+import { Bot, Circle, Clock, Disc, Download, FileText, Mail, MessageSquare, Mic, MicOff, Pause, Phone, PhoneCall, PhoneOff, RefreshCw, Search, Send, Smartphone, Sparkles, Trash2, Users, Voicemail, X } from "lucide-react";
 
 import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
-import { AdminNotificationBell } from "@/components/admin/admin-notification-bell";
-import { adminNavGroups, isAdminNavActive } from "@/lib/admin/navigation";
 import { AdminEmail } from "@/components/admin/admin-email";
 import { PhoneImportDialog } from "@/components/admin/phone-import-dialog";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { AdminShell } from "@/components/admin/shell/admin-shell";
+import {
+  CallsCollection,
+  CommsContactsCollection,
+  OnMount,
+  formatDuration,
+  formatPhone,
+  type ContactRow,
+  type TwilioCall,
+} from "@/components/admin/communications/comms-collections";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-
-type TwilioCall = {
-  sid: string;
-  to: string;
-  from: string;
-  status: string;
-  direction: string;
-  duration: string;
-  price: string | null;
-  priceUnit: string;
-  dateCreated: string;
-  startTime: string | null;
-  endTime: string | null;
-};
 
 type TwilioRecording = {
   sid: string;
@@ -78,15 +35,6 @@ type TwilioRecording = {
   audioUrl: string;
 };
 
-type ContactRow = {
-  id: string;
-  name: string;
-  email: string | null;
-  phone: string | null;
-  company: string | null;
-  source: "user" | "contact";
-};
-
 type DeviceStatus = "unregistered" | "registering" | "registered" | "error";
 type ActiveCallState = "idle" | "connecting" | "ringing" | "active" | "disconnecting";
 
@@ -94,51 +42,11 @@ type CommunicationsTab = "calls" | "sms" | "contacts" | "ai-voice" | "email";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function formatPhone(phone: string): string {
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length === 10) return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
-  if (digits.length === 11 && digits[0] === "1") return `(${digits.slice(1, 4)}) ${digits.slice(4, 7)}-${digits.slice(7)}`;
-  return phone;
-}
-
 // Normalize a phone number to its last 10 digits for reliable matching
 // across formats like "+14803527598", "14803527598", and "4803527598".
 function normalizeNumber(phone: string): string {
   const digits = (phone || "").replace(/\D/g, "");
   return digits.length > 10 ? digits.slice(-10) : digits;
-}
-
-function formatDuration(seconds: string | number): string {
-  const s = Number(seconds);
-  if (!s || isNaN(s)) return "--:--";
-  const m = Math.floor(s / 60);
-  const sec = s % 60;
-  return `${m}:${String(sec).padStart(2, "0")}`;
-}
-
-function formatDateTime(date: string | null): string {
-  if (!date) return "—";
-  return new Intl.DateTimeFormat("en-US", {
-    weekday: "short", month: "short", day: "numeric", year: "numeric",
-    hour: "numeric", minute: "2-digit",
-  }).format(new Date(date));
-}
-
-function formatDateShort(date: string | null): string {
-  if (!date) return "—";
-  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(new Date(date));
-}
-
-function formatEstCost(price: string | null): string {
-  if (!price) return "—";
-  const n = Math.abs(Number(price));
-  return `$${n.toFixed(4)}`;
-}
-
-async function handleSignOut() {
-  const db = getSupabaseBrowserClient();
-  if (db) await db.auth.signOut();
-  window.location.href = "/login";
 }
 
 async function getAdminToken(): Promise<string> {
@@ -149,43 +57,9 @@ async function getAdminToken(): Promise<string> {
   return token;
 }
 
-// ─── Status helpers ───────────────────────────────────────────────────────────
-
-function CallStatusBadge({ status }: { status: string }) {
-  const styles: Record<string, string> = {
-    completed: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-    "in-progress": "bg-blue-500/15 text-blue-700 dark:text-blue-300",
-    "no-answer": "bg-red-500/15 text-red-600 dark:text-red-400",
-    busy: "bg-orange-500/15 text-orange-700 dark:text-orange-300",
-    failed: "bg-red-500/15 text-red-600 dark:text-red-400",
-    canceled: "bg-secondary text-secondary-foreground",
-    queued: "bg-secondary text-secondary-foreground",
-    ringing: "bg-blue-500/15 text-blue-700 dark:text-blue-300",
-  };
-  const labels: Record<string, string> = {
-    "no-answer": "No Answer",
-    "in-progress": "In Progress",
-  };
-  return (
-    <Badge className={cn("text-[10px] px-1.5 py-0", styles[status] ?? "bg-secondary text-secondary-foreground")}>
-      {labels[status] ?? status.charAt(0).toUpperCase() + status.slice(1)}
-    </Badge>
-  );
-}
-
-function CallDirectionIcon({ direction, status }: { direction: string; status: string }) {
-  const isOut = direction.startsWith("outbound");
-  const missed = status === "no-answer" || status === "busy" || status === "failed";
-  if (missed) return <PhoneMissed className="h-4 w-4 text-red-500" />;
-  if (isOut) return <PhoneOutgoing className="h-4 w-4 text-blue-500" />;
-  return <PhoneIncoming className="h-4 w-4 text-emerald-500" />;
-}
-
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export function AdminCommunications() {
-  const pathname = usePathname();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
   const [activeTab, setActiveTab] = useState<CommunicationsTab>("calls");
 
@@ -207,11 +81,9 @@ export function AdminCommunications() {
 
   // Call history state
   const [calls, setCalls] = useState<TwilioCall[]>([]);
-  const [callsLoading, setCallsLoading] = useState(false);
+  const [callsLoading, setCallsLoading] = useState(true);
   const [historyTab, setHistoryTab] = useState<"calls" | "voicemail">("calls");
-  const [directionFilter, setDirectionFilter] = useState<"all" | "inbound" | "outbound">("all");
   const [numberFilter, setNumberFilter] = useState<string | null>(null);
-  const [expandedCallSid, setExpandedCallSid] = useState<string | null>(null);
   const [callRecordings, setCallRecordings] = useState<Record<string, TwilioRecording[]>>({});
   const [loadingRecordings, setLoadingRecordings] = useState<Record<string, boolean>>({});
   const [transcripts, setTranscripts] = useState<Record<string, string>>({});
@@ -226,6 +98,7 @@ export function AdminCommunications() {
 
   // Contacts state
   const [contacts, setContacts] = useState<ContactRow[]>([]);
+  const [contactsLoading, setContactsLoading] = useState(true);
   const [contactSearch, setContactSearch] = useState("");
   const [canPhoneImport, setCanPhoneImport] = useState(false);
   const [phoneImportOpen, setPhoneImportOpen] = useState(false);
@@ -430,12 +303,8 @@ export function AdminCommunications() {
     }
   }
 
-  async function toggleCallExpand(sid: string) {
-    if (expandedCallSid === sid) {
-      setExpandedCallSid(null);
-      return;
-    }
-    setExpandedCallSid(sid);
+  // Loads a call's recordings and notes (once) when its preview opens.
+  async function loadCallExtras(sid: string) {
     if (!callRecordings[sid] && !loadingRecordings[sid]) {
       setLoadingRecordings((prev) => ({ ...prev, [sid]: true }));
       try {
@@ -524,6 +393,7 @@ export function AdminCommunications() {
 
   // Contacts
   async function loadContacts() {
+    setContactsLoading(true);
     try {
       const token = await getAdminToken();
       const [usersRes, contactsRes] = await Promise.all([
@@ -551,7 +421,9 @@ export function AdminCommunications() {
         });
       }
       setContacts(rows);
-    } catch { /* silent */ }
+    } catch { /* silent */ } finally {
+      setContactsLoading(false);
+    }
   }
 
   // SMS send
@@ -616,94 +488,120 @@ export function AdminCommunications() {
     let list = calls;
     if (historyTab === "voicemail") {
       list = list.filter((c) => c.direction === "inbound" && ["no-answer", "completed"].includes(c.status));
-    } else if (directionFilter !== "all") {
-      list = list.filter((c) => (directionFilter === "outbound" ? callIsOutbound(c) : !callIsOutbound(c)));
     }
     if (numberFilter) {
       list = list.filter((c) => normalizeNumber(callOtherParty(c)) === numberFilter);
     }
     return list;
-  }, [calls, historyTab, directionFilter, numberFilter, callIsOutbound, callOtherParty]);
+  }, [calls, historyTab, numberFilter, callOtherParty]);
 
   const isCallActive = callState !== "idle";
 
-  // ─── Sidebar nav shared with other admin pages ──────────────────────────────
-  const orders = [] as { id: string }[];
-  const payments = [] as { id: string }[];
-  const messages = [] as { id: string }[];
+  // Recordings, transcripts and notes for a call's preview panel (loaded when it opens).
+  function renderCallDetail(call: TwilioCall) {
+    const recordings = callRecordings[call.sid] ?? [];
+    const loadingRec = loadingRecordings[call.sid];
+    return (
+      <div className="overflow-hidden rounded-xl border">
+        <OnMount run={() => loadCallExtras(call.sid)} />
+        {/* Recordings & Transcription */}
+        <div className="border-b bg-secondary/20 px-4 py-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Recordings</div>
+        {loadingRec && <div className="px-4 py-3 text-xs text-muted-foreground">Loading recordings...</div>}
+        {!loadingRec && recordings.length === 0 && (
+          <div className="px-4 py-2.5">
+            <p className="text-xs italic text-muted-foreground">No recording for this call.</p>
+          </div>
+        )}
+        {!loadingRec && recordings.map((rec) => (
+          <div key={rec.sid} className="border-b bg-background/30">
+            <div className="flex items-center gap-3 px-4 py-2.5">
+              <Disc className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <audio controls src={rec.audioUrl} className="h-7 flex-1" style={{ colorScheme: "dark" }} />
+              <span className="text-xs text-muted-foreground">{formatDuration(rec.duration)}</span>
+              <a href={rec.audioUrl} download={`recording-${rec.sid}.mp3`} className="grid h-6 w-6 place-items-center rounded-md border text-muted-foreground hover:text-foreground">
+                <Download className="h-3.5 w-3.5" />
+              </a>
+            </div>
+            <div className="border-t px-4 py-2.5">
+              {transcripts[rec.sid] ? (
+                <div>
+                  <div className="mb-1.5 flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 text-primary" />
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">AI Transcript</span>
+                  </div>
+                  <p className="text-sm leading-5 text-foreground/80">{transcripts[rec.sid]}</p>
+                </div>
+              ) : (
+                <button
+                  onClick={() => transcribeRecording(rec.sid)}
+                  disabled={transcribing[rec.sid]}
+                  className="flex items-center gap-1.5 rounded-lg border bg-secondary/30 px-3 py-1.5 text-xs font-medium hover:bg-accent disabled:opacity-60"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-primary" />
+                  {transcribing[rec.sid] ? "Transcribing..." : "Transcribe with AI"}
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+
+        {/* Notes */}
+        <div className="bg-background/20 px-4 py-3">
+          <div className="mb-2 flex items-center gap-1.5">
+            <FileText className="h-3.5 w-3.5 text-muted-foreground" />
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Call Notes</span>
+          </div>
+          {(callNotes[call.sid] ?? []).length > 0 && (
+            <div className="mb-2 space-y-1.5">
+              {(callNotes[call.sid] ?? []).map((n) => (
+                <div key={n.id} className="group flex items-start gap-2 rounded-lg border bg-secondary/30 px-3 py-2">
+                  <p className="flex-1 text-xs leading-5 text-foreground/90">{n.details.note}</p>
+                  <div className="flex shrink-0 items-center gap-1.5 opacity-0 transition-opacity group-hover:opacity-100">
+                    <span className="text-[10px] text-muted-foreground">
+                      {new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(n.created_at))}
+                    </span>
+                    <button
+                      onClick={() => deleteNote(call.sid, n.id)}
+                      disabled={deletingNote[n.id]}
+                      className="grid h-5 w-5 place-items-center rounded text-muted-foreground hover:text-red-500 disabled:opacity-40"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex gap-2">
+            <textarea
+              value={noteInput[call.sid] || ""}
+              onChange={(e) => setNoteInput((prev) => ({ ...prev, [call.sid]: e.target.value }))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveNote(call.sid);
+              }}
+              placeholder="Add a note... (⌘↵ to save)"
+              rows={2}
+              className="flex-1 resize-none rounded-lg border bg-background px-3 py-2 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+            />
+            <button
+              onClick={() => saveNote(call.sid)}
+              disabled={savingNote[call.sid] || !(noteInput[call.sid] || "").trim()}
+              className="shrink-0 self-end rounded-lg border bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
+            >
+              {savingNote[call.sid] ? "Saving..." : "Save"}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+
 
   return (
-    <div className={cn(theme === "dark" && "dark")}>
-      <div className="min-h-screen bg-background text-foreground">
-        {/* Sidebar */}
-        <aside className="fixed inset-y-0 left-0 z-20 hidden w-[238px] border-r bg-card/95 px-3 py-3 lg:block">
-          <div className="mb-[45px] px-2 pt-[5px]">
-            <a href="/admin">
-              <img src="/logos/logo-light-lime.svg" alt="ControlP.io" className="h-auto w-[125px] dark:hidden" />
-              <img src="/logos/logo-darkgreen-lime.svg" alt="ControlP.io" className="hidden h-auto w-[125px] dark:block" />
-            </a>
-          </div>
-          <nav className="space-y-4">
-            {adminNavGroups.map((group) => (
-              <div key={group.label}>
-                {group.label !== "Main" && (
-                  <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>
-                )}
-                <div className="space-y-0.5">
-                  {group.items.map(([label, Icon, href]) => (
-                    <Link
-                      href={href}
-                      key={label}
-                      className={cn(
-                        "flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                        isAdminNavActive(label, pathname) && "bg-accent font-medium text-accent-foreground",
-                      )}
-                    >
-                      <Icon className="h-4 w-4" />
-                      {label}
-                      {label === "Orders" && orders.length > 0 && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{orders.length}</Badge>}
-                      {label === "Payments" && payments.length > 0 && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{payments.length}</Badge>}
-                      {label === "Messages" && messages.length > 0 && <Badge className="ml-auto h-5 bg-red-500/10 px-1.5 text-[10px] text-red-600 dark:text-red-300">{messages.length}</Badge>}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </nav>
-          <div className="absolute bottom-3 left-3 right-3">
-            <div className="mb-3 border-t border-border" />
-            <div className="flex items-center gap-2 rounded-lg border bg-background/60 p-2">
-              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold">JW</div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-medium">Jeremy Waters</div>
-                <div className="truncate text-[10px] text-muted-foreground">Owner - Super Admin</div>
-              </div>
-              <button onClick={handleSignOut} aria-label="Sign out" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
-                <LogOut className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        </aside>
-
-        {/* Header */}
-        <header className="sticky top-0 z-10 border-b bg-background/90 backdrop-blur lg:pl-[238px]">
-          <div className="flex h-12 items-center gap-3 px-5">
-            <div className="hidden items-center gap-2 text-xs text-muted-foreground md:flex">
-              <span>Super Admin</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-              <span className="font-medium text-foreground">Communications</span>
-            </div>
-            <div className="ml-auto flex items-center gap-2">
-              <AdminNotificationBell />
-              <Button variant="outline" size="icon" aria-label="Toggle theme" className="h-8 w-8" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-                {theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-              </Button>
-            </div>
-          </div>
-        </header>
-
-        {/* Main */}
-        <main className="px-4 py-5 lg:pl-[258px] lg:pr-6">
+    <AdminShell crumb={["Communications"]}>
+      {() => (
+        <>
           {authState === "checking" && (
             <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>
           )}
@@ -975,34 +873,6 @@ export function AdminCommunications() {
                       </div>
                     </div>
 
-                    {/* Direction filter: All / Inbound / Outbound */}
-                    {historyTab === "calls" && (
-                      <div className="mb-3 flex items-center gap-1.5">
-                        {([
-                          ["all", "All", null],
-                          ["inbound", "Inbound", PhoneIncoming],
-                          ["outbound", "Outbound", PhoneOutgoing],
-                        ] as const).map(([key, label, Icon]) => {
-                          const isActive = directionFilter === key;
-                          return (
-                            <button
-                              key={key}
-                              onClick={() => setDirectionFilter(key)}
-                              className={cn(
-                                "flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
-                                isActive
-                                  ? "border-primary bg-primary/10 text-primary"
-                                  : "border-border bg-secondary/30 text-muted-foreground hover:bg-accent hover:text-foreground",
-                              )}
-                            >
-                              {Icon && <Icon className="h-3.5 w-3.5" />}
-                              {label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-
                     {/* Active number filter */}
                     {numberFilter && (
                       <div className="mb-3 flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
@@ -1019,240 +889,26 @@ export function AdminCommunications() {
                     )}
 
                     {/* Call list */}
-                    <div className="space-y-2">
-                      {callsLoading && !calls.length && (
-                        Array.from({ length: 4 }).map((_, i) => (
-                          <div key={i} className="h-16 animate-pulse rounded-xl bg-secondary" />
-                        ))
-                      )}
-                      {!callsLoading && !visibleCalls.length && (
-                        <Card>
-                          <CardContent className="p-8 text-center text-muted-foreground">
-                            {numberFilter
-                              ? `No ${historyTab === "voicemail" ? "voicemail" : "calls"} with ${formatPhone(numberFilter)}.`
-                              : historyTab === "voicemail" ? "No voicemail messages." : "No call history yet."}
-                          </CardContent>
-                        </Card>
-                      )}
-                      {visibleCalls.map((call) => {
-                        const isExpanded = expandedCallSid === call.sid;
-                        const recordings = callRecordings[call.sid] ?? [];
-                        const loadingRec = loadingRecordings[call.sid];
-                        const isOutbound = callIsOutbound(call);
-                        const displayNumber = callOtherParty(call);
-                        const hasRecording = isExpanded && recordings.length > 0;
-
-                        return (
-                          <Card key={call.sid} className={cn("overflow-hidden transition-shadow", isExpanded && "ring-1 ring-primary/20")}>
-                            {/* Call row header */}
-                            <button
-                              onClick={() => toggleCallExpand(call.sid)}
-                              className="flex w-full items-center gap-3 p-3 hover:bg-accent/40 transition-colors text-left"
-                            >
-                              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full border bg-secondary/50">
-                                <CallDirectionIcon direction={isOutbound ? "outbound" : "inbound"} status={call.status} />
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span
-                                    role="button"
-                                    tabIndex={0}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      const digits = normalizeNumber(displayNumber);
-                                      setNumberFilter((prev) => (prev === digits ? null : digits));
-                                    }}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter" || e.key === " ") {
-                                        e.preventDefault();
-                                        e.stopPropagation();
-                                        const digits = normalizeNumber(displayNumber);
-                                        setNumberFilter((prev) => (prev === digits ? null : digits));
-                                      }
-                                    }}
-                                    className="font-semibold text-sm cursor-pointer rounded hover:text-primary hover:underline underline-offset-2"
-                                    title="Show only calls with this number"
-                                  >
-                                    {formatPhone(displayNumber)}
-                                  </span>
-                                  <CallStatusBadge status={call.status} />
-                                  {recordings.length > 0 && (
-                                    <Badge className="bg-purple-500/15 text-purple-700 dark:text-purple-300 text-[10px] px-1.5 py-0">
-                                      <Play className="mr-0.5 h-2.5 w-2.5 inline" />Recorded
-                                    </Badge>
-                                  )}
-                                </div>
-                                <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
-                                  <Clock className="h-3 w-3" />
-                                  <span>{formatDuration(call.duration)}</span>
-                                </div>
-                              </div>
-                              <div className="shrink-0 flex items-center gap-2">
-                                <span className="text-xs text-muted-foreground">{formatDateShort(call.dateCreated)}</span>
-                                <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", isExpanded && "rotate-180")} />
-                              </div>
-                            </button>
-
-                            {/* Expanded details */}
-                            {isExpanded && (
-                              <div className="border-t bg-secondary/10">
-                                <div className="grid grid-cols-4 gap-4 px-4 py-3">
-                                  <div>
-                                    <div className="text-[10px] text-muted-foreground uppercase tracking-wide">Direction</div>
-                                    <div className="text-sm font-medium mt-0.5">
-                                      {isOutbound ? "Outbound" : "Inbound"}
-                                    </div>
-                                  </div>
-                                  <div>
-                                    <div className="text-[10px] text-muted-foreground uppercase tracking-wide">Duration</div>
-                                    <div className="text-sm font-medium mt-0.5">{formatDuration(call.duration)}</div>
-                                  </div>
-                                  <div>
-                                    <div className="text-[10px] text-muted-foreground uppercase tracking-wide">Date &amp; Time</div>
-                                    <div className="text-sm font-medium mt-0.5">{formatDateTime(call.dateCreated)}</div>
-                                  </div>
-                                  <div>
-                                    <div className="text-[10px] text-muted-foreground uppercase tracking-wide">Est. Cost</div>
-                                    <div className="text-sm font-medium mt-0.5 text-emerald-600 dark:text-emerald-400">
-                                      {formatEstCost(call.price)}
-                                    </div>
-                                  </div>
-                                </div>
-
-                                {/* Dial back quick action */}
-                                <div className="flex items-center gap-2 px-4 pb-3">
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-7 gap-1.5 text-xs"
-                                    onClick={() => {
-                                      setActiveTab("calls");
-                                      setDialInput(displayNumber);
-                                    }}
-                                  >
-                                    <Phone className="h-3 w-3" />Call back
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-7 gap-1.5 text-xs"
-                                    onClick={() => {
-                                      setActiveTab("sms");
-                                      setSmsTo(displayNumber);
-                                    }}
-                                  >
-                                    <MessageSquare className="h-3 w-3" />SMS
-                                  </Button>
-                                </div>
-
-                                {/* Recordings & Transcription */}
-                                {loadingRec && (
-                                  <div className="border-t px-4 py-3 text-xs text-muted-foreground">Loading recordings...</div>
-                                )}
-                                {!loadingRec && recordings.length === 0 && (
-                                  <div className="border-t px-4 py-2.5">
-                                    <p className="text-xs text-muted-foreground italic">No recording for this call.</p>
-                                  </div>
-                                )}
-                                {!loadingRec && recordings.map((rec) => (
-                                  <div key={rec.sid} className="border-t bg-background/30">
-                                    <div className="flex items-center gap-3 px-4 py-2.5">
-                                      <Disc className="h-4 w-4 shrink-0 text-muted-foreground" />
-                                      <audio
-                                        controls
-                                        src={rec.audioUrl}
-                                        className="h-7 flex-1"
-                                        style={{ colorScheme: "dark" }}
-                                      />
-                                      <span className="text-xs text-muted-foreground">{formatDuration(rec.duration)}</span>
-                                      <a
-                                        href={rec.audioUrl}
-                                        download={`recording-${rec.sid}.mp3`}
-                                        className="grid h-6 w-6 place-items-center rounded-md border text-muted-foreground hover:text-foreground"
-                                      >
-                                        <Download className="h-3.5 w-3.5" />
-                                      </a>
-                                    </div>
-                                    <div className="border-t px-4 py-2.5">
-                                      {transcripts[rec.sid] ? (
-                                        <div>
-                                          <div className="mb-1.5 flex items-center gap-1.5">
-                                            <Sparkles className="h-3.5 w-3.5 text-primary" />
-                                            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">AI Transcript</span>
-                                          </div>
-                                          <p className="text-sm leading-5 text-foreground/80">{transcripts[rec.sid]}</p>
-                                        </div>
-                                      ) : (
-                                        <button
-                                          onClick={() => transcribeRecording(rec.sid)}
-                                          disabled={transcribing[rec.sid]}
-                                          className="flex items-center gap-1.5 rounded-lg border bg-secondary/30 px-3 py-1.5 text-xs font-medium hover:bg-accent disabled:opacity-60"
-                                        >
-                                          <Sparkles className="h-3.5 w-3.5 text-primary" />
-                                          {transcribing[rec.sid] ? "Transcribing..." : "Transcribe with AI"}
-                                        </button>
-                                      )}
-                                    </div>
-                                  </div>
-                                ))}
-
-                                {/* Notes */}
-                                <div className="border-t bg-background/20 px-4 py-3">
-                                  <div className="mb-2 flex items-center gap-1.5">
-                                    <FileText className="h-3.5 w-3.5 text-muted-foreground" />
-                                    <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Call Notes</span>
-                                  </div>
-
-                                  {/* Saved notes */}
-                                  {(callNotes[call.sid] ?? []).length > 0 && (
-                                    <div className="mb-2 space-y-1.5">
-                                      {(callNotes[call.sid] ?? []).map((n) => (
-                                        <div key={n.id} className="group flex items-start gap-2 rounded-lg border bg-secondary/30 px-3 py-2">
-                                          <p className="flex-1 text-xs leading-5 text-foreground/90">{n.details.note}</p>
-                                          <div className="flex shrink-0 items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                                            <span className="text-[10px] text-muted-foreground">
-                                              {new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(n.created_at))}
-                                            </span>
-                                            <button
-                                              onClick={() => deleteNote(call.sid, n.id)}
-                                              disabled={deletingNote[n.id]}
-                                              className="grid h-5 w-5 place-items-center rounded text-muted-foreground hover:text-red-500 disabled:opacity-40"
-                                            >
-                                              <Trash2 className="h-3 w-3" />
-                                            </button>
-                                          </div>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-
-                                  {/* New note input */}
-                                  <div className="flex gap-2">
-                                    <textarea
-                                      value={noteInput[call.sid] || ""}
-                                      onChange={(e) => setNoteInput((prev) => ({ ...prev, [call.sid]: e.target.value }))}
-                                      onKeyDown={(e) => {
-                                        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveNote(call.sid);
-                                      }}
-                                      placeholder="Add a note... (⌘↵ to save)"
-                                      rows={2}
-                                      className="flex-1 resize-none rounded-lg border bg-background px-3 py-2 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-                                    />
-                                    <button
-                                      onClick={() => saveNote(call.sid)}
-                                      disabled={savingNote[call.sid] || !(noteInput[call.sid] || "").trim()}
-                                      className="shrink-0 self-end rounded-lg border bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
-                                    >
-                                      {savingNote[call.sid] ? "Saving..." : "Save"}
-                                    </button>
-                                  </div>
-                                </div>
-                              </div>
-                            )}
-                          </Card>
-                        );
-                      })}
-                    </div>
+                    <CallsCollection
+                      key={historyTab}
+                      calls={visibleCalls}
+                      loading={callsLoading}
+                      onRetry={() => loadCalls(historyTab === "voicemail")}
+                      isOutbound={callIsOutbound}
+                      otherParty={callOtherParty}
+                      recorded={(sid) => (callRecordings[sid] ?? []).length > 0}
+                      renderDetail={renderCallDetail}
+                      onCallBack={(number) => { setActiveTab("calls"); setDialInput(number); }}
+                      onSms={(number) => { setActiveTab("sms"); setSmsTo(number); }}
+                      onOnlyNumber={(number) => setNumberFilter(normalizeNumber(number))}
+                      noun={historyTab === "voicemail" ? ["voicemail", "voicemails"] : ["call", "calls"]}
+                      storageKey={historyTab === "voicemail" ? "admin-comms-voicemail" : "admin-comms-calls"}
+                      empty={
+                        numberFilter
+                          ? `No ${historyTab === "voicemail" ? "voicemail" : "calls"} with ${formatPhone(numberFilter)}.`
+                          : historyTab === "voicemail" ? "No voicemail messages." : "No call history yet."
+                      }
+                    />
                   </div>
                 </div>
               )}
@@ -1326,35 +982,17 @@ export function AdminCommunications() {
               {/* ─── CONTACTS TAB ─── */}
               {activeTab === "contacts" && (
                 <div>
-                  <div className="mb-4 flex items-center justify-between">
-                    <div className="relative w-72">
-                      <Search className="absolute left-3 top-2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        className="h-8 pl-9 text-xs"
-                        placeholder="Search contacts..."
-                        value={contactSearch}
-                        onChange={(e) => setContactSearch(e.target.value)}
-                      />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {canPhoneImport && (
-                        <Button variant="outline" size="sm" onClick={() => { setPhoneImportAuto(false); setPhoneImportOpen(true); }} className="gap-1.5 text-xs h-8">
-                          <Smartphone className="h-3.5 w-3.5" />From phone
-                        </Button>
-                      )}
-                      <Button variant="outline" size="sm" onClick={loadContacts} className="gap-1.5 text-xs h-8">
-                        <RefreshCw className="h-3.5 w-3.5" />Refresh
+                  <CommsContactsCollection
+                    contacts={contacts}
+                    loading={contactsLoading}
+                    onRetry={() => void loadContacts()}
+                    onCall={(phone) => { setActiveTab("calls"); setDialInput(phone); }}
+                    onSms={(phone) => { setActiveTab("sms"); setSmsTo(phone); }}
+                    toolbar={canPhoneImport ? (
+                      <Button variant="outline" size="sm" onClick={() => { setPhoneImportAuto(false); setPhoneImportOpen(true); }} className="h-9 gap-1.5 text-xs">
+                        <Smartphone className="h-3.5 w-3.5" />From phone
                       </Button>
-                    </div>
-                  </div>
-                  <ContactSearchList
-                    contacts={filteredContacts}
-                    search={contactSearch}
-                    onSearchChange={setContactSearch}
-                    onCallContact={(phone) => { setActiveTab("calls"); setDialInput(phone); }}
-                    onSmsContact={(phone) => { setActiveTab("sms"); setSmsTo(phone); }}
-                    onEmailContact={() => {}}
-                    showFull
+                    ) : undefined}
                   />
                   {canPhoneImport && (
                     <PhoneImportDialog
@@ -1382,9 +1020,9 @@ export function AdminCommunications() {
               )}
             </>
           )}
-        </main>
-      </div>
-    </div>
+        </>
+      )}
+    </AdminShell>
   );
 }
 

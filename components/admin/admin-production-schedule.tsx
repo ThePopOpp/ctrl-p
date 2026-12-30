@@ -1,16 +1,11 @@
-﻿"use client";
+"use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import type { PointerEvent } from "react";
-import { Ban, Bell, Calendar, CalendarClock, Camera, CheckCircle2, ChevronLeft, ChevronRight, Download, Eye, EyeOff, FileText, Flag, GripVertical, Link2, Moon, Package, Pencil, Plus, Search, StickyNote, Sun, Trash2, UserPlus, Users, Video } from "lucide-react";
-import { LogOut } from "lucide-react";
+import { Ban, Calendar, CalendarClock, CalendarRange, ListChecks, Camera, CheckCircle2, ChevronLeft, ChevronRight, Download, Eye, EyeOff, FileText, Flag, GripVertical, Link2, Package, Pencil, Plus, Search, StickyNote, Trash2, UserPlus, Users, Video } from "lucide-react";
 
 import { getCurrentAdminProfile, loadAdminDashboardData } from "@/lib/admin/admin-api";
-import { AdminNotificationBell } from "@/components/admin/admin-notification-bell";
-import { adminNavGroups, isAdminNavActive } from "@/lib/admin/navigation";
 import type { AdminDashboardData, AdminUser, Order, OrderItem, Product, ProductionJob } from "@/lib/admin/types";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
@@ -23,93 +18,24 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-
-type ScheduleItem = {
-  source_type?: "schedule" | "appointment";
-  id: string;
-  order_id: string | null;
-  order_item_id: string | null;
-  production_job_id: string | null;
-  product_id: string | null;
-  customer_id: string | null;
-  schedule_group_id: string | null;
-  project_name: string | null;
-  workflow_template_slug: string | null;
-  workflow_template_name: string | null;
-  hidden_from_schedule: boolean;
-  parent_item_id: string | null;
-  title: string;
-  description: string | null;
-  item_type: string;
-  phase: string | null;
-  status: string;
-  priority: string;
-  assigned_to_user_id: string | null;
-  assigned_department: string | null;
-  start_date: string | null;
-  start_offset_minutes: number | null;
-  end_date: string | null;
-  due_date: string | null;
-  estimated_duration_days: number | string | null;
-  progress_percent: number | null;
-  customer_visible: boolean;
-  internal_only: boolean;
-  is_blocked: boolean;
-  blocker_type: string | null;
-  blocker_reason: string | null;
-  artwork_review_status: string | null;
-  proof_status: string | null;
-  production_status: string | null;
-  sort_order: number | null;
-  internal_notes: string | null;
-  customer_notes: string | null;
-  created_at: string | null;
-  updated_at: string | null;
-  orders?: {
-    id: string;
-    order_number: string | null;
-    company: string | null;
-    customer_email: string | null;
-    customer_phone: string | null;
-    status: string | null;
-    production_status: string | null;
-    payment_status: string | null;
-    due_at: string | null;
-  } | null;
-  order_items?: {
-    id: string;
-    quantity: number | null;
-    products?: { id: string; name: string | null; category: string | null } | null;
-  } | null;
-  products?: { id: string; name: string | null; category: string | null; product_type?: string | null } | null;
-  users?: { id: string; full_name: string | null; email: string | null; phone?: string | null; company?: string | null } | null;
-  assignee?: { id: string; full_name: string | null; email: string | null; role: string | null } | null;
-  production_jobs?: { id: string; status: string | null; station: string | null; due_at: string | null } | null;
-  appointment?: BookingAppointment | null;
-};
-
-type BookingAppointment = {
-  id: string;
-  appointment_type_id: string | null;
-  customer_id: string | null;
-  assigned_staff_id: string | null;
-  related_order_id: string | null;
-  related_job_id: string | null;
-  title: string;
-  customer_first_name: string | null;
-  customer_last_name: string | null;
-  customer_email: string | null;
-  customer_phone: string | null;
-  company_name: string | null;
-  start_time: string;
-  end_time: string;
-  timezone: string | null;
-  status: string;
-  location_type: string;
-  customer_notes: string | null;
-  internal_notes: string | null;
-  booking_appointment_types?: { name: string | null; color: string | null } | null;
-};
+import { AdminShell } from "@/components/admin/shell/admin-shell";
+import { StatCards } from "@/components/admin/shell/stat-cards";
+import { bulkMessage, forEachRow } from "@/components/admin/production/csv";
+import { ScheduleItemsCollection, type ScheduleItemPatch } from "@/components/admin/production-schedule/schedule-items-collection";
+import {
+  departments,
+  formatDate,
+  human,
+  itemTypeLabel,
+  itemTypes,
+  phases,
+  priorities,
+  priorityTone,
+  statuses,
+  statusTone,
+  type BookingAppointment,
+  type ScheduleItem,
+} from "@/components/admin/production-schedule/schedule-model";
 
 type ScheduleDependency = {
   id: string;
@@ -185,11 +111,6 @@ type SchedulePayload = {
 };
 
 const staffRoles = new Set(["super_admin", "admin", "employee", "staff", "production_manager", "designer", "installer", "customer_support", "vendor"]);
-const itemTypes = ["phase", "task", "milestone", "approval", "artwork_review", "proof", "production_step", "qc_check", "delivery", "installation", "customer_action"];
-const statuses = ["not_started", "in_progress", "waiting_on_customer", "waiting_on_artwork", "waiting_on_proof_approval", "waiting_on_materials", "waiting_on_vendor", "needs_internal_review", "needs_customer_review", "ready_for_production", "in_production", "quality_check", "completed", "approved", "reopened", "blocked", "on_hold"];
-const priorities = ["low", "normal", "high", "rush", "critical", "blocking_production", "blocking_delivery_install"];
-const phases = ["Intake / Quote", "Artwork / Design", "File Review", "Proofing / Approval", "Materials / Procurement", "Pre-Production", "Print Production", "Fabrication", "Finishing", "Quality Check", "Packaging", "Pickup / Shipping / Delivery", "Installation", "Customer Sign-Off", "Closeout"];
-const departments = ["Design", "Prepress", "Production", "Print", "Embroidery", "Screen Printing", "DTF / DTG", "Vinyl", "Fabrication", "QC", "Shipping", "Install", "Customer Support"];
 const views = ["Overview", "Gantt Timeline", "List", "Table", "Kanban", "Calendar", "Project Templates", "Tasks", "Milestones", "Approvals", "Install / Delivery", "Blocked Items"];
 type ProjectSortMode = "recent" | "oldest";
 type AppointmentTimelineFilter = "include" | "only" | "hide";
@@ -249,17 +170,8 @@ type ScheduleProjectGroup = {
   productLabel: string;
 };
 
-function human(value: string | null | undefined) {
-  return String(value || "none").replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
 function slugify(value: string | null | undefined) {
   return String(value || "schedule-item").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || "schedule-item";
-}
-
-function formatDate(value: string | null | undefined) {
-  if (!value) return "Not set";
-  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(`${value}T12:00:00`));
 }
 
 function dateInput(value: string | null | undefined) {
@@ -334,27 +246,6 @@ function durationDays(item: ScheduleItem, start: string, end: string) {
   const explicit = Number(item.estimated_duration_days || 0);
   if (Number.isFinite(explicit) && explicit > 0) return explicit;
   return daysBetween(start, end) + 1;
-}
-
-function statusTone(status: string) {
-  if (["completed", "approved"].includes(status)) return "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
-  if (["blocked", "on_hold", "reopened"].includes(status)) return "border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-300";
-  if (status.startsWith("waiting_on") || status.includes("review")) return "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-300";
-  if (["in_progress", "ready_for_production", "in_production", "quality_check"].includes(status)) return "border-primary/20 bg-primary/15 text-lime-800 dark:text-lime-200";
-  return "border-border bg-secondary text-secondary-foreground";
-}
-
-function priorityTone(priority: string) {
-  if (["critical", "blocking_production", "blocking_delivery_install"].includes(priority)) return "border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-300";
-  if (["rush", "high"].includes(priority)) return "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-300";
-  if (priority === "low") return "border-sky-500/20 bg-sky-500/10 text-sky-700 dark:text-sky-300";
-  return "border-border bg-secondary text-secondary-foreground";
-}
-
-function itemTypeLabel(item: ScheduleItem) {
-  if (item.source_type === "appointment") return "Appointment";
-  if (item.item_type === "production_step" && item.assigned_department) return item.assigned_department;
-  return human(item.item_type);
 }
 
 function appointmentStatusToScheduleStatus(status: string) {
@@ -671,15 +562,8 @@ async function apiFormData<T>(url: string, form: FormData): Promise<T> {
   return payload as T;
 }
 
-async function handleSignOut() {
-  const db = getSupabaseBrowserClient();
-  if (db) await db.auth.signOut();
-  window.location.href = "/login";
-}
 
 export function AdminProductionSchedule() {
-  const pathname = usePathname();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
   const [data, setData] = useState<AdminDashboardData | null>(null);
   const [items, setItems] = useState<ScheduleItem[]>([]);
@@ -702,6 +586,19 @@ export function AdminProductionSchedule() {
   const [createInitialPayload, setCreateInitialPayload] = useState<SchedulePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+  // "schedule" is the Gantt / project UI below; "items" lists every item in a CollectionView.
+  const [layout, setLayoutState] = useState<"schedule" | "items">(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("layout") === "items" ? "items" : "schedule",
+  );
+
+  function setLayout(next: "schedule" | "items") {
+    setLayoutState(next);
+    const params = new URLSearchParams(window.location.search);
+    if (next === "items") params.set("layout", "items");
+    else params.delete("layout");
+    const search = params.toString();
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
+  }
 
   async function refresh(openItemId?: string) {
     const emptyRelations: ScheduleRelationsResponse = { participants: [], vendors: [], attachments: [], materials: [], events: [] };
@@ -935,6 +832,27 @@ export function AdminProductionSchedule() {
     await updateTaskAction(item, { status, is_blocked: status === "blocked" }, `Moved "${item.title}" to ${human(status)}.`);
   }
 
+  // Items layout: save a change on many items, keeping each item's other fields.
+  async function patchItems(rows: ScheduleItem[], patch: ScheduleItemPatch | ((item: ScheduleItem) => ScheduleItemPatch), verb: string) {
+    const changeOf = (item: ScheduleItem) => (typeof patch === "function" ? patch(item) : patch);
+    setItems((list) => list.map((item) => (rows.some((row) => row.id === item.id) ? { ...item, ...changeOf(item) } : item)));
+    const result = await forEachRow(rows, (item) =>
+      apiJson<{ item: ScheduleItem }>("/api/admin/production-schedule", {
+        method: "PATCH",
+        body: JSON.stringify({ ...payloadFromItem(item), ...changeOf(item) }),
+      }),
+    );
+    await refresh().catch(() => undefined);
+    return bulkMessage(result, verb, ["item", "items"]);
+  }
+
+  async function deleteItems(rows: ScheduleItem[]) {
+    const result = await forEachRow(rows, (item) => apiJson("/api/admin/production-schedule", { method: "DELETE", body: JSON.stringify({ id: item.id }) }));
+    setSelectedItem(null);
+    await refresh().catch(() => undefined);
+    return bulkMessage(result, "Deleted", ["item", "items"]);
+  }
+
   async function createScheduleRelation(item: ScheduleItem, relation: ScheduleRelationPayload) {
     await apiJson<{ relation: unknown }>("/api/admin/production-schedule/relations", {
       method: "POST",
@@ -1131,69 +1049,9 @@ export function AdminProductionSchedule() {
   }
 
   return (
-    <div className={cn(theme === "dark" && "dark")}>
-      <div className="min-h-screen bg-background text-foreground">
-        <aside className="fixed inset-y-0 left-0 z-20 hidden w-[238px] border-r bg-card/95 px-3 py-3 lg:block">
-          <div className="mb-[45px] px-2 pt-[5px]">
-            <a href="/admin">
-              <img src="/logos/logo-light-lime.svg" alt="ControlP.io" className="h-auto w-[125px] dark:hidden" />
-              <img src="/logos/logo-darkgreen-lime.svg" alt="ControlP.io" className="hidden h-auto w-[125px] dark:block" />
-            </a>
-          </div>
-          <nav className="space-y-4">
-            {adminNavGroups.map((group) => (
-              <div key={group.label}>
-                {group.label !== "Main" && <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>}
-                <div className="space-y-0.5">
-                  {group.items.map(([label, Icon, href]) => (
-                    <Link
-                      href={href}
-                      key={label}
-                      className={cn("flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground", isAdminNavActive(label, pathname) && "bg-accent font-medium text-accent-foreground")}
-                    >
-                      <Icon className="h-4 w-4" />
-                      {label}
-                      {label === "Orders" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{orders.length}</Badge>}
-                      {label === "Production Schedule" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{activeItems.length}</Badge>}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </nav>
-
-          <div className="absolute bottom-3 left-3 right-3">
-            <div className="mb-3 border-t border-border" />
-            <div className="flex items-center gap-2 rounded-lg border bg-background/60 p-2">
-              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold">JW</div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-medium">Jeremy Waters</div>
-                <div className="truncate text-[10px] text-muted-foreground">Owner - Super Admin</div>
-              </div>
-              <button onClick={handleSignOut} aria-label="Sign out" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><LogOut className="h-3.5 w-3.5" /></button>
-            </div>
-          </div>
-        </aside>
-
-        <header className="sticky top-0 z-10 border-b bg-background/90 backdrop-blur lg:pl-[238px]">
-          <div className="flex h-12 items-center gap-3 px-5">
-            <div className="hidden items-center gap-2 text-xs text-muted-foreground md:flex">
-              <span>Super Admin</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-              <span className="font-medium text-foreground">Production Schedule</span>
-            </div>
-            <div className="ml-auto flex items-center gap-2">
-              <div className="relative hidden w-[420px] md:block">
-                <Search className="absolute left-3 top-2 h-4 w-4 text-muted-foreground" />
-                <Input className="h-8 rounded-lg pl-9 text-xs" placeholder="Search schedule, orders, customers, products..." value={query} onChange={(event) => setQuery(event.target.value)} />
-              </div>
-              <AdminNotificationBell />
-              <Button variant="outline" size="icon" aria-label="Toggle theme" className="h-8 w-8" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}</Button>
-            </div>
-          </div>
-        </header>
-
-        <main className="px-4 py-5 lg:pl-[258px] lg:pr-6">
+    <AdminShell crumb={["Production Schedule"]} search={<div className="relative hidden w-[260px] md:block xl:w-[420px]"><Search className="absolute left-3 top-2 h-4 w-4 text-muted-foreground" /><Input className="h-8 rounded-lg pl-9 text-xs" placeholder="Search schedule, orders, customers, products..." value={query} onChange={(event) => setQuery(event.target.value)} /></div>}>
+      {() => (
+        <>
           {authState === "checking" && <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>}
           {authState === "denied" && (
             <Card className="border-red-500/30"><CardContent className="p-5"><div className="font-semibold text-red-600 dark:text-red-300">Admin access required</div><Button className="mt-4" asChild><a href="/login?redirect=/admin/production-schedule">Go to login</a></Button></CardContent></Card>
@@ -1213,15 +1071,48 @@ export function AdminProductionSchedule() {
                 }}><Plus className="h-4 w-4" /> Add schedule item</Button>
               </div>
 
-              <section className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-6">
-                <ScheduleStat label="Scheduled jobs" value={String(activeItems.length)} hint="Open timeline items" />
-                <ScheduleStat label="Blocked" value={String(blockedItems.length)} hint="Needs triage" urgent={blockedItems.length > 0} />
-                <ScheduleStat label="Overdue" value={String(overdueItems.length)} hint="Past due date" urgent={overdueItems.length > 0} />
-                <ScheduleStat label="Approvals" value={String(approvalItems.length)} hint="Proof and customer action" />
-                <ScheduleStat label="Install / delivery" value={String(installItems.length)} hint="Fulfillment schedule" />
-                <ScheduleStat label="Appointments" value={String(appointmentItems.length)} hint="Booked calendar items" />
-              </section>
+              <StatCards pageKey="production-schedule" gridClassName="md:grid-cols-2 xl:grid-cols-6" items={[{ label: "Scheduled jobs", value: String(activeItems.length), hint: "Open timeline items" }, { label: "Blocked", value: String(blockedItems.length), hint: "Needs triage", tone: blockedItems.length > 0 ? "danger" : undefined }, { label: "Overdue", value: String(overdueItems.length), hint: "Past due date", tone: overdueItems.length > 0 ? "danger" : undefined }, { label: "Approvals", value: String(approvalItems.length), hint: "Proof and customer action" }, { label: "Install / delivery", value: String(installItems.length), hint: "Fulfillment schedule" }, { label: "Appointments", value: String(appointmentItems.length), hint: "Booked calendar items" }]} />
 
+              <div className="mb-4 flex flex-wrap items-center gap-3">
+                <div role="tablist" aria-label="Layout" className="flex w-fit gap-1 rounded-lg border bg-muted/40 p-1">
+                  {([
+                    ["schedule", "Gantt schedule", CalendarRange],
+                    ["items", "All items", ListChecks],
+                  ] as const).map(([id, label, Icon]) => (
+                    <button
+                      key={id}
+                      role="tab"
+                      aria-selected={layout === id}
+                      onClick={() => setLayout(id)}
+                      className={cn("flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors", layout === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+                    >
+                      <Icon className="h-3.5 w-3.5" /> {label}
+                    </button>
+                  ))}
+                </div>
+                {layout === "items" && <p className="text-xs text-muted-foreground">List, table, cards, board and calendar of every schedule item and appointment. Click one to edit it.</p>}
+              </div>
+
+              {layout === "items" && (
+                <>
+                  {message && <div className="mb-4 rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">{message}</div>}
+                  <ScheduleItemsCollection
+                    items={items}
+                    orders={orders}
+                    users={users}
+                    products={products}
+                    loading={loading}
+                    error={null}
+                    onRetry={() => void refresh().catch((error) => setMessage(error instanceof Error ? error.message : "Could not load production schedule."))}
+                    onOpen={setSelectedItem}
+                    onPatch={patchItems}
+                    onDelete={deleteItems}
+                  />
+                </>
+              )}
+
+              {layout === "schedule" && (
+              <>
               <div className="mb-4 flex flex-wrap items-center gap-2">
                 {views.map((view) => (
                   <Button key={view} variant={activeView === view ? "default" : "outline"} size="sm" onClick={() => setActiveView(view)}>
@@ -1337,9 +1228,10 @@ export function AdminProductionSchedule() {
                   </div>}
                 </div>
               )}
+              </>
+              )}
             </>
           )}
-        </main>
 
         <ScheduleItemSheet
           open={createOpen}
@@ -1388,22 +1280,12 @@ export function AdminProductionSchedule() {
           onSave={saveFabAction}
           onUpload={uploadFabAttachment}
         />
-      </div>
-    </div>
+        </>
+      )}
+    </AdminShell>
   );
 }
 
-function ScheduleStat({ label, value, hint, urgent }: { label: string; value: string; hint: string; urgent?: boolean }) {
-  return (
-    <Card className={cn(urgent && "border-red-500/25")}>
-      <CardContent className="p-4">
-        <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
-        <div className={cn("mt-2 text-[22px] font-semibold leading-none", urgent && "text-red-600 dark:text-red-300")}>{value}</div>
-        <div className="mt-2 text-[11px] text-muted-foreground">{hint}</div>
-      </CardContent>
-    </Card>
-  );
-}
 
 function FilterSelect({ value, onChange, items, placeholder }: { value: string; onChange: (value: string) => void; items: string[]; placeholder: string }) {
   return (

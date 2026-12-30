@@ -4,6 +4,7 @@ import { ProductDetailPage } from "@/components/shop/product-detail-page";
 import { ProductCardPage } from "@/components/shop/product-card-page";
 import { loadPublicCardBySlug, publicDb } from "@/lib/products/queries";
 import type { PublicCard } from "@/lib/products/types";
+import { loadProductReviews } from "@/lib/reviews/public";
 
 // One URL space for both catalogs: a published Product Card wins, and anything
 // else falls through to the legacy `products` detail page. Cards migrate onto
@@ -43,5 +44,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
   const card = await findCard(slug);
 
   if (card) return <ProductCardPage card={card} />;
-  return <ProductDetailPage slug={slug} />;
+  // Real reviews only: this product's, else the shop's. None → no rating shown.
+  const reviews = await loadProductReviews(slug);
+  return <ProductDetailPage slug={slug} reviews={reviews} />;
 }

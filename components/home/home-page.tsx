@@ -5,33 +5,8 @@ import { useState } from "react";
 import { ArrowRight, Check, Zap } from "lucide-react";
 
 import { HeroPlotter } from "@/components/home/hero-plotter";
-
-function Star({ filled = true }: { filled?: boolean }) {
-  return (
-    <svg
-      width="11"
-      height="11"
-      viewBox="0 0 24 24"
-      fill={filled ? "currentColor" : "none"}
-      stroke={filled ? "none" : "currentColor"}
-      strokeWidth={filled ? undefined : 2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M12 2l3 7h7l-5.5 4.5 2 7L12 16l-6.5 4.5 2-7L2 9h7z" />
-    </svg>
-  );
-}
-
-function Stars({ count, outOf = 5 }: { count: number; outOf?: number }) {
-  return (
-    <div className="flex items-center gap-0.5 text-amber-500">
-      {Array.from({ length: outOf }).map((_, i) => (
-        <Star key={i} filled={i < count} />
-      ))}
-    </div>
-  );
-}
+import { ReviewCard, ReviewerAvatar, StarRow, reviewCountText } from "@/components/reviews/review-list";
+import { summarizeRatings, type PublicReview } from "@/lib/reviews/review-input";
 
 /* ── Category icon SVGs ─────────────────────────────────── */
 function WrapIcon({ size = 72 }: { size?: number }) {
@@ -98,7 +73,7 @@ const CATEGORIES: {
   { icon: SignsIcon, title: "Flags", desc: "Feather · Teardrop · Pole", href: "/shop?category=flags", image: "https://www.b2sign.com/image/thumb/240228/snlYm2Bs-s1000.jpg" },
   { icon: DisplaysIcon, title: "Displays & Tents", desc: "Event tents · Tabletop · Fabric", href: "/shop?category=displays", image: "https://www.b2sign.com/image/thumb/240228/XWKEnh55-s1000.jpg" },
   { icon: MerchIcon, title: "Apparel & Merch", desc: "Shirts · Hats · Bags · Mugs", href: "/shop?category=custom-merch" },
-  { icon: WindowIcon, title: "Window Graphics", desc: "Perforated · Cling · Frosted", href: "/shop?category=signage", image: "https://www.b2sign.com/image/thumb/240305/p3UypbTG-s1000.jpg" },
+  { icon: WindowIcon, title: "Window Graphics", desc: "Perforated · Cling · Frosted", href: "/shop?category=window-graphics", image: "https://www.b2sign.com/image/thumb/240305/p3UypbTG-s1000.jpg" },
 ];
 
 type ProductCard = {
@@ -108,19 +83,18 @@ type ProductCard = {
   name: string;
   href: string;
   price: string;
-  stars: number;
   filter: string;
 };
 
 const POPULAR_PRODUCTS: ProductCard[] = [
-  { badge: { label: "New", color: "bg-zinc-900 text-white" }, image: "https://www.b2sign.com/image/thumb/240228/oaKpnDtM-s1000.jpg", category: "Rigid Sign", name: "Gatorboard", href: "/shop/rigid-signs", price: "From $28/ea", stars: 5, filter: "Signs" },
-  { badge: { label: "Best Seller", color: "bg-emerald-500 text-white" }, image: "https://www.b2sign.com/image/thumb/240404/dNDEb9Bb-s1000.jpg", category: "Sign", name: "Standard A-Frame Sign", href: "/shop/a-frame-signs", price: "From $89/ea", stars: 5, filter: "Signs" },
-  { image: "https://www.b2sign.com/image/thumb/240228/snlYm2Bs-s1000.jpg", category: "Flags", name: "Pole Banner Set", href: "/shop/pole-banner-set", price: "From $145/set", stars: 4, filter: "Banners" },
-  { badge: { label: "Premium", color: "bg-zinc-100 text-zinc-700" }, image: "https://www.b2sign.com/image/thumb/240228/XWKEnh55-s1000.jpg", category: "Display", name: "Tension Fabric Stand", href: "/shop/tension-fabric-display", price: "From $325", stars: 5, filter: "Signs" },
-  { category: "Window", name: "Perforated Window Cling", href: "/shop?category=signage", price: "From $18/sqft", stars: 5, filter: "Signs" },
-  { category: "Business Cards", name: "Standard Business Cards", href: "/shop/business-cards", price: "From $24/100", stars: 5, filter: "Cards" },
-  { badge: { label: "New", color: "bg-zinc-900 text-white" }, category: "Business Cards", name: "Die-Cut Business Cards", href: "/shop/die-cut-business-cards", price: "From $48/100", stars: 5, filter: "Cards" },
-  { image: "https://www.b2sign.com/image/thumb/240430/WvsHtoYW-s1000.jpg", category: "Banner", name: "Mesh Banners", href: "/shop/mesh-banners", price: "From $3.50/sqft", stars: 4, filter: "Banners" },
+  { badge: { label: "New", color: "bg-zinc-900 text-white" }, image: "https://www.b2sign.com/image/thumb/240228/oaKpnDtM-s1000.jpg", category: "Rigid Sign", name: "Gatorboard", href: "/shop/rigid-signs", price: "From $28/ea", filter: "Signs" },
+  { badge: { label: "Best Seller", color: "bg-emerald-500 text-white" }, image: "https://www.b2sign.com/image/thumb/240404/dNDEb9Bb-s1000.jpg", category: "Sign", name: "Standard A-Frame Sign", href: "/shop/a-frame-signs", price: "From $89/ea", filter: "Signs" },
+  { image: "https://www.b2sign.com/image/thumb/240228/snlYm2Bs-s1000.jpg", category: "Flags", name: "Pole Banner Set", href: "/shop/pole-banner-set", price: "From $145/set", filter: "Banners" },
+  { badge: { label: "Premium", color: "bg-zinc-100 text-zinc-700" }, image: "https://www.b2sign.com/image/thumb/240228/XWKEnh55-s1000.jpg", category: "Display", name: "Tension Fabric Stand", href: "/shop/tension-fabric-display", price: "From $325", filter: "Signs" },
+  { category: "Window", name: "Perforated Window Cling", href: "/shop?category=signage", price: "From $18/sqft", filter: "Signs" },
+  { category: "Business Cards", name: "Standard Business Cards", href: "/shop/business-cards", price: "From $24/100", filter: "Cards" },
+  { badge: { label: "New", color: "bg-zinc-900 text-white" }, category: "Business Cards", name: "Die-Cut Business Cards", href: "/shop/die-cut-business-cards", price: "From $48/100", filter: "Cards" },
+  { image: "https://www.b2sign.com/image/thumb/240430/WvsHtoYW-s1000.jpg", category: "Banner", name: "Mesh Banners", href: "/shop/mesh-banners", price: "From $3.50/sqft", filter: "Banners" },
 ];
 
 const PRODUCT_FILTERS = ["All", "Signs", "Banners", "Wraps", "Cards"];
@@ -133,23 +107,10 @@ const TESLA_MODELS = [
   { label: "Cybertruck", span: "col-span-2" },
 ];
 
-const REVIEWS = [
-  {
-    text: "Running a retail chain means consistency is everything. ControlP.io manages all our signage across 12 locations. Their attention to detail and color matching is impeccable.",
-    name: "Kristy Dale", role: "Owner, Retail Chain", initials: "KD", color: "bg-amber-400",
-  },
-  {
-    text: "When we needed to rebrand our entire office on a tight deadline, ControlP.io delivered. From wall graphics to illuminated signage, every piece was perfect.",
-    name: "Tina Westinghouse", role: "Real Estate Broker", initials: "TW", color: "bg-emerald-500",
-  },
-  {
-    text: "Their vehicle wraps turned our delivery fleet into moving billboards that consistently draw attention and new business. Quality exceeded expectations.",
-    name: "Mike Gauthier", role: "Owner · CFP", initials: "MG", color: "bg-blue-500",
-  },
-];
-
-export function HomePage() {
+/** `reviews`: the shop's published reviews (real ones, from /admin/reviews), featured first. */
+export function HomePage({ reviews = [] }: { reviews?: PublicReview[] }) {
   const [activeFilter, setActiveFilter] = useState("All");
+  const rating = summarizeRatings(reviews.map((r) => r.rating));
   const filtered = activeFilter === "All" ? POPULAR_PRODUCTS : POPULAR_PRODUCTS.filter((p) => p.filter === activeFilter);
 
   return (
@@ -177,21 +138,23 @@ export function HomePage() {
         <div className="relative z-10 max-w-[1280px] mx-auto px-6 py-16 lg:py-24">
           <div className="grid lg:grid-cols-2 gap-12 items-center">
             <div>
-              {/* Review chip */}
-              <div className="inline-flex items-center gap-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg px-3 py-2 shadow-sm mb-5">
-                <div className="flex -space-x-2">
-                  <div className="w-7 h-7 rounded-full bg-amber-400 border-2 border-white dark:border-zinc-900 flex items-center justify-center text-[10px] font-semibold text-white">K</div>
-                  <div className="w-7 h-7 rounded-full bg-emerald-500 border-2 border-white dark:border-zinc-900 flex items-center justify-center text-[10px] font-semibold text-white">T</div>
-                  <div className="w-7 h-7 rounded-full bg-blue-500 border-2 border-white dark:border-zinc-900 flex items-center justify-center text-[10px] font-semibold text-white">M</div>
-                </div>
-                <div>
-                  <div className="text-[13px] font-semibold flex items-center gap-1">
-                    4.9 <Star />
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" className="text-amber-500"><path d="M12 2l3 7h7l-5.5 4.5 2 7L12 16l-6.5 4.5 2-7L2 9h7z" /></svg>
+              {/* Review chip: real reviews only, hidden when there are none */}
+              {rating && (
+                <a href="#reviews" className="inline-flex items-center gap-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg px-3 py-2 shadow-sm mb-5">
+                  <div className="flex -space-x-2">
+                    {reviews.slice(0, 3).map((review) => (
+                      <ReviewerAvatar key={review.id} review={review} className="h-7 w-7 border-2 border-white text-[10px] dark:border-zinc-900" />
+                    ))}
                   </div>
-                  <div className="text-[11px] text-zinc-500">from 340+ reviews</div>
-                </div>
-              </div>
+                  <div>
+                    <div className="text-[13px] font-semibold flex items-center gap-1">
+                      {rating.average.toFixed(1)}
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" className="text-amber-500" aria-hidden><path d="M12 2l3 7h7l-5.5 4.5 2 7L12 16l-6.5 4.5 2-7L2 9h7z" /></svg>
+                    </div>
+                    <div className="text-[11px] text-zinc-500">from {reviewCountText(reviews)}</div>
+                  </div>
+                </a>
+              )}
 
               {/* Live badge */}
               <div className="inline-flex items-center gap-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 rounded-full px-3 py-1 text-[11.5px] font-medium mb-5">
@@ -345,10 +308,7 @@ export function HomePage() {
                 <div className="p-4">
                   <div className="text-[11px] text-zinc-400 uppercase tracking-wider font-semibold">{product.category}</div>
                   <h3 className="font-semibold text-[14.5px] mt-1 mb-2">{product.name}</h3>
-                  <div className="flex items-center justify-between">
-                    <div className="text-[14px] font-semibold">{product.price}</div>
-                    <Stars count={product.stars} />
-                  </div>
+                  <div className="text-[14px] font-semibold">{product.price}</div>
                 </div>
               </Link>
             ))}
@@ -452,44 +412,28 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* ── Reviews ────────────────────────────────────────── */}
-      <section className="py-20 border-t border-zinc-200 dark:border-zinc-800">
-        <div className="max-w-[1280px] mx-auto px-6">
-          <div className="text-center mb-12">
-            <div className="text-[12px] font-semibold tracking-wider uppercase text-zinc-400 mb-2">Testimonials</div>
-            <h2 className="text-[36px] font-bold tracking-tight mb-3">Customers love us</h2>
-            <div className="flex items-center justify-center gap-2">
-              <div className="flex items-center gap-0.5 text-amber-500">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <svg key={i} width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3 7h7l-5.5 4.5 2 7L12 16l-6.5 4.5 2-7L2 9h7z" /></svg>
-                ))}
+      {/* ── Reviews (real ones only; hidden when there are none) ── */}
+      {rating && (
+        <section id="reviews" className="py-20 border-t border-zinc-200 dark:border-zinc-800 scroll-mt-20">
+          <div className="max-w-[1280px] mx-auto px-6">
+            <div className="text-center mb-12">
+              <div className="text-[12px] font-semibold tracking-wider uppercase text-zinc-400 mb-2">Reviews</div>
+              <h2 className="text-[36px] font-bold tracking-tight mb-3">What customers say</h2>
+              <div className="flex items-center justify-center gap-2">
+                <StarRow rating={rating.average} size="md" />
+                <span className="text-[14px] font-semibold">{rating.average.toFixed(1)}</span>
+                <span className="text-[14px] text-zinc-500">from {reviewCountText(reviews)}</span>
               </div>
-              <span className="text-[14px] font-semibold">4.9</span>
-              <span className="text-[14px] text-zinc-500">from 340+ reviews</span>
+            </div>
+
+            <div className="grid md:grid-cols-3 gap-4">
+              {reviews.slice(0, 3).map((review) => (
+                <ReviewCard key={review.id} review={review} className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg p-6" />
+              ))}
             </div>
           </div>
-
-          <div className="grid md:grid-cols-3 gap-4">
-            {REVIEWS.map((r) => (
-              <div key={r.name} className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg p-6">
-                <div className="flex items-center gap-0.5 text-amber-500 mb-3">
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <svg key={i} width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3 7h7l-5.5 4.5 2 7L12 16l-6.5 4.5 2-7L2 9h7z" /></svg>
-                  ))}
-                </div>
-                <p className="text-[14px] leading-relaxed text-zinc-700 dark:text-zinc-300 mb-5">"{r.text}"</p>
-                <div className="flex items-center gap-3 pt-4 border-t border-zinc-200 dark:border-zinc-800">
-                  <div className={`w-9 h-9 rounded-full ${r.color} flex items-center justify-center text-white font-semibold text-[13px]`}>{r.initials}</div>
-                  <div>
-                    <div className="font-semibold text-[13.5px]">{r.name}</div>
-                    <div className="text-[12px] text-zinc-500">{r.role}</div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* ── SMS Newsletter ─────────────────────────────────── */}
       <section className="py-16">

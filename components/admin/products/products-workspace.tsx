@@ -20,6 +20,7 @@ import {
   Plus,
   RefreshCw,
   Share2,
+  SlidersHorizontal,
   Sparkles,
   Tag,
   Trash2,
@@ -41,6 +42,8 @@ import { DetailList } from "@/components/admin/collection/kit";
 import { fmtDate, fmtDateTime, usd } from "@/components/admin/pipeline/pipeline-ui";
 import { ImportProductsSheet } from "@/components/admin/import-products-sheet";
 import { AiImportDialog } from "@/components/admin/products/ai-import-dialog";
+import { CostAgeCell, costAgeDays, useCostAges } from "@/components/admin/products/cost-age";
+import { PricingTiersSheet } from "@/components/admin/products/pricing-tiers-sheet";
 import {
   PriceCell,
   ProductThumb,
@@ -56,6 +59,7 @@ import {
 } from "@/components/admin/products/product-ui";
 import { SaleDialog, type SaleInput } from "@/components/admin/products/sale-dialog";
 import { ShareProductDialog, productUrl } from "@/components/admin/products/share-product-dialog";
+import { StatCards } from "@/components/admin/shell/stat-cards";
 import { Button } from "@/components/ui/button";
 import { apiRequest, errorMessage } from "@/lib/pipeline/client";
 import { PRODUCT_STATUSES, type AdminProduct, type ProductStatus } from "@/lib/products/admin-types";
@@ -97,6 +101,7 @@ export function ProductsWorkspace() {
   const [saleFor, setSaleFor] = useState<AdminProduct[] | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
+  const [tiersOpen, setTiersOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -150,6 +155,9 @@ export function ProductsWorkspace() {
   }, [products]);
 
   // ── Columns, sorts, filters ──
+  const productIds = useMemo(() => products.map((p) => p.id), [products]);
+  const costAges = useCostAges(productIds);
+
   const columns: CollectionColumn<AdminProduct>[] = useMemo(
     () => [
       { id: "image", label: "Image", hideLabel: true, className: "w-14", cell: (p) => <ProductThumb product={p} /> },
@@ -172,6 +180,13 @@ export function ProductsWorkspace() {
       { id: "price", label: "Price", sort: (p) => effectivePrice(p), className: "whitespace-nowrap", cell: (p) => <PriceCell product={p} /> },
       { id: "markup", label: "Markup", sort: (p) => Number(p.markup_pct), className: "text-right tabular-nums", cell: (p) => `${Number(p.markup_pct ?? 0)}%` },
       {
+        id: "cost_age",
+        label: "Cost age",
+        className: "whitespace-nowrap",
+        sort: (p) => costAgeDays({ latest_cost_at: costAges.latest[p.id] }) ?? -1,
+        cell: (p) => <CostAgeCell days={costAgeDays({ latest_cost_at: costAges.latest[p.id] })} />,
+      },
+      {
         id: "designer",
         label: "Designer",
         sort: (p) => (p.customizer_enabled ? 0 : 1),
@@ -185,7 +200,7 @@ export function ProductsWorkspace() {
       },
       { id: "updated", label: "Updated", sort: (p) => p.updated_at, className: "whitespace-nowrap text-muted-foreground", cell: (p) => fmtDate(p.updated_at) },
     ],
-    [],
+    [costAges.latest],
   );
 
   const sorts: CollectionSort<AdminProduct>[] = useMemo(() => [{ id: "created", label: "Created", get: (p) => p.created_at }], []);
@@ -401,7 +416,7 @@ export function ProductsWorkspace() {
   };
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-5 pb-32">
+    <div className="space-y-5 pb-32">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
@@ -415,6 +430,9 @@ export function ProductsWorkspace() {
           <Button variant="outline" onClick={() => setCsvOpen(true)}>
             <FileUp className="h-4 w-4" /> Import CSV
           </Button>
+          <Button variant="outline" onClick={() => setTiersOpen(true)}>
+            <SlidersHorizontal className="h-4 w-4" /> Pricing tiers
+          </Button>
           <Button variant="outline" onClick={() => setAiOpen(true)}>
             <Sparkles className="h-4 w-4" /> Add from URL
           </Button>
@@ -427,14 +445,19 @@ export function ProductsWorkspace() {
       </div>
 
       {/* Stats */}
-      <div className="flex snap-x gap-3 overflow-x-auto pb-1 [scrollbar-width:none] sm:grid sm:grid-cols-3 sm:overflow-visible xl:grid-cols-6">
-        <StatTile label="Products" value={stats.total} loading={loading && !products.length} />
-        <StatTile label="Active" value={stats.active} tone="text-emerald-600 dark:text-emerald-400" loading={loading && !products.length} />
-        <StatTile label="Draft" value={stats.draft} tone="text-amber-600 dark:text-amber-400" loading={loading && !products.length} />
-        <StatTile label="Archived" value={stats.archived} loading={loading && !products.length} />
-        <StatTile label="On sale" value={stats.onSale} icon={Percent} loading={loading && !products.length} />
-        <StatTile label="Designer" value={stats.designer} icon={Palette} loading={loading && !products.length} />
-      </div>
+      <StatCards
+        pageKey="products"
+        className="mb-0"
+        gridClassName="grid-cols-2 sm:grid-cols-3 xl:grid-cols-6"
+        items={[
+          { label: "Products", value: stats.total.toLocaleString(), loading: loading && !products.length },
+          { label: "Active", value: stats.active.toLocaleString(), tone: "success", loading: loading && !products.length },
+          { label: "Draft", value: stats.draft.toLocaleString(), tone: "warning", loading: loading && !products.length },
+          { label: "Archived", value: stats.archived.toLocaleString(), loading: loading && !products.length },
+          { label: "On sale", value: stats.onSale.toLocaleString(), icon: Percent, loading: loading && !products.length },
+          { label: "Designer", value: stats.designer.toLocaleString(), icon: Palette, loading: loading && !products.length },
+        ]}
+      />
 
       <CollectionView<AdminProduct>
         items={products}
@@ -512,6 +535,7 @@ export function ProductsWorkspace() {
       />
       <SaleDialog open={Boolean(saleFor)} onOpenChange={(open) => !open && setSaleFor(null)} products={saleFor ?? []} onApply={applySale} />
       <AiImportDialog open={aiOpen} onOpenChange={setAiOpen} />
+      <PricingTiersSheet open={tiersOpen} onOpenChange={setTiersOpen} />
       <ImportProductsSheet
         open={csvOpen}
         onClose={() => setCsvOpen(false)}
@@ -519,21 +543,6 @@ export function ProductsWorkspace() {
           void load();
         }}
       />
-    </div>
-  );
-}
-
-function StatTile({ label, value, tone, icon: Icon, loading }: { label: string; value: number; tone?: string; icon?: typeof Package; loading?: boolean }) {
-  return (
-    <div className="w-36 shrink-0 snap-start rounded-2xl border bg-card p-4 sm:w-auto">
-      <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-        {Icon && <Icon className="h-3 w-3" />} {label}
-      </p>
-      {loading ? (
-        <div className="mt-2 h-6 w-10 animate-pulse rounded bg-muted" />
-      ) : (
-        <p className={cn("mt-1.5 text-2xl font-semibold tabular-nums", tone)}>{value.toLocaleString()}</p>
-      )}
     </div>
   );
 }

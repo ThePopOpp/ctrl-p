@@ -1,0 +1,2767 @@
+{
+  "generated_by": "scripts/gen-admin-actions.mjs",
+  "scanned": [
+    "app/api/admin",
+    "app/api/capture",
+    "app/api/cards",
+    "app/api/designer"
+  ],
+  "not_scanned": {
+    "app/api/dashboard/**": "customer, designer and vendor self-service for the signed-in account"
+  },
+  "excluded": [
+    {
+      "path": "/api/admin/agent",
+      "reason": "The dashboard's own AI chat. Use the connector's tools directly instead."
+    },
+    {
+      "path": "/api/admin/calendar/callback",
+      "reason": "Google Calendar sign-in redirect; only a browser finishing that sign-in lands here."
+    },
+    {
+      "path": "/api/admin/communications/recordings/audio",
+      "reason": "Streams call audio to the browser player. Use /api/admin/communications/transcribe for the words."
+    },
+    {
+      "path": "/api/admin/communications/token",
+      "reason": "Issues a Twilio browser-calling credential."
+    },
+    {
+      "path": "/api/admin/payments/square/card",
+      "reason": "Charges a card with a one-time token from Square's in-browser card form, which an AI app can't produce. Send a pay link instead (/api/admin/payments/square)."
+    },
+    {
+      "path": "/api/capture/session",
+      "reason": "Browser-extension cookie check."
+    }
+  ],
+  "routes": [
+    {
+      "path": "/api/admin/artwork",
+      "file": "app/api/admin/artwork/route.ts",
+      "domain": "artwork",
+      "description": "Order artwork and proofs: POST creates a proof or uploads artwork for an order (multipart), PATCH reviews artwork or a proof (status, admin/customer comments).",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "admin_comments",
+        "customer_comments",
+        "id",
+        "status",
+        "type"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "artwork",
+        "artwork_files",
+        "messages",
+        "order_items",
+        "orders",
+        "production_jobs",
+        "proofs"
+      ],
+      "multipart": true
+    },
+    {
+      "path": "/api/admin/booking-templates",
+      "file": "app/api/admin/booking-templates/route.ts",
+      "domain": "booking-templates",
+      "description": "Booking notification templates (confirmation/reminder emails and texts): list, create, update, delete.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "body",
+        "channel",
+        "id",
+        "is_active",
+        "name",
+        "notification_type",
+        "subject"
+      ],
+      "query_params": [
+        "id"
+      ],
+      "tables": [
+        "booking_notification_templates"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/bookings",
+      "file": "app/api/admin/bookings/route.ts",
+      "domain": "bookings",
+      "description": "Bookings: appointments, appointment types, availability rules and blocked times. GET ?resource=appointments|types|availability|blocked; POST/PATCH/DELETE with resource in the body.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "appointment_type_id",
+        "assigned_staff_id",
+        "blocks_public_booking",
+        "buffer_after_minutes",
+        "buffer_before_minutes",
+        "cancellation_reason",
+        "color",
+        "day_of_week",
+        "description",
+        "display_order",
+        "duration_minutes",
+        "end_time",
+        "id",
+        "internal_notes",
+        "is_active",
+        "is_available",
+        "location_type",
+        "max_days_in_advance",
+        "meeting_url",
+        "min_notice_minutes",
+        "name",
+        "reason",
+        "related_job_id",
+        "related_order_id",
+        "resource",
+        "slug",
+        "start_time",
+        "status",
+        "timezone",
+        "title",
+        "user_id"
+      ],
+      "query_params": [
+        "id",
+        "resource",
+        "status"
+      ],
+      "tables": [
+        "activity_logs",
+        "booking_appointment_types",
+        "booking_appointments",
+        "booking_availability_rules",
+        "booking_blocked_times",
+        "booking_calendar_connections",
+        "booking_notifications",
+        "orders",
+        "production_jobs",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/calendar",
+      "file": "app/api/admin/calendar/route.ts",
+      "domain": "calendar",
+      "description": "Google Calendar connection: GET status and the connect URL, DELETE disconnects.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET — return current integration status + OAuth URL DELETE — disconnect (mark inactive)"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "calendar_integrations"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/communications/automations",
+      "file": "app/api/admin/communications/automations/route.ts",
+      "domain": "communications",
+      "description": "Communication automations (triggered emails/texts): list, create, update, delete.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "action_data",
+        "action_type",
+        "delay_minutes",
+        "description",
+        "id",
+        "name",
+        "trigger_conditions",
+        "trigger_type"
+      ],
+      "query_params": [],
+      "tables": [
+        "automations"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/communications/calls",
+      "file": "app/api/admin/communications/calls/route.ts",
+      "domain": "communications",
+      "description": "Recent phone calls and voicemails from Twilio.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        }
+      },
+      "body_fields": [],
+      "query_params": [
+        "limit",
+        "voicemail"
+      ],
+      "tables": [],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/communications/calls/notes",
+      "file": "app/api/admin/communications/calls/notes/route.ts",
+      "domain": "communications",
+      "description": "Notes on phone calls: list, add, delete.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "callSid",
+        "note"
+      ],
+      "query_params": [
+        "callSid",
+        "id"
+      ],
+      "tables": [
+        "activity_logs"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/communications/calls/record",
+      "file": "app/api/admin/communications/calls/record/route.ts",
+      "domain": "communications",
+      "description": "Start or stop recording a live Twilio call.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "can email or text people"
+        }
+      },
+      "body_fields": [
+        "callSid"
+      ],
+      "query_params": [],
+      "tables": [],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/communications/history",
+      "file": "app/api/admin/communications/history/route.ts",
+      "domain": "communications",
+      "description": "Unified communications history: website inquiries, received and sent emails, text messages.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        }
+      },
+      "body_fields": [
+        "match",
+        "split"
+      ],
+      "query_params": [
+        "email",
+        "limit",
+        "type"
+      ],
+      "tables": [
+        "contact_submissions",
+        "content_items",
+        "email_inbox",
+        "messages",
+        "sms_messages"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/communications/inbox",
+      "file": "app/api/admin/communications/inbox/route.ts",
+      "domain": "communications",
+      "description": "Received email inbox: list, mark read/archived.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "id",
+        "is_read"
+      ],
+      "query_params": [
+        "limit",
+        "unread"
+      ],
+      "tables": [
+        "email_inbox"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/communications/recordings",
+      "file": "app/api/admin/communications/recordings/route.ts",
+      "domain": "communications",
+      "description": "Call recordings from Twilio.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        }
+      },
+      "body_fields": [],
+      "query_params": [
+        "callSid"
+      ],
+      "tables": [],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/communications/submissions",
+      "file": "app/api/admin/communications/submissions/route.ts",
+      "domain": "communications",
+      "description": "Website contact-form submissions: list, update status/notes/assignee.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "id",
+        "notes",
+        "status"
+      ],
+      "query_params": [
+        "limit",
+        "search",
+        "status"
+      ],
+      "tables": [
+        "contact_submissions"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/communications/transcribe",
+      "file": "app/api/admin/communications/transcribe/route.ts",
+      "domain": "communications",
+      "description": "Transcribe a call recording with OpenAI Whisper (paid).",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "calls a paid AI model"
+        }
+      },
+      "body_fields": [
+        "recordingSid"
+      ],
+      "query_params": [],
+      "tables": [],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/contact-submissions",
+      "file": "app/api/admin/contact-submissions/route.ts",
+      "domain": "communications",
+      "description": "Website contact-form submissions: list, update status, notes and assignee.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "id",
+        "status"
+      ],
+      "query_params": [],
+      "tables": [
+        "contact_submissions"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/contacts/phone-import",
+      "file": "app/api/admin/contacts/phone-import/route.ts",
+      "domain": "communications",
+      "description": "Save contacts imported from a phone. New people become customer accounts the same way the CSV import creates them (no invite email; phone-only contacts get a placeholder email and Pending status). People who already exist only have blank fields filled — email, role and status are never changed.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "Save contacts imported from a phone. New people become customer accounts the same way the CSV import creates them (no invite email; phone-only contacts get a placeholder email and Pending status)."
+        }
+      },
+      "body_fields": [
+        "add",
+        "merge"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/content",
+      "file": "app/api/admin/content/route.ts",
+      "domain": "content",
+      "description": "Content items (blog posts, pages, emails, social posts): GET ?type=&status=, POST create, PATCH update (status draft/published), DELETE.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "author_id",
+        "categories",
+        "content",
+        "content_type",
+        "excerpt",
+        "featured_image_url",
+        "gallery",
+        "hashtags",
+        "id",
+        "image_url",
+        "meta_description",
+        "meta_title",
+        "preheader",
+        "published_at",
+        "slug",
+        "source_id",
+        "status",
+        "subject",
+        "tags",
+        "title",
+        "video_url"
+      ],
+      "query_params": [
+        "status",
+        "type"
+      ],
+      "tables": [
+        "activity_logs",
+        "content_items"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/coupons",
+      "file": "app/api/admin/coupons/route.ts",
+      "domain": "coupons",
+      "description": "Coupons: list, create, update, delete.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "active",
+        "code",
+        "description",
+        "discount_type",
+        "discount_value",
+        "expires_at",
+        "id",
+        "max_uses",
+        "min_order_total"
+      ],
+      "query_params": [
+        "active",
+        "id"
+      ],
+      "tables": [
+        "coupons"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/coupons/[couponId]/orders",
+      "file": "app/api/admin/coupons/[couponId]/orders/route.ts",
+      "domain": "coupons",
+      "description": "Orders that used a coupon.",
+      "params": [
+        "couponId"
+      ],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "orders"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/dashboard-layout",
+      "file": "app/api/admin/dashboard-layout/route.ts",
+      "domain": "dashboard-layout",
+      "description": "Your own admin dashboard layout (one row per user in admin_dashboard_layouts). Until that table's migration has run, both methods answer 200 with stored:false and the dashboard keeps the layout in the browser instead.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "PUT": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "layout"
+      ],
+      "query_params": [],
+      "tables": [],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/designers",
+      "file": "app/api/admin/designers/route.ts",
+      "domain": "designers",
+      "description": "Designer profiles: list, create, update, deactivate (DELETE is a soft delete).",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "avatar_url",
+        "bio",
+        "hourly_rate",
+        "id",
+        "is_active",
+        "name",
+        "sort_order",
+        "specialties",
+        "title",
+        "weekly_schedule"
+      ],
+      "query_params": [
+        "all",
+        "bookings",
+        "id"
+      ],
+      "tables": [
+        "designer_profiles"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/geocode",
+      "file": "app/api/admin/geocode/route.ts",
+      "domain": "geocode",
+      "description": "POST /api/admin/geocode { addresses: string[] } (staff only, at most 25) → { results: ({ address, lat, lng } | null)[], retry: number[] } Turns addresses into map points for CollectionView's map view, using OpenStreetMap Nominatim (https://operations.osmfoundation.org/policies/nominatim/): one request a second at…",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "address",
+        "key"
+      ],
+      "query_params": [],
+      "tables": [
+        "geocode_cache"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/messaging/config",
+      "file": "app/api/admin/messaging/config/route.ts",
+      "domain": "messaging",
+      "description": "Which email and SMS providers are configured.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/messaging/send",
+      "file": "app/api/admin/messaging/send/route.ts",
+      "domain": "messaging",
+      "description": "Send an email or text to customers (one person, an order's customer, or a group by role).",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "can email or text people"
+        }
+      },
+      "body_fields": [
+        "body",
+        "channel",
+        "mode",
+        "orderId",
+        "recipient",
+        "role",
+        "subject",
+        "userIds"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "messages",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/messaging/sync-email",
+      "file": "app/api/admin/messaging/sync-email/route.ts",
+      "domain": "messaging",
+      "description": "Pull new email from the mailbox into Messages.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "messages",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/orders",
+      "file": "app/api/admin/orders/route.ts",
+      "domain": "orders",
+      "description": "Orders: POST creates an order (customer, product, quantity, price, coupon), PATCH updates status, payment/production status, notes, due date.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "company",
+        "coupon_code",
+        "customer_email",
+        "customer_notes",
+        "customer_phone",
+        "due_at",
+        "internal_notes",
+        "order_id",
+        "payment_status",
+        "product_id",
+        "production_status",
+        "quantity",
+        "shipping_method",
+        "status",
+        "unit_price",
+        "user_id"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "coupons",
+        "order_items",
+        "order_status_history",
+        "orders",
+        "production_jobs",
+        "products"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/payments",
+      "file": "app/api/admin/payments/route.ts",
+      "domain": "payments",
+      "description": "Create an invoice/payment for an order (line items, amounts, terms, optional pay link).",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "amount",
+        "billing_contact",
+        "delivery_method",
+        "delivery_recipient",
+        "delivery_status",
+        "discount_amount",
+        "invoice_due_at",
+        "invoice_message",
+        "invoice_number",
+        "invoice_terms",
+        "line_items",
+        "notes",
+        "order_id",
+        "payment_link_url",
+        "processor",
+        "sender_profile",
+        "subtotal",
+        "tax_amount"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "orders",
+        "payments",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/payments/[paymentId]",
+      "file": "app/api/admin/payments/[paymentId]/route.ts",
+      "domain": "payments",
+      "description": "Update an invoice/payment: amounts, line items, status, due date, terms, notes.",
+      "params": [
+        "paymentId"
+      ],
+      "methods": {
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "amount",
+        "billing_contact",
+        "delivery_status",
+        "discount_amount",
+        "invoice_due_at",
+        "invoice_number",
+        "invoice_terms",
+        "line_items",
+        "notes",
+        "payment_link_url",
+        "sender_profile",
+        "status",
+        "subtotal",
+        "tax_amount"
+      ],
+      "query_params": [],
+      "tables": [
+        "payments",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/payments/[paymentId]/deliver",
+      "file": "app/api/admin/payments/[paymentId]/deliver/route.ts",
+      "domain": "payments",
+      "description": "Email or text an invoice or receipt for a payment.",
+      "params": [
+        "paymentId"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "can email or text people"
+        }
+      },
+      "body_fields": [
+        "channel",
+        "kind",
+        "recipient_email",
+        "recipient_phone"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "messages",
+        "payments"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/payments/[paymentId]/document",
+      "file": "app/api/admin/payments/[paymentId]/document/route.ts",
+      "domain": "payments",
+      "description": "The invoice or receipt document for a payment (HTML). ?kind=invoice|receipt.",
+      "params": [
+        "paymentId"
+      ],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        }
+      },
+      "body_fields": [],
+      "query_params": [
+        "kind"
+      ],
+      "tables": [
+        "payments"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/payments/[paymentId]/refund",
+      "file": "app/api/admin/payments/[paymentId]/refund/route.ts",
+      "domain": "payments",
+      "description": "Refund a payment (through Square when it was paid there).",
+      "params": [
+        "paymentId"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "refunds money"
+        }
+      },
+      "body_fields": [
+        "amount",
+        "reason"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "orders",
+        "payments",
+        "refunds"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/payments/square",
+      "file": "app/api/admin/payments/square/route.ts",
+      "domain": "payments",
+      "description": "Create a Square pay link for an order or a product.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "charges money or creates a pay link"
+        }
+      },
+      "body_fields": [
+        "amount",
+        "customer_email",
+        "customer_phone",
+        "delivery_method",
+        "description",
+        "notes",
+        "order_id",
+        "product_id",
+        "product_name",
+        "quantity",
+        "unit_price"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "order_items",
+        "orders",
+        "payments",
+        "products"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/payments/square/config",
+      "file": "app/api/admin/payments/square/config/route.ts",
+      "domain": "payments",
+      "description": "Square configuration the dashboard's card form needs (no secrets).",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/pipeline/opportunities",
+      "file": "app/api/admin/pipeline/opportunities/route.ts",
+      "domain": "pipeline",
+      "description": "Pipeline opportunities: GET the board/list, POST creates one (from a website inquiry, a customer, or by hand).",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "customer_user_id",
+        "owner_id",
+        "source_submission_id"
+      ],
+      "query_params": [],
+      "tables": [
+        "contact_submissions",
+        "pipeline_opportunities",
+        "pipeline_opportunity_quotes",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/pipeline/opportunities/[id]",
+      "file": "app/api/admin/pipeline/opportunities/[id]/route.ts",
+      "domain": "pipeline",
+      "description": "One pipeline opportunity with everything on it (quotes, tasks, files, events, line items); PATCH updates its fields.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "checklist_toggle",
+        "customer_user_id",
+        "extra_item_add",
+        "extra_item_remove",
+        "owner_id",
+        "won_project_id"
+      ],
+      "query_params": [],
+      "tables": [
+        "booking_appointments",
+        "contact_submissions",
+        "messages",
+        "orders",
+        "payments",
+        "pipeline_opportunities",
+        "pipeline_opportunity_documents",
+        "pipeline_opportunity_events",
+        "pipeline_opportunity_files",
+        "pipeline_opportunity_line_items",
+        "pipeline_opportunity_quotes",
+        "pipeline_opportunity_tasks",
+        "production_schedule_items",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/pipeline/opportunities/[id]/actions",
+      "file": "app/api/admin/pipeline/opportunities/[id]/actions/route.ts",
+      "domain": "pipeline",
+      "description": "Quick actions from the opportunity workspace. Texts and emails are sent here through the real providers; calls, bookings, projects and invoices are created in their own modules and verified here before they are attached. Only what the provider or database actually confirms is recorded.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "can email or text people",
+          "note": "Quick actions from the opportunity workspace. Texts and emails are sent here through the real providers; calls, bookings, projects and invoices are created in their own modules and verified here before they are attached."
+        }
+      },
+      "body_fields": [
+        "appointment_id",
+        "body",
+        "call_sid",
+        "delivery_channel",
+        "from",
+        "instructions",
+        "mode",
+        "model",
+        "payment_id",
+        "project_id",
+        "subject",
+        "text",
+        "to",
+        "type"
+      ],
+      "query_params": [],
+      "tables": [
+        "booking_appointments",
+        "messages",
+        "payments",
+        "pipeline_opportunities",
+        "pipeline_opportunity_events",
+        "pipeline_opportunity_quotes",
+        "production_schedule_items",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/pipeline/opportunities/[id]/activities",
+      "file": "app/api/admin/pipeline/opportunities/[id]/activities/route.ts",
+      "domain": "pipeline",
+      "description": "Log something that happened outside Ctrl+P — a phone call, an email from a personal inbox, an in-person meeting. These are recorded as manual logs and are shown that way; nothing here sends a message.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "Log something that happened outside Ctrl+P — a phone call, an email from a personal inbox, an in-person meeting. These are recorded as manual logs and are shown that way; nothing here sends a message."
+        }
+      },
+      "body_fields": [
+        "body",
+        "direction",
+        "kind",
+        "occurred_at",
+        "subject"
+      ],
+      "query_params": [],
+      "tables": [
+        "pipeline_opportunity_events"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/pipeline/opportunities/[id]/documents",
+      "file": "app/api/admin/pipeline/opportunities/[id]/documents/route.ts",
+      "domain": "pipeline",
+      "description": "Plans, contracts and SOWs kept on the opportunity. Status is recorded by staff — no e-signature.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "Plans, contracts and SOWs kept on the opportunity. Status is recorded by staff — no e-signature."
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "amount",
+        "body",
+        "document_id",
+        "file_url",
+        "kind",
+        "status",
+        "title"
+      ],
+      "query_params": [],
+      "tables": [
+        "pipeline_opportunity_documents"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/pipeline/opportunities/[id]/files",
+      "file": "app/api/admin/pipeline/opportunities/[id]/files/route.ts",
+      "domain": "pipeline",
+      "description": "Link a file stored elsewhere (Drive, Dropbox, the artwork bucket, a customer's link).",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "Link a file stored elsewhere (Drive, Dropbox, the artwork bucket, a customer's link)."
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "artwork_file_id",
+        "kind",
+        "label",
+        "url"
+      ],
+      "query_params": [
+        "file_id"
+      ],
+      "tables": [
+        "pipeline_opportunity_files"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/pipeline/opportunities/[id]/line-items",
+      "file": "app/api/admin/pipeline/opportunities/[id]/line-items/route.ts",
+      "domain": "pipeline",
+      "description": "Line items on a pipeline opportunity: add, update, remove.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "item_id"
+      ],
+      "query_params": [
+        "item_id"
+      ],
+      "tables": [
+        "pipeline_opportunity_line_items"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/pipeline/opportunities/[id]/quotes",
+      "file": "app/api/admin/pipeline/opportunities/[id]/quotes/route.ts",
+      "domain": "pipeline",
+      "description": "Quotes on a pipeline opportunity: POST links an existing quote (an Orders quote) or issues a revised version that supersedes the current one; PATCH updates a quote version.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "Link a quote (an existing Orders quote) or issue a revised version. A revision supersedes the current version on the same opportunity; it never creates a second opportunity and superseded amounts never count toward value."
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "amount",
+        "expires_at",
+        "follow_up_date",
+        "notes",
+        "order_id",
+        "quote_id",
+        "sent_at",
+        "status"
+      ],
+      "query_params": [],
+      "tables": [
+        "orders",
+        "pipeline_opportunity_quotes"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/pipeline/opportunities/[id]/tasks",
+      "file": "app/api/admin/pipeline/opportunities/[id]/tasks/route.ts",
+      "domain": "pipeline",
+      "description": "Tasks on a pipeline opportunity: add, update (complete, reassign, due date).",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "assigned_to",
+        "due_date",
+        "status",
+        "task_id",
+        "title"
+      ],
+      "query_params": [],
+      "tables": [
+        "pipeline_opportunity_tasks"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/pipeline/opportunities/[id]/transition",
+      "file": "app/api/admin/pipeline/opportunities/[id]/transition/route.ts",
+      "domain": "pipeline",
+      "description": "The only way an opportunity changes stage. The board, list menus, quick view, and workspace all call this endpoint, so the rules are identical everywhere.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "The only way an opportunity changes stage. The board, list menus, quick view, and workspace all call this endpoint, so the rules are identical everywhere."
+        }
+      },
+      "body_fields": [
+        "competitor",
+        "hold_follow_up_date",
+        "hold_reason",
+        "lost_notes",
+        "lost_reason",
+        "override_reason",
+        "reopen_reason",
+        "to_stage",
+        "won_summary"
+      ],
+      "query_params": [],
+      "tables": [
+        "pipeline_opportunities"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/pipeline/opportunities/[id]/voice-notes",
+      "file": "app/api/admin/pipeline/opportunities/[id]/voice-notes/route.ts",
+      "domain": "pipeline",
+      "description": "Save a recorded voice note to private storage and attach it to the opportunity.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "Save a recorded voice note to private storage and attach it to the opportunity."
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [],
+      "multipart": true
+    },
+    {
+      "path": "/api/admin/pipeline/sources",
+      "file": "app/api/admin/pipeline/sources/route.ts",
+      "domain": "pipeline",
+      "description": "What an opportunity can be created from: website inquiries (contact form submissions) and existing customers. Leads are added intentionally; nothing here creates an opportunity on its own.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "What an opportunity can be created from: website inquiries (contact form submissions) and existing customers. Leads are added intentionally; nothing here creates an opportunity on its own."
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "contact_submissions",
+        "pipeline_opportunities",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/pipeline/stage-config",
+      "file": "app/api/admin/pipeline/stage-config/route.ts",
+      "domain": "pipeline",
+      "description": "Pipeline stage guidance (checklists, probabilities): GET the config, PUT replaces it (pipeline admins). Stages sent as null reset to the defaults.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "PUT": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "Replace the stage guidance. Stages sent as `null` are reset to the built-in defaults by removing their stored row. Changes apply to every opportunity."
+        }
+      },
+      "body_fields": [
+        "stages"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "pipeline_stage_settings"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/product-placements/[placementId]",
+      "file": "app/api/admin/product-placements/[placementId]/route.ts",
+      "domain": "products",
+      "description": "PATCH /api/admin/product-placements/:placementId — display mode, overrides, schedule, active. Product placements only (card placements keep /api/placements/:id).",
+      "params": [
+        "placementId"
+      ],
+      "methods": {
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "PATCH /api/admin/product-placements/:placementId — display mode, overrides, schedule, active. Product placements only (card placements keep /api/placements/:id)."
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes",
+          "note": "DELETE /api/admin/product-placements/:placementId — take the product out of the slot. The product itself is untouched."
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "card_placements",
+        "products"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/production",
+      "file": "app/api/admin/production/route.ts",
+      "domain": "production",
+      "description": "Production jobs: POST creates a job for an order item, PATCH updates status, station, priority, assignee, due date.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "assigned_staff_id",
+        "due_at",
+        "job_id",
+        "notes",
+        "order_id",
+        "order_item_id",
+        "priority",
+        "station",
+        "status"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "order_items",
+        "order_status_history",
+        "orders",
+        "production_jobs"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/production-schedule",
+      "file": "app/api/admin/production-schedule/route.ts",
+      "domain": "production-schedule",
+      "description": "Production schedule (Gantt) items: list, create, update (status, dates, assignee), delete. Some status changes notify the customer.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "high",
+          "reason": "can email or text people"
+        },
+        "PATCH": {
+          "risk": "high",
+          "reason": "can email or text people"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "artwork_review_status",
+        "assigned_department",
+        "assigned_to_user_id",
+        "blocker_reason",
+        "blocker_type",
+        "created_by",
+        "customer_id",
+        "customer_notes",
+        "customer_visible",
+        "description",
+        "due_date",
+        "end_date",
+        "estimated_duration_days",
+        "hidden_from_schedule",
+        "id",
+        "internal_notes",
+        "internal_only",
+        "is_blocked",
+        "item_type",
+        "order_id",
+        "order_item_id",
+        "parent_item_id",
+        "phase",
+        "priority",
+        "product_id",
+        "production_job_id",
+        "production_status",
+        "progress_percent",
+        "project_name",
+        "proof_status",
+        "schedule_group_id",
+        "sort_order",
+        "start_date",
+        "start_offset_minutes",
+        "status",
+        "title",
+        "workflow_template_name",
+        "workflow_template_slug"
+      ],
+      "query_params": [
+        "order_id",
+        "priority",
+        "status"
+      ],
+      "tables": [
+        "activity_logs",
+        "booking_appointments",
+        "production_schedule_items"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/production-schedule/dependencies",
+      "file": "app/api/admin/production-schedule/dependencies/route.ts",
+      "domain": "production-schedule",
+      "description": "Dependencies between production schedule items: list, add, update, remove.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "auto_shift_schedule",
+        "created_by",
+        "delay_impact_notes",
+        "dependency_type",
+        "dependent_item_id",
+        "id",
+        "lag_days",
+        "notes",
+        "parent_item_id",
+        "required_completion_date",
+        "source_item_id",
+        "target_item_id"
+      ],
+      "query_params": [
+        "item_id"
+      ],
+      "tables": [
+        "activity_logs",
+        "production_schedule_dependencies"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/production-schedule/relations",
+      "file": "app/api/admin/production-schedule/relations/route.ts",
+      "domain": "production-schedule",
+      "description": "Production schedule item details: participants, materials, vendors, attachments, activity.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "approval_status",
+        "artwork_file_id",
+        "bucket",
+        "category",
+        "company",
+        "contact_name",
+        "customer_id",
+        "description",
+        "display_name",
+        "email",
+        "event_description",
+        "event_title",
+        "event_type",
+        "file_name",
+        "file_size_bytes",
+        "file_type",
+        "file_url",
+        "material_relation_type",
+        "metadata",
+        "mime_type",
+        "name",
+        "new_value",
+        "notes",
+        "notification_preference",
+        "order_id",
+        "order_item_id",
+        "participant_type",
+        "permission_level",
+        "phone",
+        "previous_value",
+        "product_id",
+        "project_name",
+        "proof_id",
+        "quantity",
+        "relation_type",
+        "role_type",
+        "schedule_group_id",
+        "schedule_item_id",
+        "sku",
+        "status",
+        "storage_path",
+        "title",
+        "unit_cost",
+        "unit_price",
+        "user_id",
+        "vendor_name",
+        "visibility"
+      ],
+      "query_params": [
+        "item_id",
+        "schedule_group_id"
+      ],
+      "tables": [
+        "activity_logs",
+        "production_schedule_activity_events",
+        "production_schedule_attachments",
+        "production_schedule_items",
+        "production_schedule_materials",
+        "production_schedule_participants",
+        "production_schedule_vendors"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/production-schedule/templates",
+      "file": "app/api/admin/production-schedule/templates/route.ts",
+      "domain": "production-schedule",
+      "description": "Production schedule workflow templates: list, apply a template to create items.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "customer_id",
+        "order_id",
+        "order_item_id",
+        "product_id",
+        "production_job_id",
+        "project_name",
+        "start_date",
+        "template_slug"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "production_schedule_dependencies",
+        "production_schedule_items"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/products",
+      "file": "app/api/admin/products/route.ts",
+      "domain": "products",
+      "description": "Products: GET list (?include_deleted=true), POST creates a product with defaults (name, sku, category, prices...), PATCH updates only the keys sent (id required).",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "Full product list for the admin workspace. Selects ADMIN_PRODUCT_COLUMNS so no field (image_url!) is dropped on the way to the editor. Filtering, search and sorting happen client-side: the catalog is a few hundred rows."
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "archived_at",
+        "base_cost",
+        "category",
+        "customizer_enabled",
+        "id",
+        "markup_pct",
+        "meta",
+        "name",
+        "pricing_method",
+        "related_product_ids",
+        "rounding_rule",
+        "sale_ends_at",
+        "sale_pct",
+        "sale_starts_at",
+        "sku",
+        "slug",
+        "sort_order",
+        "status",
+        "stock_status",
+        "tax_status",
+        "vendor",
+        "woo_sync_status"
+      ],
+      "query_params": [
+        "include_deleted"
+      ],
+      "tables": [
+        "activity_logs",
+        "product_price_history",
+        "products",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/products/[id]",
+      "file": "app/api/admin/products/[id]/route.ts",
+      "domain": "products",
+      "description": "GET /api/admin/products/:id — everything the product editor needs in one request: the row, its wholesale vendor cost lines (staff only: this is the one admin route that returns COST), the latest price history, the retail matrix, and the category list for the combobox.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET /api/admin/products/:id — everything the product editor needs in one request: the row, its wholesale vendor cost lines (staff only: this is the one admin route that returns COST), the latest price history, the retail matrix, and the…"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "product_categories",
+        "product_price_history",
+        "product_vendor_prices",
+        "products"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/products/[id]/generate-photo",
+      "file": "app/api/admin/products/[id]/generate-photo/route.ts",
+      "domain": "products",
+      "description": "Staff: generate a photorealistic product photo with Gemini and attach it to the product as its featured image, a gallery photo, or the designer's mockup base image. Body: { scene?, use_as?: \"featured\" | \"gallery\" | \"mockup_base\" }. Default: added to the gallery, and made featured when the product has no image.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "calls a paid AI model"
+        }
+      },
+      "body_fields": [
+        "scene",
+        "use_as"
+      ],
+      "query_params": [],
+      "tables": [
+        "ai_mockups",
+        "artwork",
+        "products"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/products/[id]/placements",
+      "file": "app/api/admin/products/[id]/placements/route.ts",
+      "domain": "products",
+      "description": "GET /api/admin/products/:id/placements Every storefront slot this product could go into, grouped by surface, with its current placement (if any), the slot's fill, and why a slot is locked. `card` is the product's public shape, for the placement preview.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET /api/admin/products/:id/placements Every storefront slot this product could go into, grouped by surface, with its current placement (if any), the slot's fill, and why a slot is locked."
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "POST /api/admin/products/:id/placements { slot_key, context_id?, display_mode?, ...overrides }"
+        }
+      },
+      "body_fields": [
+        "context_id",
+        "slot_key"
+      ],
+      "query_params": [],
+      "tables": [
+        "card_placements",
+        "products"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/products/ai-import",
+      "file": "app/api/admin/products/ai-import/route.ts",
+      "domain": "products",
+      "description": "POST /api/admin/products/ai-import { url } → { product_id } Staff-only. Single URL, no crawling. With ?stream=1 the response is NDJSON progress lines ({\"stage\":\"fetching\"} … then {\"product_id\":…} or {\"error\":…}) so the import dialog can show real progress.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "POST /api/admin/products/ai-import { url } → { product_id } Staff-only. Single URL, no crawling."
+        }
+      },
+      "body_fields": [
+        "url"
+      ],
+      "query_params": [
+        "stream"
+      ],
+      "tables": [],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/products/bulk",
+      "file": "app/api/admin/products/bulk/route.ts",
+      "domain": "products",
+      "description": "Bulk actions from the products workspace's quick-action bar (and its board drag-and-drop). Staff only. Every action answers per product, so the UI can say \"Archived 4, 1 failed: …\", and every change is logged to activity_logs.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "changes many records at once"
+        }
+      },
+      "body_fields": [
+        "action",
+        "ends_at",
+        "ids",
+        "pct",
+        "starts_at",
+        "value"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "order_items",
+        "product_price_history",
+        "product_vendor_prices",
+        "products"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/products/cost-age",
+      "file": "app/api/admin/products/cost-age/route.ts",
+      "domain": "products",
+      "description": "GET /api/admin/products/cost-age?ids=a,b,c → { latest: { [product_id]: iso | null } } Newest vendor price line per product, falling back to the newest price history entry. Staff only; returns timestamps, never costs.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET /api/admin/products/cost-age?ids=a,b,c → { latest: { [product_id]: iso | null } } Newest vendor price line per product, falling back to the newest price history entry. Staff only; returns timestamps, never costs."
+        }
+      },
+      "body_fields": [],
+      "query_params": [
+        "ids"
+      ],
+      "tables": [
+        "product_price_history",
+        "product_vendor_prices"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/products/import",
+      "file": "app/api/admin/products/import/route.ts",
+      "domain": "products",
+      "description": "Import products from CSV rows (create or update by SKU).",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "rows",
+        "skip_existing"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "products",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/products/markup-presets",
+      "file": "app/api/admin/products/markup-presets/route.ts",
+      "domain": "products",
+      "description": "GET /api/admin/products/markup-presets[?all=1] The pricing_tiers rows as markup presets for products. Staff only (tiers carry margin targets). Inactive tiers are included only with ?all=1.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET /api/admin/products/markup-presets[?all=1] The pricing_tiers rows as markup presets for products. Staff only (tiers carry margin targets). Inactive tiers are included only with ?all=1."
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "POST /api/admin/products/markup-presets { name, markup_pct, rounding_rule?, min_margin_pct?, description? }"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "PATCH /api/admin/products/markup-presets { id, ...changes } Owner/Admin only. Changes the preset; products that already used it keep their own markup (a preset fills values, it is not a live link)."
+        }
+      },
+      "body_fields": [
+        "code",
+        "default_markup_pct",
+        "id",
+        "is_default",
+        "markup_pct",
+        "name"
+      ],
+      "query_params": [
+        "all"
+      ],
+      "tables": [
+        "pricing_tiers"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/products/share",
+      "file": "app/api/admin/products/share/route.ts",
+      "domain": "products",
+      "description": "Share one or more products by text and/or email from the products workspace or the product editor. Staff only. Each channel is sent and reported on its own (an SMS can go out even if the email fails).",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "can email or text people"
+        }
+      },
+      "body_fields": [
+        "channel",
+        "message",
+        "product_ids",
+        "subject",
+        "to_email",
+        "to_phone"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "messages",
+        "products",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/products/upload-image",
+      "file": "app/api/admin/products/upload-image/route.ts",
+      "domain": "products",
+      "description": "Upload a product image (multipart) to storage; returns its URL.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "artwork"
+      ],
+      "multipart": true
+    },
+    {
+      "path": "/api/admin/products/woocommerce",
+      "file": "app/api/admin/products/woocommerce/route.ts",
+      "domain": "products",
+      "description": "WooCommerce sync: GET status, POST imports/syncs products.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "products"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/reviews",
+      "file": "app/api/admin/reviews/route.ts",
+      "domain": "reviews",
+      "description": "Customer reviews shown on the site (pasted from Google): list, create, update, delete. Published = status 'approved'.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET: every review (published or not) and the products a review can be linked to."
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "POST: create. Body: customer_name, rating (1-5); optional review_text, review_date, owner_response, owner_response_date, published, featured, product_id, is_local_guide, reviewer_review_count, reviewer_photo_url, reviewer_url, review_url,…"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "PATCH: update a review. Body: id plus only the fields to change (same fields as POST)."
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes",
+          "note": "DELETE ?id=: delete a review."
+        }
+      },
+      "body_fields": [
+        "id"
+      ],
+      "query_params": [
+        "id"
+      ],
+      "tables": [
+        "products",
+        "reviews"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/shipping",
+      "file": "app/api/admin/shipping/route.ts",
+      "domain": "shipping",
+      "description": "Shipments: POST creates one for an order, PATCH updates tracking/status; both can notify the customer by email or text.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "can email or text people"
+        },
+        "PATCH": {
+          "risk": "high",
+          "reason": "can email or text people"
+        }
+      },
+      "body_fields": [
+        "carrier",
+        "delivered_at",
+        "email",
+        "estimated_delivery_at",
+        "notifyEmail",
+        "notifySms",
+        "notify_email",
+        "notify_sms",
+        "orderNumber",
+        "order_id",
+        "phone",
+        "shipment_id",
+        "shipped_at",
+        "status",
+        "trackingNumber",
+        "trackingUrl",
+        "tracking_number",
+        "tracking_url"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "messages",
+        "orders",
+        "shipments"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/shipping/rates",
+      "file": "app/api/admin/shipping/rates/route.ts",
+      "domain": "shipping",
+      "description": "Estimate shipping rates for a package.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "carrier",
+        "heightIn",
+        "lengthIn",
+        "service",
+        "weightLbs",
+        "widthIn"
+      ],
+      "query_params": [],
+      "tables": [],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/users",
+      "file": "app/api/admin/users/route.ts",
+      "domain": "users",
+      "description": "Users (customers and staff): list, invite/create (sends an invite email), update role/status/details, delete. Admins only.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "high",
+          "reason": "can email or text people"
+        },
+        "PATCH": {
+          "risk": "high",
+          "reason": "can email or text people"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "actionLink",
+        "appUrl",
+        "company",
+        "email",
+        "fullName",
+        "full_name",
+        "hard_delete_auth",
+        "phone",
+        "role",
+        "send_invite",
+        "status",
+        "user_id"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/users/import",
+      "file": "app/api/admin/users/import/route.ts",
+      "domain": "users",
+      "description": "Import customers from CSV rows (can send invite emails).",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "can email or text people"
+        }
+      },
+      "body_fields": [
+        "actionLink",
+        "appUrl",
+        "default_role",
+        "email",
+        "fullName",
+        "role",
+        "rows",
+        "send_invites",
+        "skip_existing"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/wall-studio",
+      "file": "app/api/admin/wall-studio/route.ts",
+      "domain": "wall-studio",
+      "description": "GET: all Wall Studio designs + pricing rules (admin management view).",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET: all Wall Studio designs + pricing rules (admin management view)."
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "PATCH: update a design ({target:'product'}) or a pricing rule ({target:'rule'})."
+        }
+      },
+      "body_fields": [
+        "accent_hex",
+        "active",
+        "blend_mode",
+        "id",
+        "install_rate_per_sqft",
+        "key",
+        "name",
+        "price_per_sqft",
+        "repeat_pattern",
+        "target",
+        "value"
+      ],
+      "query_params": [],
+      "tables": [
+        "ws_pricing_rules",
+        "ws_products"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/wall-studio/bookings",
+      "file": "app/api/admin/wall-studio/bookings/route.ts",
+      "domain": "wall-studio",
+      "description": "Wall Studio install requests (ws_bookings) for the admin page. The table's RLS only lets a customer read their own rows, so staff read and update them here with the service role after the admin check.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "PATCH { id, status }: confirm, complete or cancel an install request."
+        }
+      },
+      "body_fields": [
+        "id",
+        "status"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "ws_bookings"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/capture",
+      "file": "app/api/capture/route.ts",
+      "domain": "capture",
+      "description": "POST /api/capture The extension posts a harvest plus (optionally) a screenshot. We run the pipeline, persist the capture for audit and later search, and return the draft for staff to review. Nothing here creates a card. Extraction output is a draft, never final — staff review is mandatory (spec §5).",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "POST /api/capture The extension posts a harvest plus (optionally) a screenshot. We run the pipeline, persist the capture for audit and later search, and return the draft for staff to review. Nothing here creates a card."
+        }
+      },
+      "body_fields": [
+        "capture_method",
+        "harvest",
+        "screenshot",
+        "useVision"
+      ],
+      "query_params": [],
+      "tables": [
+        "artwork",
+        "product_captures"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/capture/[captureId]",
+      "file": "app/api/capture/[captureId]/route.ts",
+      "domain": "capture",
+      "description": "GET /api/capture/:captureId — poll a queued headless capture, or re-open a draft the panel was working on.",
+      "params": [
+        "captureId"
+      ],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET /api/capture/:captureId — poll a queued headless capture, or re-open a draft the panel was working on."
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "product_captures"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/capture/product",
+      "file": "app/api/capture/product/route.ts",
+      "domain": "capture",
+      "description": "POST /api/capture/product The extension's \"Save as draft\". Takes the same body the extension used to send to POST /api/cards and creates a DRAFT row in `products` instead of a product card. Responds with the product id and the editor URL. Product Cards are retired: new captures always land in the one catalog.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "POST /api/capture/product The extension's \"Save as draft\". Takes the same body the extension used to send to POST /api/cards and creates a DRAFT row in `products` instead of a product card. Responds with the product id and the editor URL."
+        }
+      },
+      "body_fields": [
+        "title"
+      ],
+      "query_params": [],
+      "tables": [],
+      "multipart": false
+    },
+    {
+      "path": "/api/capture/url",
+      "file": "app/api/capture/url/route.ts",
+      "domain": "capture",
+      "description": "Capture a product from one supplier URL into a draft for review.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "POST /api/capture/url — the web-app fallback (spec §4.4). Single URL, staff-initiated."
+        }
+      },
+      "body_fields": [
+        "url"
+      ],
+      "query_params": [],
+      "tables": [
+        "product_captures"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/cards",
+      "file": "app/api/cards/route.ts",
+      "domain": "cards",
+      "description": "GET /api/cards — internal shape. Staff only; carries cost and margin.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET /api/cards — internal shape. Staff only; carries cost and margin."
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "POST /api/cards — create from a reviewed capture draft, or from scratch."
+        }
+      },
+      "body_fields": [
+        "capture_id",
+        "captured_description",
+        "category_id",
+        "description",
+        "images",
+        "internal_sku",
+        "lead_time_days",
+        "markup_flat",
+        "markup_pct",
+        "price_unit",
+        "rounding_rule",
+        "slug",
+        "source_url",
+        "spec_table",
+        "subtitle",
+        "title",
+        "variants",
+        "vendor_id",
+        "vendor_sku"
+      ],
+      "query_params": [
+        "categoryId",
+        "limit",
+        "offset",
+        "search",
+        "stale",
+        "status",
+        "vendorId"
+      ],
+      "tables": [
+        "product_card_images",
+        "product_card_variants",
+        "product_cards"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/cards/[cardId]",
+      "file": "app/api/cards/[cardId]/route.ts",
+      "domain": "cards",
+      "description": "One product card (retired feature, kept for existing cards): GET, PATCH edits the card and its variants, DELETE.",
+      "params": [
+        "cardId"
+      ],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "PATCH /api/cards/:cardId — edit the card and, optionally, its variants in the same request. Any change that can move a price triggers a cache rebuild."
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes",
+          "note": "DELETE /api/cards/:cardId — archive, never destroy. Archiving pulls the card from every public placement immediately but keeps its history and any quote that references it."
+        }
+      },
+      "body_fields": [
+        "markup_flat",
+        "markup_pct",
+        "variants"
+      ],
+      "query_params": [],
+      "tables": [
+        "card_placements",
+        "product_card_variants",
+        "product_cards"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/cards/[cardId]/images",
+      "file": "app/api/cards/[cardId]/images/route.ts",
+      "domain": "cards",
+      "description": "Product card images: GET lists them, POST adds one (upload or from a URL).",
+      "params": [
+        "cardId"
+      ],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET /api/cards/:cardId/images"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "POST /api/cards/:cardId/images Two modes: multipart/form-data with `file` → uploads to storage application/json with `storage_path` → registers an existing path or URL `image_source` defaults to scraped_reference."
+        }
+      },
+      "body_fields": [
+        "alt_text",
+        "caption",
+        "image_source",
+        "is_primary",
+        "source_note",
+        "storage_path"
+      ],
+      "query_params": [],
+      "tables": [
+        "artwork",
+        "product_card_images",
+        "product_cards"
+      ],
+      "multipart": true
+    },
+    {
+      "path": "/api/cards/[cardId]/images/[imageId]",
+      "file": "app/api/cards/[cardId]/images/[imageId]/route.ts",
+      "domain": "cards",
+      "description": "PATCH /api/cards/:cardId/images/:imageId Reclassifying an image's provenance is the step that unblocks publishing, so it needs to be a first-class action rather than a database edit.",
+      "params": [
+        "cardId",
+        "imageId"
+      ],
+      "methods": {
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "PATCH /api/cards/:cardId/images/:imageId Reclassifying an image's provenance is the step that unblocks publishing, so it needs to be a first-class action rather than a database edit."
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes",
+          "note": "DELETE /api/cards/:cardId/images/:imageId"
+        }
+      },
+      "body_fields": [
+        "alt_text",
+        "caption",
+        "image_source",
+        "is_primary",
+        "sort_order",
+        "source_note"
+      ],
+      "query_params": [],
+      "tables": [
+        "artwork",
+        "product_card_images"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/cards/[cardId]/placements",
+      "file": "app/api/cards/[cardId]/placements/route.ts",
+      "domain": "cards",
+      "description": "GET /api/cards/:cardId/placements The \"from a card\" view: every slot the card could go into, grouped by surface, with the current placement (if any) and why a slot is unavailable.",
+      "params": [
+        "cardId"
+      ],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET /api/cards/:cardId/placements The \"from a card\" view: every slot the card could go into, grouped by surface, with the current placement (if any) and why a slot is unavailable."
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [],
+      "multipart": false
+    },
+    {
+      "path": "/api/cards/[cardId]/publish",
+      "file": "app/api/cards/[cardId]/publish/route.ts",
+      "domain": "cards",
+      "description": "POST /api/cards/:cardId/publish Body: { status?: 'ready' | 'published' | 'draft' } Validates the checklist and reports WHICH items are missing rather than a generic error. The matching DB trigger is the backstop for direct SQL writes.",
+      "params": [
+        "cardId"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "POST /api/cards/:cardId/publish Body: { status?: 'ready' | 'published' | 'draft' } Validates the checklist and reports WHICH items are missing rather than a generic error. The matching DB trigger is the backstop for direct SQL writes."
+        }
+      },
+      "body_fields": [
+        "status"
+      ],
+      "query_params": [],
+      "tables": [
+        "card_placements",
+        "product_cards"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/cards/[cardId]/refresh-cost",
+      "file": "app/api/cards/[cardId]/refresh-cost/route.ts",
+      "domain": "cards",
+      "description": "POST /api/cards/:cardId/refresh-cost Two modes: { costs: [...] } → apply new costs { costs: [...], preview: true } → return the diff without writing The preview is the point.",
+      "params": [
+        "cardId"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data",
+          "note": "POST /api/cards/:cardId/refresh-cost Two modes: { costs: [...] } → apply new costs { costs: [...], preview: true } → return the diff without writing The preview is the point."
+        }
+      },
+      "body_fields": [
+        "capture_id",
+        "costs",
+        "hold_retail",
+        "preview"
+      ],
+      "query_params": [],
+      "tables": [
+        "product_card_variants",
+        "product_cards"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/cards/bulk-markup",
+      "file": "app/api/cards/bulk-markup/route.ts",
+      "domain": "cards",
+      "description": "POST /api/cards/bulk-markup Preview is not optional in the UI, so it is the default here too: a request without `apply: true` never writes. Repricing a whole category without seeing the result first is how products quietly go out wrong (spec §7.7).",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "changes many records at once",
+          "note": "POST /api/cards/bulk-markup Preview is not optional in the UI, so it is the default here too: a request without `apply: true` never writes."
+        }
+      },
+      "body_fields": [
+        "apply",
+        "card_ids",
+        "markup_flat",
+        "markup_pct",
+        "mode",
+        "rounding_rule"
+      ],
+      "query_params": [],
+      "tables": [
+        "product_cards"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/designer/mockup",
+      "file": "app/api/designer/mockup/route.ts",
+      "domain": "designer",
+      "description": "Photorealistic AI mockups of a design on a product (Gemini, paid). GET lists your mockups.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "high",
+          "reason": "calls a paid AI model"
+        }
+      },
+      "body_fields": [
+        "design_draft_id",
+        "design_png",
+        "material",
+        "product_id",
+        "scene",
+        "size",
+        "summary"
+      ],
+      "query_params": [
+        "design_draft_id",
+        "limit"
+      ],
+      "tables": [
+        "ai_mockups",
+        "artwork",
+        "design_drafts",
+        "products"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/designer/products",
+      "file": "app/api/designer/products/route.ts",
+      "domain": "designer",
+      "description": "Public: every live product the online designer (public/designer.html) can customize, with its print surfaces in inches and its RETAIL price matrix. Vendor cost never leaves the server: only loadPricing's `retail` is sent.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "products"
+      ],
+      "multipart": false
+    }
+  ]
+}

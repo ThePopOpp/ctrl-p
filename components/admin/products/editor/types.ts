@@ -8,6 +8,7 @@ export const EDITOR_TABS = [
   { value: "content", label: "Content" },
   { value: "designer", label: "Designer" },
   { value: "seo", label: "SEO & Shipping" },
+  { value: "placements", label: "Placements" },
   { value: "advanced", label: "Advanced" },
 ] as const;
 

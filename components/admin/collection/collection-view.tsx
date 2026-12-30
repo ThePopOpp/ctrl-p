@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import {
   ArrowDown,
   ArrowDownUp,
@@ -15,6 +16,7 @@ import {
   Kanban,
   LayoutGrid,
   List,
+  Map as MapIcon,
   ListFilter,
   Loader2,
   MoreHorizontal,
@@ -28,6 +30,8 @@ import {
 import { QuickActionBar } from "@/components/admin/collection/quick-action-bar";
 import { CollectionCalendar } from "@/components/admin/collection/collection-calendar";
 import { useColumnWidths } from "@/components/admin/collection/column-resize";
+import type { CollectionMapViewProps } from "@/components/admin/collection/collection-map";
+import type { CollectionMap } from "@/components/admin/collection/geo";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -51,21 +55,92 @@ import { cn } from "@/lib/utils";
 
 // One layout for every admin list (ported from Echo's CollectionView onto
 // Ctrl+P's Radix components): search, grouped filter chips, a sort menu and
-// sortable table headers, and five views (list, table, cards, board,
-// calendar). Every row has a checkbox (shift-click ticks a range, Esc clears);
-// ticking rows brings up the quick-action bar. Clicking a row opens its preview
-// in a side sheet. The view and sort are remembered per collection in this
-// browser, and search / filters / sort / view are mirrored to the URL so a
-// filtered list can be bookmarked or shared.
+// sortable table headers, and six views (list, table, cards, board,
+// calendar, map). Every row has a checkbox (shift-click ticks a range, Esc
+// clears); ticking rows brings up the quick-action bar. Clicking a row (or a
+// map pin) opens its preview in a side sheet. The view and sort are remembered
+// per collection in this browser, and search / filters / sort / view are
+// mirrored to the URL so a filtered list can be bookmarked or shared.
 //
 // Render it client-side only (every admin page sits behind the auth check):
 // the first render reads localStorage and the URL.
+//
+// Views appear when their props are given: list, table (`columns`) and cards
+// always; board with `boards`; calendar with `dates`; map with `map`. Pass
+// `views` to limit or order them, `defaultView` to pick the first one.
+//
+// ─── Minimal consumer ─────────────────────────────────────────────────────────
+//
+//   "use client";
+//   import { CheckCircle2, Trash2 } from "lucide-react";
+//   import { CollectionView, useCollectionData, joinAddress, type CollectionColumn } from "@/components/admin/collection/collection-view";
+//   import { DetailList, IconTile } from "@/components/admin/collection/kit";
+//   import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+//
+//   type Customer = { id: string; name: string; email: string | null; status: "lead" | "active" | "past";
+//     city: string | null; state: string | null; street: string | null; zip: string | null;
+//     lat: number | null; lng: number | null; next_call_at: string | null; created_at: string };
+//
+//   const columns: CollectionColumn<Customer>[] = [
+//     { id: "name", label: "Name", cell: (r) => r.name, sort: (r) => r.name },
+//     { id: "status", label: "Status", cell: (r) => r.status, sort: (r) => r.status },
+//     { id: "created", label: "Created", cell: (r) => new Date(r.created_at).toLocaleDateString(), sort: (r) => r.created_at },
+//   ];
+//
+//   export function CustomersPage() {
+//     const data = useCollectionData(async () => {
+//       const { data, error } = await getSupabaseBrowserClient()!.from("customers").select("*").order("created_at", { ascending: false });
+//       if (error) throw error;
+//       return data as Customer[];
+//     });
+//     return (
+//       <CollectionView<Customer>
+//         {...data.collection}                       // items, loading, error, onRetry
+//         storageKey="customers"                     // remembers view + sort; also the column-width key
+//         noun={["customer", "customers"]}
+//         getId={(r) => r.id}
+//         title={(r) => r.name}
+//         subtitle={(r) => r.email}
+//         media={() => <IconTile icon={CheckCircle2} />}
+//         badge={(r) => <span className="rounded-full bg-muted px-2 text-[11px]">{r.status}</span>}
+//         searchText={(r) => [r.name, r.email, r.city].filter(Boolean).join(" ")}
+//         columns={columns}                          // table (and Sort menu)
+//         defaultSort={{ id: "created", dir: "desc" }}
+//         filters={[{ id: "lead", label: "Lead", group: "Status", test: (r) => r.status === "lead" }]}
+//         boards={[{                                 // board (kanban) view
+//           id: "status", label: "Status", lane: (r) => r.status,
+//           lanes: [{ id: "lead", label: "Lead" }, { id: "active", label: "Active" }, { id: "past", label: "Past" }],
+//           onMove: async (rows, lane) => { await save(rows, { status: lane }); await data.reload(); return `Moved ${rows.length}`; },
+//         }]}
+//         dates={[{ id: "next_call", label: "Next call", get: (r) => r.next_call_at }]}   // calendar view
+//         map={{                                     // map view (Leaflet + OpenStreetMap)
+//           getLocation: (r) => ({ lat: r.lat, lng: r.lng, address: joinAddress(r.street, r.city, r.state, r.zip) }),
+//           color: (r) => (r.status === "lead" ? "#f59e0b" : undefined),
+//         }}
+//         actions={[{ label: "Delete", icon: Trash2, destructive: true,
+//           confirm: { title: (rows) => `Delete ${rows.length} customers?` },
+//           run: async (rows) => { await remove(rows); await data.reload(); return "Deleted" } }]}
+//         preview={(r) => <DetailList rows={[["Email", r.email], ["City", r.city]]} />}
+//       />
+//     );
+//   }
+//
+// Map notes: `getLocation` may return lat/lng (numbers or numeric strings),
+// an address, or both (lat/lng win). Address-only rows are geocoded through
+// /api/admin/geocode (OpenStreetMap Nominatim, ~1 address a second the first
+// time, then cached in this browser and in the geocode_cache table), so pass
+// as complete an address as you have (street, city, state, zip). Return null
+// for rows with no location; they're listed under the map.
 
 // ─── Public types ─────────────────────────────────────────────────────────────
 
+export type { CollectionLocation, CollectionMap } from "@/components/admin/collection/geo";
+export { joinAddress } from "@/components/admin/collection/geo";
+export { useCollectionData, errorText, type CollectionData } from "@/components/admin/collection/use-collection-data";
+
 export type SortDir = "asc" | "desc";
 export type SortValue = string | number | null | undefined;
-export type CollectionViewId = "list" | "table" | "cards" | "board" | "calendar";
+export type CollectionViewId = "list" | "table" | "cards" | "board" | "calendar" | "map";
 export type CollectionMessage = { text: string; error?: boolean };
 
 export type CollectionColumn<T> = {
@@ -171,6 +246,8 @@ export type CollectionProps<T> = {
   boards?: CollectionBoard<T>[];
   /** Turns on the calendar view; more than one adds a date picker. */
   dates?: CollectionDate<T>[];
+  /** Turns on the map view (rows with lat/lng, or an address to geocode). */
+  map?: CollectionMap<T>;
   actions?: CollectionAction<T>[];
   /** What the side sheet shows when a row is clicked. */
   preview?: (row: T, close: () => void) => ReactNode;
@@ -206,7 +283,18 @@ const ALL_VIEWS: { id: CollectionViewId; label: string; icon: LucideIcon }[] = [
   { id: "cards", label: "Cards", icon: LayoutGrid },
   { id: "board", label: "Board", icon: Kanban },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
+  { id: "map", label: "Map", icon: MapIcon },
 ];
+
+// Leaflet touches `window` on import: load the map only in the browser, only when shown.
+const CollectionMapView = dynamic(() => import("@/components/admin/collection/collection-map"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-[min(70vh,40rem)] items-center justify-center gap-2 rounded-2xl border bg-card text-sm text-muted-foreground" aria-busy="true">
+      <Loader2 className="h-4 w-4 animate-spin" /> Loading map…
+    </div>
+  ),
+}) as unknown as <T>(props: CollectionMapViewProps<T>) => ReactNode;
 
 // ─── Persistence ──────────────────────────────────────────────────────────────
 
@@ -276,9 +364,9 @@ export function CollectionView<T>(p: CollectionProps<T>) {
   const allowed = useMemo(
     () =>
       (p.views ?? ALL_VIEWS.map((v) => v.id)).filter(
-        (v) => (v !== "board" || Boolean(p.boards?.length)) && (v !== "calendar" || Boolean(p.dates?.length)),
+        (v) => (v !== "board" || Boolean(p.boards?.length)) && (v !== "calendar" || Boolean(p.dates?.length)) && (v !== "map" || Boolean(p.map)),
       ),
-    [p.views, p.boards, p.dates],
+    [p.views, p.boards, p.dates, p.map],
   );
   const fallbackView: CollectionViewId = p.defaultView && allowed.includes(p.defaultView) ? p.defaultView : allowed.includes("table") ? "table" : allowed[0] ?? "list";
 
@@ -508,6 +596,19 @@ export function CollectionView<T>(p: CollectionProps<T>) {
   const moreActions = visibleActions.filter((a) => a.more);
   const reasonFor = (a: CollectionAction<T>) => (a.single && picked.length !== 1 ? `Select one ${one}` : a.disabled?.(picked) || null);
 
+  // A compact row: the calendar's phone agenda, the map's "not on the map" list and shared-spot popups.
+  const compactRow = (row: T) => (
+    <div {...rowProps(c, row)} className={cn("flex cursor-pointer items-center gap-3 rounded-xl border bg-card p-3", selected.has(p.getId(row)) && "ring-2 ring-primary")}>
+      <Pick c={c} row={row} />
+      {p.media?.(row)}
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium">{p.title(row)}</p>
+        {p.subtitle && <div className="truncate text-xs text-muted-foreground">{p.subtitle(row)}</div>}
+      </div>
+      {p.badge && <span className="shrink-0">{p.badge(row)}</span>}
+    </div>
+  );
+
   // ── Body ──
   let body: ReactNode;
   if (p.error && !p.items.length) {
@@ -570,17 +671,20 @@ export function CollectionView<T>(p: CollectionProps<T>) {
             <span className="truncate">{p.title(row)}</span>
           </div>
         )}
-        row={(row) => (
-          <div {...rowProps(c, row)} className={cn("flex cursor-pointer items-center gap-3 rounded-xl border bg-card p-3", selected.has(p.getId(row)) && "ring-2 ring-primary")}>
-            <Pick c={c} row={row} />
-            {p.media?.(row)}
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{p.title(row)}</p>
-              {p.subtitle && <div className="truncate text-xs text-muted-foreground">{p.subtitle(row)}</div>}
-            </div>
-            {p.badge && <span className="shrink-0">{p.badge(row)}</span>}
-          </div>
-        )}
+        row={compactRow}
+      />
+    );
+  } else if (shownView === "map" && p.map) {
+    body = (
+      <CollectionMapView<T>
+        rows={shown}
+        getId={p.getId}
+        title={p.title}
+        map={p.map}
+        isSelected={(id) => selected.has(id)}
+        onOpen={open}
+        row={compactRow}
+        noun={[one, many]}
       />
     );
   } else if (shownView === "list") {

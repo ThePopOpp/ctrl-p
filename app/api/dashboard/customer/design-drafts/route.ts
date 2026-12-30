@@ -62,6 +62,9 @@ async function verifyCustomerRequest(request: Request) {
 }
 
 const draftSelect = "id, user_id, product_id, product_key, product_label, title, state, artwork_file_id, status, preview_svg, preview_image_url, order_id, order_item_id, notes, last_saved_at, created_at, updated_at, products(id, name, slug, category)";
+// The list leaves out `state`: one design can hold megabytes of embedded images,
+// and the designer fetches a single draft by id when it reopens one.
+const draftListSelect = draftSelect.replace("title, state,", "title,");
 
 export async function GET(request: Request) {
   const verified = await verifyCustomerRequest(request);
@@ -72,7 +75,7 @@ export async function GET(request: Request) {
 
   let query = verified.adminClient
     .from("design_drafts")
-    .select(draftSelect)
+    .select(id ? draftSelect : draftListSelect)
     .eq("user_id", verified.actorId)
     .order("last_saved_at", { ascending: false })
     .limit(100);

@@ -40,7 +40,18 @@ export type CartItem = {
    * replaces it rather than doubling it into a quantity that doesn't exist.
    */
   lock_quantity?: boolean;
+  /** Customer's project name / P.O. from the product page (also leads the summary). */
+  project_name?: string;
+  /** Artwork uploaded on the product page (app/api/shop/artwork): artwork_files rows. */
+  artwork?: CartArtworkRef[];
+  /** How the customer is supplying artwork. "later": they'll upload after purchase. */
+  artwork_mode?: "upload" | "later" | "design" | "hire";
+  /** Delivery method chosen on the product page (checkout's shipping_method values). */
+  shipping_pref?: string;
 };
+
+/** An uploaded artwork file attached to a cart line. */
+export type CartArtworkRef = { side: "front" | "back"; artwork_file_id: string; filename: string };
 
 /** The key cart operations use for a line. */
 export const lineKey = (item: Pick<CartItem, "line_id" | "product_id">) => item.line_id ?? item.product_id;

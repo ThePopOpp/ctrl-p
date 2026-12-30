@@ -232,6 +232,8 @@ async function persistCapture(draft: CaptureDraft, screenshot: string | null): P
 }
 
 let captureId: string | null = null;
+/** Editor URL of the last saved draft product, offered as a link after saving. */
+let savedProductUrl: string | null = null;
 let lastHarvest: Parameters<typeof buildDraft>[0] | null = null;
 
 function rawHarvestFor(draft: CaptureDraft) {
@@ -247,7 +249,8 @@ async function saveDraft(form: HTMLFormElement): Promise<void> {
   const data = new FormData(form);
 
   try {
-    const response = await fetch(`${APP_ORIGIN}/api/cards`, {
+    // Product Cards are retired: a capture saves as a draft in Products.
+    const response = await fetch(`${APP_ORIGIN}/api/capture/product`, {
       method: "POST",
       headers: authHeaders(),
       body: JSON.stringify({
@@ -279,11 +282,18 @@ async function saveDraft(form: HTMLFormElement): Promise<void> {
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error ?? "Could not save the draft.");
 
+    const editorUrl: string | null =
+      payload.editor_url ?? (payload.editor_path ? `${APP_ORIGIN}${payload.editor_path}` : null);
+    const warnings: string[] = Array.isArray(payload.warnings) ? payload.warnings : [];
+    savedProductUrl = editorUrl;
+
     setState({
       busy: false,
       draft: null,
       screenshot: null,
-      notice: `Saved as a draft. Finish the description, images and pricing in the dashboard before publishing.`,
+      notice:
+        `Saved as a draft product. Finish the description, images and pricing in the product editor before publishing.` +
+        (warnings.length ? ` (${warnings.length} warning${warnings.length === 1 ? "" : "s"}: ${warnings[0]})` : ""),
     });
   } catch (error) {
     setState({ busy: false, error: error instanceof Error ? error.message : "Could not save the draft." });
@@ -325,12 +335,20 @@ function render(): void {
 
   if (state.error) root.append(el("p", { class: "alert error" }, state.error));
   if (state.notice) root.append(el("p", { class: "alert notice" }, state.notice));
+  if (savedProductUrl && !state.draft) {
+    const url = savedProductUrl;
+    root.append(
+      section(
+        button("Open the draft in Products", () => window.open(url, "_blank"), "primary"),
+      ),
+    );
+  }
 
   if (!state.draft) {
     root.append(
       section(
         el("p", { class: "muted" }, "Open a vendor's product page, then capture it."),
-        button(state.busy ? "Reading the page…" : "Capture this page", () => void capturePage(), "primary", state.busy),
+        button(state.busy ? "Reading the page…" : "Capture this page", () => { savedProductUrl = null; void capturePage(); }, "primary", state.busy),
         el("div", { class: "row" }, button("Pick an element", () => void pick("element"), "", state.busy), button("Drag a region", () => void pick("region"), "", state.busy)),
         el(
           "p",

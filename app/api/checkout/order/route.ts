@@ -70,6 +70,12 @@ export async function POST(request: Request) {
       summary?: string;
       design_draft_id?: string | null;
       mockup_url?: string | null;
+      /** Product page (components/shop/configurator): project name / P.O. */
+      project_name?: string;
+      /** Artwork uploaded on the product page (artwork_files ids, app/api/shop/artwork). */
+      artwork?: Array<{ side?: string; artwork_file_id?: string; filename?: string }>;
+      artwork_mode?: string;
+      shipping_pref?: string;
       wallStudio?:
         | { kind: "wall_design"; wsProductId: string; category: WsCategory; w: number; h: number; sqft: number }
         | { kind: "wall_install"; factors: InstallFactors };
@@ -112,6 +118,9 @@ export async function POST(request: Request) {
     line_total: number;
     options?: Record<string, unknown>;
     design_draft_id?: string | null;
+    /** Front artwork; every file of the line is linked to the order after insert. */
+    artwork_file_id?: string | null;
+    artwork_file_ids?: string[];
   }[] = [];
   let subtotal = 0;
 
@@ -186,6 +195,14 @@ export async function POST(request: Request) {
       for (const d of (draftResult.data ?? []) as { id: string }[]) ownedDrafts.add(d.id);
     }
 
+    // Uploaded artwork: only the signed-in customer's own files that aren't on an order yet are linked.
+    const artworkIds = [...new Set(normalItems.flatMap((i) => (Array.isArray(i.artwork) ? i.artwork : []).map((a) => String(a?.artwork_file_id || ""))).filter((id) => UUID_RE.test(id)))].slice(0, 100);
+    const ownedArtwork = new Set<string>();
+    if (artworkIds.length && authUserId) {
+      const artResult = await db.from("artwork_files").select("id").in("id", artworkIds).eq("user_id", authUserId).is("order_id", null);
+      for (const a of (artResult.data ?? []) as { id: string }[]) ownedArtwork.add(a.id);
+    }
+
     for (const item of normalItems) {
       const label = String(item.name || "An item in your cart").slice(0, 120);
       const product = productMap.get(String(item.product_id || ""));
@@ -231,6 +248,15 @@ export async function POST(request: Request) {
       const draftId = item.design_draft_id && UUID_RE.test(item.design_draft_id) ? item.design_draft_id : null;
       const linkedDraft = draftId && ownedDrafts.has(draftId) ? draftId : null;
       const mockupUrl = typeof item.mockup_url === "string" && /^https?:\/\//i.test(item.mockup_url) ? item.mockup_url.slice(0, 1000) : null;
+      const projectName = typeof item.project_name === "string" ? item.project_name.trim().slice(0, 120) : "";
+      const artworkRefs = (Array.isArray(item.artwork) ? item.artwork : [])
+        .filter((a) => a && UUID_RE.test(String(a.artwork_file_id || "")))
+        .slice(0, 4)
+        .map((a) => ({ side: a.side === "back" ? "back" : "front", artwork_file_id: String(a.artwork_file_id), filename: String(a.filename || "").slice(0, 200) }));
+      const linkedArtwork = artworkRefs.filter((a) => ownedArtwork.has(a.artwork_file_id));
+      const unlinkedArtwork = artworkRefs.filter((a) => !ownedArtwork.has(a.artwork_file_id)).map((a) => a.artwork_file_id);
+      const artworkMode = ["upload", "later", "design", "hire"].includes(String(item.artwork_mode)) ? String(item.artwork_mode) : null;
+      const shippingPref = typeof item.shipping_pref === "string" ? item.shipping_pref.slice(0, 40) : null;
 
       lineItems.push({
         product_id: product.id,
@@ -247,8 +273,15 @@ export async function POST(request: Request) {
           mockup_url: mockupUrl,
           ...(item.line_id ? { line_id: String(item.line_id).slice(0, 120) } : {}),
           ...(draftId && !linkedDraft ? { unlinked_design_draft_id: draftId } : {}),
+          ...(projectName ? { project_name: projectName } : {}),
+          ...(linkedArtwork.length ? { artwork: linkedArtwork } : {}),
+          ...(unlinkedArtwork.length ? { unlinked_artwork_file_ids: unlinkedArtwork } : {}),
+          ...(artworkMode ? { artwork_mode: artworkMode } : {}),
+          ...(shippingPref ? { shipping_pref: shippingPref } : {}),
         },
         design_draft_id: linkedDraft,
+        artwork_file_id: (linkedArtwork.find((a) => a.side === "front") ?? linkedArtwork[0])?.artwork_file_id ?? null,
+        artwork_file_ids: linkedArtwork.map((a) => a.artwork_file_id),
       });
       subtotal += lineTotal;
     }
@@ -390,10 +423,11 @@ export async function POST(request: Request) {
     line_total: item.line_total,
     options: item.options ?? {},
     design_draft_id: item.design_draft_id ?? null,
+    artwork_file_id: item.artwork_file_id ?? null,
     proof_required: true,
   }));
 
-  const itemsResult = await db.from("order_items").insert(orderItemInserts).select("id, design_draft_id");
+  const itemsResult = await db.from("order_items").insert(orderItemInserts).select("id, design_draft_id, artwork_file_id");
   if (itemsResult.error) return jsonError(itemsResult.error.message, 400);
 
   // Hand saved designs over to the order (only the customer's own drafts were linked above).
@@ -405,6 +439,18 @@ export async function POST(request: Request) {
       .eq("id", row.design_draft_id)
       .eq("user_id", authUserId)
       .in("status", ["draft", "ready_for_review", "ordered"]);
+  }
+
+  // Hand uploaded artwork over to the order (only the customer's own, unlinked files were kept above).
+  for (const row of (itemsResult.data ?? []) as { id: string; artwork_file_id: string | null }[]) {
+    if (!row.artwork_file_id || !authUserId) continue;
+    const ids = lineItems.find((l) => l.artwork_file_id === row.artwork_file_id)?.artwork_file_ids ?? [row.artwork_file_id];
+    await db
+      .from("artwork_files")
+      .update({ order_id: order.id, order_item_id: row.id })
+      .in("id", ids)
+      .eq("user_id", authUserId)
+      .is("order_id", null);
   }
 
   // Create production job for the first item
@@ -501,7 +547,7 @@ export async function POST(request: Request) {
       square: { environment: sq.environment, payment_link_id: squareLink.id || null, square_order_id: squareLink.order_id || null },
     },
     // Cost stays internal: payment records can be shown to the customer.
-    line_items: lineItems.map(({ unit_cost: _cost, ...line }) => line),
+    line_items: lineItems.map(({ unit_cost: _cost, artwork_file_ids: _files, ...line }) => line),
     subtotal,
     tax_amount: 0,
     discount_amount: discountAmount || 0,

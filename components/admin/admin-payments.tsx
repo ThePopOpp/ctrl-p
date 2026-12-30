@@ -1,27 +1,10 @@
-﻿"use client";
+"use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  Bell,
-  ChevronRight,
-  CircleDollarSign,
-  CreditCard,
-  FileText,
-  Moon,
-  ReceiptText,
-  Search,
-  Sun,
-  WalletCards,
-} from "lucide-react";
-import { LogOut } from "lucide-react";
-import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { AlertTriangle, CircleDollarSign, CircleDot, CreditCard, Download, Eye, FileText, Link2, Mail, Pencil, ReceiptText, RefreshCw, Undo2, WalletCards } from "lucide-react";
 
 import { createAdminInvoice, createSquareCardPayment, createSquarePaymentLink, createSquareRefund, deliverPaymentDocument, getCurrentAdminProfile, loadAdminDashboardData, loadSquarePaymentConfig, updateAdminInvoice } from "@/lib/admin/admin-api";
-import { AdminNotificationBell } from "@/components/admin/admin-notification-bell";
-import { adminNavGroups, isAdminNavActive } from "@/lib/admin/navigation";
 import type { AdminDashboardData, Order, Payment, Product } from "@/lib/admin/types";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -32,9 +15,30 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  CollectionView,
+  errorText,
+  type CollectionAction,
+  type CollectionBoard,
+  type CollectionColumn,
+  type CollectionDate,
+  type CollectionFilter,
+  type CollectionMessage,
+} from "@/components/admin/collection/collection-view";
+import { IconTile } from "@/components/admin/collection/kit";
+import { exportCsv, isPast, runEach } from "@/components/admin/orders/collection-helpers";
+import { AdminShell } from "@/components/admin/shell/admin-shell";
+import { StatCards } from "@/components/admin/shell/stat-cards";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+const paymentStatuses = ["pending", "unpaid", "partially_paid", "paid", "failed", "refunded", "partially_refunded"];
+const OPEN_STATUSES = ["pending", "unpaid", "partially_paid"];
+
+type PaymentRow = Payment & {
+  order: Order | null;
+  orderLabel: string;
+  customer: string;
+};
 
 function human(value: string | null | undefined) {
   return String(value || "unknown").replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -51,23 +55,44 @@ function statusTone(status: string) {
   return "border-border bg-secondary text-secondary-foreground";
 }
 
-async function handleSignOut() {
-  const db = getSupabaseBrowserClient();
-  if (db) await db.auth.signOut();
-  window.location.href = "/login";
+/** A name from the invoice's billing contact JSON, when the order isn't loaded. */
+function billingName(payment: Payment) {
+  const contact = payment.billing_contact;
+  if (!contact || typeof contact !== "object") return null;
+  const record = contact as Record<string, unknown>;
+  const customer = record.customer && typeof record.customer === "object" ? (record.customer as Record<string, unknown>) : record;
+  const text = (key: string) => (typeof customer[key] === "string" && (customer[key] as string).trim() ? (customer[key] as string).trim() : null);
+  const name = [text("first_name") ?? text("firstName"), text("last_name") ?? text("lastName")].filter(Boolean).join(" ");
+  return name || text("name") || text("company") || text("email");
 }
 
+const paymentLabel = (payment: Payment) => payment.invoice_number || `Payment ${payment.id.slice(0, 8)}`;
+const isInvoiceOverdue = (payment: Payment) => OPEN_STATUSES.includes(payment.status) && isPast(payment.invoice_due_at);
+const fmtDate = (value: string | null | undefined) => (value ? new Date(value).toLocaleDateString() : null);
+
 export function AdminPayments() {
-  const pathname = usePathname();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
   const [data, setData] = useState<AdminDashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [refundPayment, setRefundPayment] = useState<Payment | null>(null);
   const [editPayment, setEditPayment] = useState<Payment | null>(null);
   const [sendMenuId, setSendMenuId] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
+  const [message, setMessage] = useState<CollectionMessage | null>(null);
+
+  const refreshPayments = useCallback(async () => {
+    setLoading(true);
+    try {
+      setData(await loadAdminDashboardData());
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(errorText(error));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     async function boot() {
@@ -78,11 +103,11 @@ export function AdminPayments() {
       }
 
       setAuthState("allowed");
-      setData(await loadAdminDashboardData());
+      await refreshPayments();
     }
 
     boot();
-  }, []);
+  }, [refreshPayments]);
 
   useEffect(() => {
     if (!sendMenuId) return;
@@ -91,16 +116,25 @@ export function AdminPayments() {
     return () => document.removeEventListener("click", close, { capture: true });
   }, [sendMenuId]);
 
-  const orders = data?.orders ?? [];
-  const payments = data?.payments ?? [];
-  const messages = data?.messages ?? [];
+  const orders = useMemo(() => data?.orders ?? [], [data]);
+  const payments = useMemo(() => data?.payments ?? [], [data]);
   const paidTotal = payments.filter((payment) => payment.status === "paid").reduce((sum, payment) => sum + numberValue(payment.amount), 0);
   const pendingTotal = payments.filter((payment) => ["pending", "unpaid", "partially_paid"].includes(payment.status)).reduce((sum, payment) => sum + numberValue(payment.amount), 0);
   const processorBreakdown = useMemo(() => breakdownByProvider(payments), [payments]);
 
-  async function refreshPayments() {
-    setData(await loadAdminDashboardData());
-  }
+  const rows: PaymentRow[] = useMemo(
+    () =>
+      payments.map((payment) => {
+        const order = orders.find((item) => item.id === payment.order_id) ?? null;
+        return {
+          ...payment,
+          order,
+          orderLabel: order ? `#${order.order_number || order.id.slice(0, 8)}` : payment.order_id ? `#${payment.order_id.slice(0, 8)}` : "No order",
+          customer: (order && (order.users?.full_name || order.company || order.customer_email)) || billingName(payment) || "Customer not linked",
+        };
+      }),
+    [payments, orders],
+  );
 
   function openPaymentDocument(paymentId: string, kind: "invoice" | "receipt") {
     window.open(`/api/payments/${paymentId}/document?kind=${kind}`, "_blank", "noopener,noreferrer");
@@ -108,87 +142,211 @@ export function AdminPayments() {
 
   async function sendPaymentDocument(payment: Payment, kind: "invoice" | "receipt", channel: "email" | "sms") {
     setSendMenuId(null);
-    setNotice(`Sending ${kind} by ${channel}...`);
+    setMessage({ text: `Sending ${kind} by ${channel}...` });
     try {
       await deliverPaymentDocument({ paymentId: payment.id, kind, channel });
-      setNotice(`${human(kind)} sent by ${channel}.`);
+      setMessage({ text: `${human(kind)} sent by ${channel}.` });
       await refreshPayments();
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : `Could not send ${kind}.`);
+      setMessage({ text: error instanceof Error ? error.message : `Could not send ${kind}.`, error: true });
     }
   }
 
+  const patchLocal = (ids: string[], patch: Partial<Payment>) =>
+    setData((current) => (current ? { ...current, payments: current.payments.map((payment) => (ids.includes(payment.id) ? { ...payment, ...patch } : payment)) } : current));
+
+  const setStatus = async (targets: PaymentRow[], status: string) => {
+    patchLocal(targets.map((payment) => payment.id), { status });
+    try {
+      return await runEach(targets, (payment) => updateAdminInvoice({ paymentId: payment.id, status }), { verb: `Marked ${human(status).toLowerCase()}:`, noun: ["payment", "payments"], label: paymentLabel });
+    } finally {
+      void refreshPayments();
+    }
+  };
+
+  const sendMany = async (targets: PaymentRow[], kind: "invoice" | "receipt") => {
+    try {
+      return await runEach(targets, (payment) => deliverPaymentDocument({ paymentId: payment.id, kind, channel: "email" }), { verb: `Emailed the ${kind} for`, noun: ["payment", "payments"], label: paymentLabel });
+    } finally {
+      void refreshPayments();
+    }
+  };
+
+  const presentStatuses = [...new Set(payments.map((payment) => payment.status))];
+  const presentProviders = [...new Set(payments.map((payment) => payment.provider || "manual"))].sort();
+  const presentMethods = [...new Set(payments.map((payment) => payment.method || "unknown"))].sort();
+  const presentDelivery = [...new Set(payments.map((payment) => payment.delivery_status || "none"))].sort();
+
+  const columns: CollectionColumn<PaymentRow>[] = [
+    {
+      id: "payment",
+      label: "Payment",
+      sort: (payment) => payment.invoice_number || payment.id,
+      cell: (payment) => (
+        <div>
+          <div className="font-mono text-xs">{payment.invoice_number || payment.id.slice(0, 8)}</div>
+          <div className="text-xs text-muted-foreground">{fmtDate(payment.created_at) ?? ""}</div>
+        </div>
+      ),
+    },
+    {
+      id: "customer",
+      label: "Order / customer",
+      sort: (payment) => payment.customer.toLowerCase(),
+      className: "min-w-[11rem]",
+      cell: (payment) => (
+        <div className="min-w-0">
+          <div className="font-mono text-xs">{payment.orderLabel}</div>
+          <div className="truncate text-xs text-muted-foreground">{payment.customer}</div>
+        </div>
+      ),
+    },
+    { id: "provider", label: "Processor", sort: (payment) => payment.provider, cell: (payment) => human(payment.provider) },
+    { id: "method", label: "Method", sort: (payment) => payment.method, cell: (payment) => human(payment.method) },
+    { id: "status", label: "Status", sort: (payment) => paymentStatuses.indexOf(payment.status), cell: (payment) => <StatusBadge status={payment.status} /> },
+    { id: "amount", label: "Amount", sort: (payment) => numberValue(payment.amount), className: "text-right font-semibold tabular-nums", cell: (payment) => money.format(numberValue(payment.amount)) },
+    {
+      id: "due",
+      label: "Invoice due",
+      sort: (payment) => payment.invoice_due_at,
+      className: "whitespace-nowrap",
+      cell: (payment) => (payment.invoice_due_at ? <span className={cn(isInvoiceOverdue(payment) && "font-medium text-red-600 dark:text-red-300")}>{fmtDate(payment.invoice_due_at)}{isInvoiceOverdue(payment) && " (overdue)"}</span> : <span className="text-muted-foreground">—</span>),
+    },
+    { id: "received", label: "Received", sort: (payment) => payment.received_at, className: "whitespace-nowrap text-muted-foreground", cell: (payment) => fmtDate(payment.received_at) ?? "—" },
+    {
+      id: "documents",
+      label: "Documents",
+      className: "text-right",
+      cell: (payment) => (
+        <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+          <Button size="sm" variant="outline" onClick={() => setEditPayment(payment)}>Edit</Button>
+          <Button size="sm" variant="outline" onClick={() => openPaymentDocument(payment.id, "invoice")}>View</Button>
+          <Button size="sm" variant="outline" onClick={() => window.open(`/api/payments/${payment.id}/document?kind=invoice&autoprint=1`, "_blank", "noopener,noreferrer")}>Download PDF</Button>
+          <SendFab
+            id={payment.id}
+            label="Send"
+            open={sendMenuId === payment.id}
+            onToggle={() => setSendMenuId(sendMenuId === payment.id ? null : payment.id)}
+            onEmail={() => sendPaymentDocument(payment, "invoice", "email")}
+            onSms={() => sendPaymentDocument(payment, "invoice", "sms")}
+          />
+          {payment.status === "paid" && (
+            <>
+              <Button size="sm" variant="outline" onClick={() => openPaymentDocument(payment.id, "receipt")}>Receipt</Button>
+              <SendFab
+                id={`${payment.id}-receipt`}
+                label="Send receipt"
+                open={sendMenuId === `${payment.id}-receipt`}
+                onToggle={() => setSendMenuId(sendMenuId === `${payment.id}-receipt` ? null : `${payment.id}-receipt`)}
+                onEmail={() => sendPaymentDocument(payment, "receipt", "email")}
+                onSms={() => sendPaymentDocument(payment, "receipt", "sms")}
+              />
+              {payment.provider === "square" && (
+                <Button size="sm" variant="outline" className="text-red-600 hover:text-red-600 dark:text-red-400" onClick={() => setRefundPayment(payment)}>Refund</Button>
+              )}
+            </>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const filters: CollectionFilter<PaymentRow>[] = [
+    ...presentStatuses.sort((a, b) => paymentStatuses.indexOf(a) - paymentStatuses.indexOf(b)).map((status) => ({ id: `status-${status}`, label: human(status), group: "Status", test: (payment: PaymentRow) => payment.status === status })),
+    ...presentProviders.map((provider) => ({ id: `provider-${provider}`, label: human(provider), group: "Processor", test: (payment: PaymentRow) => (payment.provider || "manual") === provider })),
+    ...presentMethods.map((method) => ({ id: `method-${method}`, label: human(method), group: "Method", test: (payment: PaymentRow) => (payment.method || "unknown") === method })),
+    { id: "overdue", label: "Invoice overdue", icon: AlertTriangle, test: isInvoiceOverdue },
+    { id: "balance", label: "Balance due", test: (payment) => numberValue(payment.balance_due) > 0 && payment.status !== "paid" },
+    { id: "link", label: "Has payment link", icon: Link2, test: (payment) => Boolean(payment.payment_link_url) },
+  ];
+
+  const boards: CollectionBoard<PaymentRow>[] = [
+    {
+      id: "status",
+      label: "Status",
+      lanes: [...paymentStatuses, ...presentStatuses.filter((status) => !paymentStatuses.includes(status))].map((status) => ({ id: status, label: <StatusBadge status={status} />, droppable: paymentStatuses.includes(status) })),
+      lane: (payment) => payment.status,
+      onMove: (targets, status) => setStatus(targets, status),
+    },
+    { id: "provider", label: "Processor", lanes: presentProviders.map((provider) => ({ id: provider, label: human(provider) })), lane: (payment) => payment.provider || "manual" },
+    { id: "delivery", label: "Delivery", lanes: presentDelivery.map((delivery) => ({ id: delivery, label: human(delivery) })), lane: (payment) => payment.delivery_status || "none" },
+  ];
+
+  const dates: CollectionDate<PaymentRow>[] = [
+    { id: "created", label: "Created", get: (payment) => payment.created_at },
+    { id: "received", label: "Paid / received", get: (payment) => payment.received_at },
+    { id: "invoice_due", label: "Invoice due", get: (payment) => payment.invoice_due_at ?? null },
+  ];
+
+  const actions: CollectionAction<PaymentRow>[] = [
+    { label: "Edit", icon: Pencil, single: true, run: (targets) => setEditPayment(targets[0]) },
+    { label: "View invoice", icon: Eye, single: true, run: (targets) => openPaymentDocument(targets[0].id, "invoice") },
+    { label: "Status", icon: CircleDot, options: paymentStatuses.map((status) => ({ value: status, label: `Mark ${human(status).toLowerCase()}` })), pick: (targets, status) => setStatus(targets, status) },
+    {
+      label: "Email invoice",
+      icon: Mail,
+      confirm: {
+        title: (targets) => `Email the invoice for ${targets.length === 1 ? paymentLabel(targets[0]) : `${targets.length} payments`}?`,
+        description: "Each customer gets their invoice by email at the address on the order or invoice.",
+        confirmLabel: "Send",
+      },
+      run: (targets) => sendMany(targets, "invoice"),
+    },
+    {
+      label: "Email receipt",
+      icon: ReceiptText,
+      more: true,
+      show: (targets) => targets.some((payment) => payment.status === "paid"),
+      confirm: {
+        title: (targets) => `Email receipts for ${targets.filter((payment) => payment.status === "paid").length} paid payment(s)?`,
+        description: "Only paid payments get a receipt; the others are skipped.",
+        confirmLabel: "Send",
+      },
+      run: (targets) => sendMany(targets.filter((payment) => payment.status === "paid"), "receipt"),
+    },
+    {
+      label: "Refund",
+      icon: Undo2,
+      single: true,
+      more: true,
+      show: (targets) => targets.length === 1 && targets[0].status === "paid" && targets[0].provider === "square",
+      run: (targets) => setRefundPayment(targets[0]),
+    },
+    {
+      label: "Export CSV",
+      icon: Download,
+      more: true,
+      run: (targets) =>
+        exportCsv(
+          "payments",
+          targets,
+          [
+            ["id", (p) => p.id],
+            ["invoice_number", (p) => p.invoice_number],
+            ["order", (p) => p.orderLabel],
+            ["customer", (p) => p.customer],
+            ["provider", (p) => p.provider],
+            ["method", (p) => p.method],
+            ["status", (p) => p.status],
+            ["amount", (p) => p.amount],
+            ["balance_due", (p) => p.balance_due],
+            ["currency", (p) => p.currency],
+            ["invoice_due_at", (p) => p.invoice_due_at],
+            ["received_at", (p) => p.received_at],
+            ["created_at", (p) => p.created_at],
+            ["delivery_status", (p) => p.delivery_status],
+            ["payment_link_url", (p) => p.payment_link_url],
+            ["notes", (p) => p.notes],
+          ],
+          ["payment", "payments"],
+        ),
+    },
+  ];
+
   return (
-    <div className={cn(theme === "dark" && "dark")}>
-      <div className="min-h-screen bg-background text-foreground">
-        <aside className="fixed inset-y-0 left-0 z-20 hidden w-[238px] border-r bg-card/95 px-3 py-3 lg:block">
-          <div className="mb-[45px] px-2 pt-[5px]">
-            <a href="/admin">
-              <img src="/logos/logo-light-lime.svg" alt="ControlP.io" className="h-auto w-[125px] dark:hidden" />
-              <img src="/logos/logo-darkgreen-lime.svg" alt="ControlP.io" className="hidden h-auto w-[125px] dark:block" />
-            </a>
-          </div>
-
-          <nav className="space-y-4">
-            {adminNavGroups.map((group) => (
-              <div key={group.label}>
-                {group.label !== "Main" && <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>}
-                <div className="space-y-0.5">
-                  {group.items.map(([label, Icon, href]) => (
-                    <Link
-                      href={href}
-                      key={label}
-                      className={cn(
-                        "flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                        isAdminNavActive(label, pathname) && "bg-accent font-medium text-accent-foreground",
-                      )}
-                    >
-                      <Icon className="h-4 w-4" />
-                      {label}
-                      {label === "Orders" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{orders.length}</Badge>}
-                      {label === "Payments" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{payments.length}</Badge>}
-                      {label === "Messages" && <Badge className="ml-auto h-5 bg-red-500/10 px-1.5 text-[10px] text-red-600 dark:text-red-300">{messages.length}</Badge>}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </nav>
-
-          <div className="absolute bottom-3 left-3 right-3">
-            <div className="mb-3 border-t border-border" />
-            <div className="flex items-center gap-2 rounded-lg border bg-background/60 p-2">
-              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold">JW</div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-medium">Jeremy Waters</div>
-                <div className="truncate text-[10px] text-muted-foreground">Owner - Super Admin</div>
-              </div>
-              <button onClick={handleSignOut} aria-label="Sign out" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><LogOut className="h-3.5 w-3.5" /></button>
-            </div>
-          </div>
-        </aside>
-
-        <header className="sticky top-0 z-10 border-b bg-background/90 backdrop-blur lg:pl-[238px]">
-          <div className="flex h-12 items-center gap-3 px-5">
-            <div className="hidden items-center gap-2 text-xs text-muted-foreground md:flex">
-              <span>Super Admin</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-              <span className="font-medium text-foreground">Payments</span>
-            </div>
-            <div className="ml-auto flex items-center gap-2">
-              <div className="relative hidden w-[380px] md:block">
-                <Search className="absolute left-3 top-2 h-4 w-4 text-muted-foreground" />
-                <Input className="h-8 rounded-lg pl-9 text-xs" placeholder="Search payments, invoices, customers..." />
-              </div>
-              <AdminNotificationBell />
-              <Button variant="outline" size="icon" aria-label="Toggle theme" className="h-8 w-8" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-                {theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-              </Button>
-            </div>
-          </div>
-        </header>
-
-        <main className="px-4 py-5 lg:pl-[258px] lg:pr-6">
+    <AdminShell crumb={["Payments"]}>
+      {() => (
+        <>
           {authState === "checking" && <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>}
           {authState === "denied" && (
             <Card className="border-red-500/30">
@@ -209,89 +367,50 @@ export function AdminPayments() {
                   </p>
                 </div>
                 <div className="flex gap-2">
+                  <Button variant="outline" size="icon" aria-label="Refresh payments" title="Refresh" onClick={() => void refreshPayments()} disabled={loading}><RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} /></Button>
                   <Button onClick={() => setInvoiceOpen(true)}><ReceiptText className="h-4 w-4" /> New invoice</Button>
                   <Button variant="outline" onClick={() => setPaymentOpen(true)}><CreditCard className="h-4 w-4" /> Process payment</Button>
                 </div>
               </div>
 
-              <section className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-                <PaymentStat icon={<CircleDollarSign />} label="Collected" value={money.format(paidTotal)} hint={`${payments.filter((p) => p.status === "paid").length} paid records`} />
-                <PaymentStat icon={<WalletCards />} label="Pending" value={money.format(pendingTotal)} hint="Open invoices and partials" />
-                <PaymentStat icon={<ReceiptText />} label="Invoices" value={String(payments.length)} hint="Payment records tracked" />
-                <PaymentStat icon={<CreditCard />} label="Cards / ACH" value={String(processorBreakdown.cardAch)} hint="Manual, card, ACH lanes" />
-                <PaymentStat icon={<FileText />} label="PDF exports" value="PDFX" hint="Invoices and receipts planned" />
-              </section>
+              <StatCards pageKey="payments" gridClassName="md:grid-cols-2 xl:grid-cols-5" items={[
+                { icon: <CircleDollarSign />, label: "Collected", value: money.format(paidTotal), hint: `${payments.filter((p) => p.status === "paid").length} paid records` },
+                { icon: <WalletCards />, label: "Pending", value: money.format(pendingTotal), hint: "Open invoices and partials" },
+                { icon: <ReceiptText />, label: "Invoices", value: String(payments.length), hint: "Payment records tracked" },
+                { icon: <CreditCard />, label: "Cards / ACH", value: String(processorBreakdown.cardAch), hint: "Manual, card, ACH lanes" },
+                { icon: <FileText />, label: "PDF exports", value: "PDFX", hint: "Invoices and receipts planned" },
+              ]} />
 
-              <section className="mb-4 grid gap-4 xl:grid-cols-[1fr_360px]">
-                <Card>
-                  <CardHeader className="pb-3">
-                    <CardTitle className="text-base">Payment activity</CardTitle>
-                    <CardDescription>Recent charges, invoices, manual payments, refunds, and processor status</CardDescription>
-                    {notice && <div className="rounded-md border bg-background/50 px-3 py-2 text-xs text-muted-foreground">{notice}</div>}
-                  </CardHeader>
-                  <CardContent className="p-0">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="pl-4">Payment</TableHead>
-                          <TableHead>Processor</TableHead>
-                          <TableHead>Method</TableHead>
-                          <TableHead>Status</TableHead>
-                          <TableHead className="text-right">Amount</TableHead>
-                          <TableHead className="text-right pr-4">Documents</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {payments.map((payment) => (
-                          <TableRow key={payment.id}>
-                            <TableCell className="pl-4 font-mono text-xs">{payment.id.slice(0, 8)}</TableCell>
-                            <TableCell>{human(payment.provider)}</TableCell>
-                            <TableCell>{human(payment.method)}</TableCell>
-                            <TableCell><Badge className={cn("border", statusTone(payment.status))}>{human(payment.status)}</Badge></TableCell>
-                            <TableCell className="text-right font-semibold">{money.format(numberValue(payment.amount))}</TableCell>
-                            <TableCell className="pr-4">
-                              <div className="flex justify-end gap-1">
-                                <Button size="sm" variant="outline" onClick={() => setEditPayment(payment)}>Edit</Button>
-                                <Button size="sm" variant="outline" onClick={() => openPaymentDocument(payment.id, "invoice")}>View</Button>
-                                <Button size="sm" variant="outline" onClick={() => window.open(`/api/payments/${payment.id}/document?kind=invoice&autoprint=1`, "_blank", "noopener,noreferrer")}>Download PDF</Button>
-                                <SendFab
-                                  id={payment.id}
-                                  label="Send"
-                                  open={sendMenuId === payment.id}
-                                  onToggle={() => setSendMenuId(sendMenuId === payment.id ? null : payment.id)}
-                                  onEmail={() => sendPaymentDocument(payment, "invoice", "email")}
-                                  onSms={() => sendPaymentDocument(payment, "invoice", "sms")}
-                                />
-                                {payment.status === "paid" && (
-                                  <>
-                                    <Button size="sm" variant="outline" onClick={() => openPaymentDocument(payment.id, "receipt")}>Receipt</Button>
-                                    <SendFab
-                                      id={`${payment.id}-receipt`}
-                                      label="Send receipt"
-                                      open={sendMenuId === `${payment.id}-receipt`}
-                                      onToggle={() => setSendMenuId(sendMenuId === `${payment.id}-receipt` ? null : `${payment.id}-receipt`)}
-                                      onEmail={() => sendPaymentDocument(payment, "receipt", "email")}
-                                      onSms={() => sendPaymentDocument(payment, "receipt", "sms")}
-                                    />
-                                    {payment.provider === "square" && (
-                                      <Button size="sm" variant="outline" className="text-red-600 hover:text-red-600 dark:text-red-400" onClick={() => setRefundPayment(payment)}>Refund</Button>
-                                    )}
-                                  </>
-                                )}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                        {!payments.length && (
-                          <TableRow>
-                            <TableCell className="p-6 text-center text-muted-foreground" colSpan={6}>No live payment records yet.</TableCell>
-                          </TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
-                  </CardContent>
-                </Card>
+              <div className="mb-4">
+                <CollectionView<PaymentRow>
+                  items={rows}
+                  getId={(payment) => payment.id}
+                  title={(payment) => `${paymentLabel(payment)} · ${payment.customer}`}
+                  subtitle={(payment) => [payment.orderLabel, human(payment.provider), human(payment.method)].join(" · ")}
+                  media={() => <IconTile icon={CircleDollarSign} />}
+                  badge={(payment) => <StatusBadge status={payment.status} />}
+                  meta={(payment) => <span className="font-semibold text-foreground">{money.format(numberValue(payment.amount))}</span>}
+                  columns={columns}
+                  sorts={[{ id: "created", label: "Created", get: (payment) => payment.created_at }]}
+                  defaultSort={{ id: "created", dir: "desc" }}
+                  searchText={(payment) => [payment.id, payment.invoice_number, payment.orderLabel, payment.customer, payment.order?.customer_email, payment.provider, payment.method, payment.status, payment.notes].filter(Boolean).join(" ")}
+                  filters={filters}
+                  boards={boards}
+                  dates={dates}
+                  actions={actions}
+                  onOpen={(payment) => setEditPayment(payment)}
+                  storageKey="admin-payments"
+                  defaultView="table"
+                  noun={["payment", "payments"]}
+                  empty="No payment records in the last 7 days."
+                  loading={loading}
+                  error={loadError}
+                  onRetry={() => void refreshPayments()}
+                  message={message}
+                />
+              </div>
 
+              <section className="grid gap-4 xl:grid-cols-4">
                 <Card>
                   <CardHeader className="pb-3">
                     <CardTitle className="text-base">Processor lanes</CardTitle>
@@ -311,16 +430,12 @@ export function AdminPayments() {
                     ))}
                   </CardContent>
                 </Card>
-              </section>
-
-              <section className="grid gap-4 xl:grid-cols-3">
                 <WorkflowCard title="Customer billing" items={["Invoices", "Receipts", "Credits", "Refunds"]} />
                 <WorkflowCard title="Partner payouts" items={["Referral rewards", "Reseller commissions", "Vendor payments", "1099-ready history"]} />
                 <WorkflowCard title="PDF documents" items={["PDFX invoice template", "Receipt downloads", "Quote PDFs", "Proof packets"]} />
               </section>
             </>
           )}
-        </main>
         <EditInvoiceSheet
           payment={editPayment}
           open={!!editPayment}
@@ -346,9 +461,14 @@ export function AdminPayments() {
           products={data?.products ?? []}
           onCreated={refreshPayments}
         />
-      </div>
-    </div>
+        </>
+      )}
+    </AdminShell>
   );
+}
+
+function StatusBadge({ status }: { status: string }) {
+  return <Badge className={cn("border", statusTone(status))}>{human(status)}</Badge>;
 }
 
 function SendFab({
@@ -436,21 +556,6 @@ function breakdownByProvider(payments: Payment[]) {
       { label: "Manual", amount: 0, width: 8 },
     ],
   };
-}
-
-function PaymentStat({ icon, label, value, hint }: { icon: React.ReactNode; label: string; value: string; hint: string }) {
-  return (
-    <Card>
-      <CardContent className="p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
-          <div className="text-primary [&_svg]:h-4 [&_svg]:w-4">{icon}</div>
-        </div>
-        <div className="text-[22px] font-semibold leading-none">{value}</div>
-        <div className="mt-2 text-[11px] text-muted-foreground">{hint}</div>
-      </CardContent>
-    </Card>
-  );
 }
 
 function WorkflowCard({ title, items }: { title: string; items: string[] }) {

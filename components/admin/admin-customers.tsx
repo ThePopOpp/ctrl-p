@@ -1,14 +1,9 @@
-﻿"use client";
+"use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { Bell, ChevronRight, Mail, Moon, Phone, Search, Sun, UserRoundPlus } from "lucide-react";
-import { LogOut } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Building2, CircleDot, Download, Mail, MapPin, PanelRightOpen, Phone, RefreshCw, ShoppingBag, Trash2, UserRoundPlus } from "lucide-react";
 
-import { getCurrentAdminProfile, loadAdminDashboardData, updateAdminUser } from "@/lib/admin/admin-api";
-import { AdminNotificationBell } from "@/components/admin/admin-notification-bell";
-import { adminNavGroups, isAdminNavActive } from "@/lib/admin/navigation";
+import { getCurrentAdminProfile, loadAdminDashboardData, removeAdminUser, updateAdminUser } from "@/lib/admin/admin-api";
 import type { AdminDashboardData, AdminProfile, AdminUser } from "@/lib/admin/types";
 import { ROLES } from "@/lib/rbac/roles";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -18,7 +13,30 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  CollectionView,
+  errorText,
+  type CollectionAction,
+  type CollectionBoard,
+  type CollectionColumn,
+  type CollectionDate,
+  type CollectionFilter,
+  type CollectionMessage,
+} from "@/components/admin/collection/collection-view";
+import { exportCsv, loadUserAddresses, runEach } from "@/components/admin/orders/collection-helpers";
+import { AdminShell } from "@/components/admin/shell/admin-shell";
+import { StatCards } from "@/components/admin/shell/stat-cards";
+
+const customerStatuses = ["active", "pending", "inactive", "suspended"];
+const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+
+type CustomerRow = AdminUser & {
+  orderCount: number;
+  spent: number;
+  /** Saved address (default shipping first) from the addresses table. */
+  address: string | null;
+  segment: "repeat" | "one" | "none";
+};
 
 function human(value: string | null | undefined) {
   return String(value || "unknown").replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -33,6 +51,21 @@ function formatDate(value: string | null | undefined) {
   return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(value));
 }
 
+function statusTone(status: string) {
+  if (status === "active") return "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+  if (["pending", "inactive"].includes(status)) return "border-primary/20 bg-primary/15 text-lime-800 dark:text-lime-200";
+  if (status === "suspended") return "border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-300";
+  return "border-border bg-secondary text-secondary-foreground";
+}
+
+const SEGMENTS = [
+  { id: "repeat", label: "Repeat (2+ orders)" },
+  { id: "one", label: "One order" },
+  { id: "none", label: "No orders yet" },
+] as const;
+
+const customerName = (customer: AdminUser) => customer.full_name || customer.email || "Unnamed customer";
+
 async function adminToken() {
   const db = getSupabaseBrowserClient();
   const session = db ? (await db.auth.getSession()).data.session : null;
@@ -40,21 +73,31 @@ async function adminToken() {
   return session.access_token;
 }
 
-async function handleSignOut() {
-  const db = getSupabaseBrowserClient();
-  if (db) await db.auth.signOut();
-  window.location.href = "/login";
-}
-
 export function AdminCustomers() {
-  const pathname = usePathname();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
   const [data, setData] = useState<AdminDashboardData | null>(null);
+  const [addresses, setAddresses] = useState<Map<string, string>>(() => new Map());
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [profile, setProfile] = useState<AdminProfile | null>(null);
-  const [query, setQuery] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState<AdminUser | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [message, setMessage] = useState<CollectionMessage | null>(null);
+
+  const refresh = useCallback(async (openCustomerId?: string) => {
+    setLoading(true);
+    try {
+      const nextData = await loadAdminDashboardData();
+      setData(nextData);
+      setLoadError(null);
+      if (openCustomerId) setSelectedCustomer(nextData.users.find((user) => user.id === openCustomerId) ?? null);
+      setAddresses(await loadUserAddresses(nextData.users.filter((user) => user.role === ROLES.CUSTOMER).map((user) => user.id)));
+    } catch (error) {
+      setLoadError(errorText(error));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     async function boot() {
@@ -65,71 +108,201 @@ export function AdminCustomers() {
       }
       setProfile(currentProfile);
       setAuthState("allowed");
-      setData(await loadAdminDashboardData());
+      await refresh();
     }
     boot();
-  }, []);
+  }, [refresh]);
 
-  async function refresh(openCustomerId?: string) {
-    const nextData = await loadAdminDashboardData();
-    setData(nextData);
-    if (openCustomerId) setSelectedCustomer(nextData.users.find((user) => user.id === openCustomerId) ?? null);
-  }
+  const users = useMemo(() => data?.users ?? [], [data]);
+  const orders = useMemo(() => data?.orders ?? [], [data]);
+  const customers = useMemo(() => users.filter((user) => user.role === ROLES.CUSTOMER), [users]);
 
-  const users = data?.users ?? [];
-  const orders = data?.orders ?? [];
-  const payments = data?.payments ?? [];
-  const messages = data?.messages ?? [];
-  const customers = users.filter((user) => user.role === ROLES.CUSTOMER);
-  const visibleCustomers = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return customers.filter((customer) => !needle || [customer.full_name, customer.email, customer.phone, customer.company].some((value) => String(value || "").toLowerCase().includes(needle)));
-  }, [customers, query]);
+  const rows: CustomerRow[] = useMemo(
+    () =>
+      customers.map((customer) => {
+        const linked = orders.filter((order) => order.user_id === customer.id || (customer.email && order.customer_email === customer.email));
+        return {
+          ...customer,
+          orderCount: linked.length,
+          spent: linked.filter((order) => order.payment_status === "paid").reduce((sum, order) => sum + Number(order.total || 0), 0),
+          address: addresses.get(customer.id) ?? null,
+          segment: linked.length >= 2 ? "repeat" : linked.length === 1 ? "one" : "none",
+        };
+      }),
+    [customers, orders, addresses],
+  );
+
   const smsReady = customers.filter((customer) => customer.phone);
   const emailReady = customers.filter((customer) => customer.email);
-  const orderLinked = customers.filter((customer) => orders.some((order) => order.user_id === customer.id || order.customer_email === customer.email));
+  const orderLinked = rows.filter((customer) => customer.orderCount > 0);
+
+  const patchLocal = (ids: string[], patch: Partial<AdminUser>) =>
+    setData((current) => (current ? { ...current, users: current.users.map((user) => (ids.includes(user.id) ? { ...user, ...patch } : user)) } : current));
+
+  const setStatus = async (targets: CustomerRow[], status: string) => {
+    patchLocal(targets.map((customer) => customer.id), { status });
+    try {
+      return await runEach(targets, (customer) => updateAdminUser(customer.id, { role: ROLES.CUSTOMER, status }), { verb: `Set ${human(status).toLowerCase()} on`, noun: ["customer", "customers"], label: customerName });
+    } finally {
+      void refresh();
+    }
+  };
+
+  const presentStatuses = [...new Set(customers.map((customer) => customer.status))];
+
+  const columns: CollectionColumn<CustomerRow>[] = [
+    {
+      id: "name",
+      label: "Customer",
+      sort: (customer) => customerName(customer).toLowerCase(),
+      className: "min-w-[14rem]",
+      cell: (customer) => (
+        <div className="flex items-center gap-2">
+          <Avatar customer={customer} />
+          <div className="min-w-0">
+            <div className="truncate font-medium">{customerName(customer)}</div>
+            <div className="text-xs text-muted-foreground">Created {formatDate(customer.created_at)}</div>
+          </div>
+        </div>
+      ),
+    },
+    { id: "phone", label: "Phone", sort: (customer) => customer.phone, cell: (customer) => customer.phone || <span className="text-red-600 dark:text-red-300">Missing</span> },
+    { id: "email", label: "Email", sort: (customer) => customer.email?.toLowerCase(), cell: (customer) => customer.email || <span className="text-red-600 dark:text-red-300">Missing</span> },
+    { id: "company", label: "Company", sort: (customer) => customer.company?.toLowerCase(), cell: (customer) => customer.company || <span className="text-muted-foreground">Not set</span> },
+    { id: "status", label: "Status", sort: (customer) => customerStatuses.indexOf(customer.status), cell: (customer) => <StatusBadge status={customer.status} /> },
+    { id: "orders", label: "Orders", sort: (customer) => customer.orderCount, className: "text-right tabular-nums", cell: (customer) => customer.orderCount },
+    { id: "spent", label: "Paid", sort: (customer) => customer.spent, className: "text-right tabular-nums", cell: (customer) => (customer.spent ? money.format(customer.spent) : <span className="text-muted-foreground">—</span>) },
+    { id: "address", label: "Address", sort: (customer) => customer.address, cell: (customer) => <span className="line-clamp-1 text-xs text-muted-foreground">{customer.address || "—"}</span> },
+    { id: "last_login", label: "Last sign-in", sort: (customer) => customer.last_login_at, className: "whitespace-nowrap text-muted-foreground", cell: (customer) => (customer.last_login_at ? formatDate(customer.last_login_at) : "Never") },
+  ];
+
+  const filters: CollectionFilter<CustomerRow>[] = [
+    ...presentStatuses.sort((a, b) => customerStatuses.indexOf(a) - customerStatuses.indexOf(b)).map((status) => ({ id: `status-${status}`, label: human(status), group: "Status", test: (customer: CustomerRow) => customer.status === status })),
+    ...SEGMENTS.map((segment) => ({ id: `segment-${segment.id}`, label: segment.label, group: "Orders", test: (customer: CustomerRow) => customer.segment === segment.id })),
+    { id: "no-phone", label: "Missing phone", icon: Phone, test: (customer) => !customer.phone },
+    { id: "no-email", label: "Missing email", icon: Mail, test: (customer) => !customer.email },
+    { id: "company", label: "Has company", icon: Building2, test: (customer) => Boolean(customer.company) },
+    { id: "address", label: "Has address", icon: MapPin, test: (customer) => Boolean(customer.address) },
+    { id: "recent-login", label: "Signed in last 30 days", test: (customer) => Boolean(customer.last_login_at) && Date.now() - new Date(customer.last_login_at as string).getTime() < 30 * 86400 * 1000 },
+  ];
+
+  const boards: CollectionBoard<CustomerRow>[] = [
+    {
+      id: "status",
+      label: "Status",
+      lanes: [...customerStatuses, ...presentStatuses.filter((status) => !customerStatuses.includes(status))].map((status) => ({ id: status, label: <StatusBadge status={status} />, droppable: customerStatuses.includes(status) })),
+      lane: (customer) => customer.status,
+      onMove: (targets, status) => setStatus(targets, status),
+    },
+    { id: "segment", label: "Order history", lanes: SEGMENTS.map((segment) => ({ id: segment.id, label: segment.label })), lane: (customer) => customer.segment },
+  ];
+
+  const dates: CollectionDate<CustomerRow>[] = [
+    { id: "created", label: "Created", get: (customer) => customer.created_at },
+    { id: "last_login", label: "Last sign-in", get: (customer) => customer.last_login_at ?? null },
+  ];
+
+  const actions: CollectionAction<CustomerRow>[] = [
+    { label: "Open", icon: PanelRightOpen, single: true, run: (targets) => setSelectedCustomer(targets[0]) },
+    { label: "Status", icon: CircleDot, options: customerStatuses.map((status) => ({ value: status, label: `Set ${human(status).toLowerCase()}` })), pick: (targets, status) => setStatus(targets, status) },
+    {
+      label: "Export CSV",
+      icon: Download,
+      run: (targets) =>
+        exportCsv(
+          "customers",
+          targets,
+          [
+            ["full_name", (c) => c.full_name],
+            ["email", (c) => c.email],
+            ["phone", (c) => c.phone],
+            ["company", (c) => c.company],
+            ["status", (c) => c.status],
+            ["orders", (c) => c.orderCount],
+            ["paid_total", (c) => c.spent],
+            ["address", (c) => c.address],
+            ["created_at", (c) => c.created_at],
+            ["last_login_at", (c) => c.last_login_at],
+          ],
+          ["customer", "customers"],
+        ),
+    },
+    {
+      label: "Remove",
+      icon: Trash2,
+      destructive: true,
+      more: true,
+      confirm: {
+        title: (targets) => `Remove ${targets.length === 1 ? customerName(targets[0]) : `${targets.length} customers`}?`,
+        description: "This suspends each profile, marks it deleted and removes the login when possible. Existing orders and records stay for audit history.",
+        confirmLabel: "Remove",
+      },
+      run: async (targets) => {
+        try {
+          return await runEach(targets, (customer) => removeAdminUser(customer.id), { verb: "Removed", noun: ["customer", "customers"], label: customerName });
+        } finally {
+          void refresh();
+        }
+      },
+    },
+  ];
 
   return (
-    <div className={cn(theme === "dark" && "dark")}>
-      <div className="min-h-screen bg-background text-foreground">
-        <aside className="fixed inset-y-0 left-0 z-20 hidden w-[238px] border-r bg-card/95 px-3 py-3 lg:block">
-          <div className="mb-[45px] px-2 pt-[5px]"><a href="/admin"><img src="/logos/logo-light-lime.svg" alt="ControlP.io" className="h-auto w-[125px] dark:hidden" /><img src="/logos/logo-darkgreen-lime.svg" alt="ControlP.io" className="hidden h-auto w-[125px] dark:block" /></a></div>
-          <nav className="space-y-4">{adminNavGroups.map((group) => <div key={group.label}>{group.label !== "Main" && <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>}<div className="space-y-0.5">{group.items.map(([label, Icon, href]) => <Link key={label} href={href} className={cn("flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground", isAdminNavActive(label, pathname) && "bg-accent font-medium text-accent-foreground")}><Icon className="h-4 w-4" />{label}{label === "Payments" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{payments.length}</Badge>}{label === "Messages" && <Badge className="ml-auto h-5 bg-red-500/10 px-1.5 text-[10px] text-red-600 dark:text-red-300">{messages.length}</Badge>}{label === "Customers" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{customers.length}</Badge>}</Link>)}</div></div>)}</nav>
-
-          <div className="absolute bottom-3 left-3 right-3">
-            <div className="mb-3 border-t border-border" />
-            <div className="flex items-center gap-2 rounded-lg border bg-background/60 p-2">
-              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold">JW</div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-medium">Jeremy Waters</div>
-                <div className="truncate text-[10px] text-muted-foreground">Owner - Super Admin</div>
-              </div>
-              <button onClick={handleSignOut} aria-label="Sign out" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><LogOut className="h-3.5 w-3.5" /></button>
-            </div>
-          </div>
-        </aside>
-
-        <header className="sticky top-0 z-10 border-b bg-background/90 backdrop-blur lg:pl-[238px]"><div className="flex h-12 items-center gap-3 px-5"><div className="hidden items-center gap-2 text-xs text-muted-foreground md:flex"><span>Super Admin</span><ChevronRight className="h-3.5 w-3.5" /><span className="font-medium text-foreground">Customers</span></div><div className="ml-auto flex items-center gap-2"><div className="relative hidden w-[380px] md:block"><Search className="absolute left-3 top-2 h-4 w-4 text-muted-foreground" /><Input className="h-8 rounded-lg pl-9 text-xs" placeholder="Search customers, phone, email, company..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><AdminNotificationBell /><Button variant="outline" size="icon" aria-label="Toggle theme" className="h-8 w-8" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}</Button></div></div></header>
-
-        <main className="px-4 py-5 lg:pl-[258px] lg:pr-6">
+    <AdminShell crumb={["Customers"]}>
+      {() => (
+        <>
           {authState === "checking" && <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>}
           {authState === "denied" && <Card className="border-red-500/30"><CardContent className="p-5"><div className="font-semibold text-red-600 dark:text-red-300">Admin access required</div><Button className="mt-4" asChild><a href="/login?redirect=/admin/customers">Go to login</a></Button></CardContent></Card>}
           {authState === "allowed" && <>
-            <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between"><div><h1 className="text-[25px] font-semibold tracking-tight">Customer command center</h1><p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">Create and manage customer profiles with required phone numbers for SMS, payment links, shipping updates, artwork reviews, and order communication.</p></div><Button onClick={() => setAddOpen(true)}><UserRoundPlus className="h-4 w-4" /> Add customer</Button></div>
-            <section className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4"><Stat label="Customers" value={String(customers.length)} hint="Customer role accounts" /><Stat label="SMS ready" value={`${smsReady.length}/${customers.length}`} hint="Phone numbers on file" /><Stat label="Email ready" value={`${emailReady.length}/${customers.length}`} hint="Email addresses on file" /><Stat label="Order linked" value={String(orderLinked.length)} hint="Connected to orders" /></section>
-            <Card><CardHeader className="pb-3"><CardTitle className="text-base">Customer directory</CardTitle><CardDescription>Click a customer to update contact details used across messages, orders, payments, artwork, and shipping.</CardDescription></CardHeader><CardContent className="p-0"><Table><TableHeader><TableRow><TableHead className="pl-4">Customer</TableHead><TableHead>Phone</TableHead><TableHead>Email</TableHead><TableHead>Company</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Orders</TableHead></TableRow></TableHeader><TableBody>{visibleCustomers.map((customer) => <TableRow key={customer.id} className="cursor-pointer" onClick={() => setSelectedCustomer(customer)}><TableCell className="pl-4"><div className="flex items-center gap-2"><div className="grid h-8 w-8 place-items-center rounded-full bg-secondary text-[11px] font-semibold">{initials(customer.full_name || customer.email)}</div><div><div className="font-medium">{customer.full_name || customer.email || "Unnamed customer"}</div><div className="text-xs text-muted-foreground">Created {formatDate(customer.created_at)}</div></div></div></TableCell><TableCell>{customer.phone || <span className="text-red-600 dark:text-red-300">Missing</span>}</TableCell><TableCell>{customer.email || "Missing"}</TableCell><TableCell>{customer.company || "Not set"}</TableCell><TableCell><Badge variant="outline">{human(customer.status)}</Badge></TableCell><TableCell className="text-right">{orders.filter((order) => order.user_id === customer.id || order.customer_email === customer.email).length}</TableCell></TableRow>)}{!visibleCustomers.length && <TableRow><TableCell colSpan={6} className="p-6 text-center text-muted-foreground">No matching customers.</TableCell></TableRow>}</TableBody></Table></CardContent></Card>
+            <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between"><div><h1 className="text-[25px] font-semibold tracking-tight">Customer command center</h1><p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">Create and manage customer profiles with required phone numbers for SMS, payment links, shipping updates, artwork reviews, and order communication.</p></div><div className="flex gap-2"><Button variant="outline" size="icon" aria-label="Refresh customers" title="Refresh" onClick={() => void refresh()} disabled={loading}><RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} /></Button><Button onClick={() => setAddOpen(true)}><UserRoundPlus className="h-4 w-4" /> Add customer</Button></div></div>
+            <StatCards pageKey="customers" gridClassName="md:grid-cols-2 xl:grid-cols-4" items={[{ label: "Customers", value: String(customers.length), hint: "Customer role accounts" }, { label: "SMS ready", value: `${smsReady.length}/${customers.length}`, hint: "Phone numbers on file" }, { label: "Email ready", value: `${emailReady.length}/${customers.length}`, hint: "Email addresses on file" }, { label: "Order linked", value: String(orderLinked.length), hint: "Connected to orders" }]} />
+            <CollectionView<CustomerRow>
+              items={rows}
+              getId={(customer) => customer.id}
+              title={customerName}
+              subtitle={(customer) => [customer.email, customer.phone, customer.company].filter(Boolean).join(" · ") || "No contact details"}
+              media={(customer) => <Avatar customer={customer} />}
+              badge={(customer) => <StatusBadge status={customer.status} />}
+              meta={(customer) => (
+                <span className="flex items-center gap-1">
+                  <ShoppingBag className="h-3 w-3" /> {customer.orderCount} order{customer.orderCount === 1 ? "" : "s"}
+                </span>
+              )}
+              columns={columns}
+              sorts={[{ id: "created", label: "Created", get: (customer) => customer.created_at }]}
+              defaultSort={{ id: "created", dir: "desc" }}
+              searchText={(customer) => [customer.full_name, customer.email, customer.phone, customer.company, customer.status, customer.address].filter(Boolean).join(" ")}
+              filters={filters}
+              boards={boards}
+              dates={dates}
+              map={{ getLocation: (customer) => (customer.address ? { address: customer.address } : null), color: (customer) => (customer.status === "active" ? undefined : "#64748b") }}
+              actions={actions}
+              onOpen={(customer) => setSelectedCustomer(customer)}
+              storageKey="admin-customers"
+              defaultView="table"
+              noun={["customer", "customers"]}
+              empty="No customers yet. Add one to get started."
+              loading={loading}
+              error={loadError}
+              onRetry={() => void refresh()}
+              message={message}
+            />
           </>}
-        </main>
 
         <CustomerSheet customer={selectedCustomer} open={Boolean(selectedCustomer)} onOpenChange={(open) => !open && setSelectedCustomer(null)} onRefresh={refresh} orders={orders} />
-        <AddCustomerSheet open={addOpen} onOpenChange={setAddOpen} onCreated={refresh} profile={profile} />
-      </div>
-    </div>
+        <AddCustomerSheet open={addOpen} onOpenChange={setAddOpen} onCreated={async () => { await refresh(); setMessage({ text: "Customer saved." }); }} profile={profile} />
+        </>
+      )}
+    </AdminShell>
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint: string }) {
-  return <Card><CardContent className="p-4"><div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div><div className="mt-2 text-[22px] font-semibold leading-none">{value}</div><div className="mt-2 text-[11px] text-muted-foreground">{hint}</div></CardContent></Card>;
+function Avatar({ customer }: { customer: AdminUser }) {
+  return <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold">{initials(customer.full_name || customer.email)}</div>;
+}
+
+function StatusBadge({ status }: { status: string }) {
+  return <Badge className={cn("border", statusTone(status))}>{human(status)}</Badge>;
 }
 
 function CustomerSheet({ customer, open, onOpenChange, onRefresh, orders }: { customer: AdminUser | null; open: boolean; onOpenChange: (open: boolean) => void; onRefresh: (openCustomerId?: string) => Promise<void>; orders: AdminDashboardData["orders"] }) {

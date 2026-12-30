@@ -1,7 +1,10 @@
 # CTRL+P Product Capture — Chrome extension
 
-Captures a vendor's product page into a CTRL+P Product Card: title, images,
-specs and wholesale cost, in one click.
+Captures a vendor's product page into a draft CTRL+P product (the `products`
+catalog at /admin/products): title, images, specs and wholesale cost, in one
+click. "Save as draft" posts to `POST /api/capture/product` and the panel then
+offers a link to the product editor. (Product Cards are retired; an older build
+that still posts to `/api/cards` is routed to the same product importer.)
 
 ## Why an extension
 

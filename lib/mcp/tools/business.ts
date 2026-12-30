@@ -27,7 +27,7 @@ confirmable("storage_delete", async (ctx, p): Promise<ToolOutput> => {
 });
 
 // Blocks obvious internal targets for upload-from-URL.
-function safeSourceUrl(raw: string): URL {
+export function safeSourceUrl(raw: string): URL {
   let u: URL;
   try {
     u = new URL(raw);

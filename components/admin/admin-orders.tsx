@@ -1,33 +1,43 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { Bell, CalendarDays, ChevronRight, Columns3, List, Moon, Plus, Search, Sun } from "lucide-react";
-import { LogOut } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Ban, CalendarClock, CircleDollarSign, CircleDot, Download, Factory, MapPin, Package, PanelRightOpen, Plus, RefreshCw, Tag, UserRound } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 
 import { createAdminOrder, getCurrentAdminProfile, loadAdminDashboardData, updateAdminOrder } from "@/lib/admin/admin-api";
-import { AdminNotificationBell } from "@/components/admin/admin-notification-bell";
-import { adminNavGroups, isAdminNavActive } from "@/lib/admin/navigation";
 import type { AdminDashboardData, Order } from "@/lib/admin/types";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  CollectionView,
+  errorText,
+  type CollectionAction,
+  type CollectionBoard,
+  type CollectionColumn,
+  type CollectionDate,
+  type CollectionFilter,
+  type CollectionMessage,
+} from "@/components/admin/collection/collection-view";
+import { IconTile } from "@/components/admin/collection/kit";
+import { dateOnly, exportCsv, isPast, loadOrderExtras, localDay, orderAddress, runEach, withinDays } from "@/components/admin/orders/collection-helpers";
+import { AdminShell } from "@/components/admin/shell/admin-shell";
+import { StatCards } from "@/components/admin/shell/stat-cards";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const orderStatuses = ["new", "quote_requested", "awaiting_payment", "paid", "file_review", "proofing", "approved", "in_production", "ready_for_pickup", "ready_to_ship", "shipped", "delivered", "completed", "cancelled", "refunded"];
 const paymentStatuses = ["unpaid", "pending", "paid", "partially_paid", "failed", "refunded", "partially_refunded"];
 const productionStatuses = ["new", "file_check", "design_needed", "proof_pending", "proof_approved", "print_ready", "printing", "finishing", "install_scheduled", "ready", "completed", "on_hold"];
-const viewModes = ["list", "kanban", "calendar"] as const;
 
+// The workflow board's lanes (the old hand-rolled Kanban): an order sits in the
+// first lane it matches; dropping it sets all three statuses to the lane's values.
 const lanes = [
   { id: "pending", label: "Pending", matches: (order: Order) => order.status === "quote_requested" || order.status === "new", update: { status: "new", paymentStatus: "unpaid", productionStatus: "new" } },
   { id: "pending_payment", label: "Pending payment", matches: (order: Order) => order.status === "awaiting_payment" || ["unpaid", "pending"].includes(order.payment_status), update: { status: "awaiting_payment", paymentStatus: "pending", productionStatus: "new" } },
@@ -40,6 +50,19 @@ const lanes = [
   { id: "shipping", label: "Shipping", matches: (order: Order) => ["ready_to_ship", "shipped", "ready_for_pickup"].includes(order.status), update: { status: "shipped", paymentStatus: "paid", productionStatus: "ready" } },
   { id: "complete", label: "Complete", matches: (order: Order) => ["delivered", "completed"].includes(order.status), update: { status: "completed", paymentStatus: "paid", productionStatus: "completed" } },
 ] as const;
+const OTHER_LANE = "__other__";
+const DONE_STATUSES = ["delivered", "completed", "cancelled", "refunded"];
+
+type OrderRow = Order & {
+  created_at: string | null;
+  shipping_method: string | null;
+  /** Ship-to address: the order's own, else the customer's saved address. */
+  address: string | null;
+  address_source: "shipping" | "customer" | null;
+  customer: string;
+};
+
+type OrderPatch = { status?: string; paymentStatus?: string; productionStatus?: string; dueAt?: string };
 
 function human(value: string | null | undefined) {
   return String(value || "unknown").replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -49,34 +72,55 @@ function numberValue(value: number | string | null | undefined) {
   return Number(value || 0);
 }
 
+function toneOf(status: string): "good" | "active" | "bad" | "neutral" {
+  if (["paid", "completed", "ready", "delivered", "proof_approved", "approved"].includes(status)) return "good";
+  if (["pending", "awaiting_payment", "proof_pending", "printing", "finishing", "file_check", "print_ready", "in_production", "proofing"].includes(status)) return "active";
+  if (["unpaid", "failed", "cancelled", "refunded", "on_hold", "design_needed"].includes(status)) return "bad";
+  return "neutral";
+}
+
 function statusTone(status: string) {
-  if (["paid", "completed", "ready", "delivered", "proof_approved", "approved"].includes(status)) return "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
-  if (["pending", "awaiting_payment", "proof_pending", "printing", "finishing", "file_check", "print_ready", "in_production", "proofing"].includes(status)) return "border-primary/20 bg-primary/15 text-lime-800 dark:text-lime-200";
-  if (["unpaid", "failed", "cancelled", "refunded", "on_hold", "design_needed"].includes(status)) return "border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-300";
+  const tone = toneOf(status);
+  if (tone === "good") return "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+  if (tone === "active") return "border-primary/20 bg-primary/15 text-lime-800 dark:text-lime-200";
+  if (tone === "bad") return "border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-300";
   return "border-border bg-secondary text-secondary-foreground";
 }
 
-function dateKey(value: string | null | undefined) {
-  return value ? new Date(value).toISOString().slice(0, 10) : "No due date";
-}
+const PIN_COLORS = { good: "#10b981", active: undefined, bad: "#ef4444", neutral: "#64748b" } as const;
 
-async function handleSignOut() {
-  const db = getSupabaseBrowserClient();
-  if (db) await db.auth.signOut();
-  window.location.href = "/login";
-}
+const orderNo = (order: Pick<Order, "order_number" | "id">) => `#${order.order_number || order.id.slice(0, 8)}`;
+const customerName = (order: Order) => order.users?.full_name || order.company || order.customer_email || order.customer_phone || "Guest customer";
+const laneOf = (order: Order) => lanes.find((lane) => lane.matches(order))?.id ?? OTHER_LANE;
+const isOverdue = (order: Order) => isPast(order.due_at) && !DONE_STATUSES.includes(order.status);
+const shortDate = (value: string | null | undefined) => (value ? new Date(value).toLocaleDateString() : null);
+/** The statuses in `known` order, then any others found in the data. */
+const withPresent = (known: string[], present: string[]) => [...known, ...present.filter((value) => value && !known.includes(value))];
 
 export function AdminOrders() {
-  const pathname = usePathname();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
   const [data, setData] = useState<AdminDashboardData | null>(null);
-  const [query, setQuery] = useState("");
-  const [view, setView] = useState<(typeof viewModes)[number]>("list");
+  const [extras, setExtras] = useState<Awaited<ReturnType<typeof loadOrderExtras>> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [draggedOrderId, setDraggedOrderId] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
+  const [message, setMessage] = useState<CollectionMessage | null>(null);
+
+  const refresh = useCallback(async (openOrderId?: string) => {
+    setLoading(true);
+    try {
+      const next = await loadAdminDashboardData();
+      setData(next);
+      setLoadError(null);
+      if (openOrderId) setSelectedOrder(next.orders.find((order) => order.id === openOrderId) ?? null);
+      setExtras(await loadOrderExtras(next.orders.map((order) => order.id)));
+    } catch (error) {
+      setLoadError(errorText(error));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     async function boot() {
@@ -86,122 +130,259 @@ export function AdminOrders() {
         return;
       }
       setAuthState("allowed");
-      setData(await loadAdminDashboardData());
+      await refresh();
     }
     boot();
-  }, []);
+  }, [refresh]);
 
-  async function refresh(openOrderId?: string) {
-    const next = await loadAdminDashboardData();
-    setData(next);
-    if (openOrderId) setSelectedOrder(next.orders.find((order) => order.id === openOrderId) ?? null);
-  }
-
-  async function moveOrderToLane(order: Order, lane: (typeof lanes)[number]) {
-    setNotice(`Moving #${order.order_number || order.id.slice(0, 8)} to ${lane.label}...`);
-    try {
-      await updateAdminOrder({
-        orderId: order.id,
-        status: lane.update.status,
-        paymentStatus: lane.update.paymentStatus,
-        productionStatus: lane.update.productionStatus,
-        internalNotes: order.internal_notes || "",
-        dueAt: order.due_at ? new Date(order.due_at).toISOString().slice(0, 10) : "",
-      });
-      await refresh(order.id);
-      setNotice(`Moved to ${lane.label}.`);
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Could not move order.");
-    }
-  }
-
-  const orders = data?.orders ?? [];
+  const orders = useMemo(() => data?.orders ?? [], [data]);
   const payments = data?.payments ?? [];
-  const messages = data?.messages ?? [];
-  const users = data?.users ?? [];
-  const orderItems = data?.orderItems ?? [];
   const artworkFiles = data?.artworkFiles ?? [];
   const proofs = data?.proofs ?? [];
-  const productionJobs = data?.productionJobs ?? [];
-  const filteredOrders = useMemo(() => {
-    const needle = query.toLowerCase().trim();
-    if (!needle) return orders;
-    return orders.filter((order) => [
-      order.order_number,
-      order.company,
-      order.customer_email,
-      order.customer_phone,
-      order.users?.full_name,
-      order.status,
-      order.production_status,
-      order.payment_status,
-    ].some((value) => String(value || "").toLowerCase().includes(needle)));
-  }, [orders, query]);
+
+  const rows: OrderRow[] = useMemo(
+    () =>
+      orders.map((order) => {
+        const extra = extras?.orders.get(order.id);
+        const ship = extras ? orderAddress(extra, extras.userAddresses, order.user_id) : null;
+        return {
+          ...order,
+          created_at: extra?.created_at ?? null,
+          shipping_method: extra?.shipping_method ?? null,
+          address: ship?.address ?? null,
+          address_source: ship?.source ?? null,
+          customer: customerName(order),
+        };
+      }),
+    [orders, extras],
+  );
+
+  const patchLocal = (ids: string[], patch: Partial<Order>) =>
+    setData((current) => (current ? { ...current, orders: current.orders.map((order) => (ids.includes(order.id) ? { ...order, ...patch } : order)) } : current));
+
+  // One PATCH per order (the API takes one at a time), then reload.
+  const updateOrders = async (targets: OrderRow[], patch: OrderPatch, verb: string) => {
+    const local: Partial<Order> = {};
+    if (patch.status) local.status = patch.status;
+    if (patch.paymentStatus) local.payment_status = patch.paymentStatus;
+    if (patch.productionStatus) local.production_status = patch.productionStatus;
+    if (patch.dueAt !== undefined) local.due_at = patch.dueAt ? new Date(`${patch.dueAt}T12:00:00`).toISOString() : null;
+    patchLocal(targets.map((order) => order.id), local);
+    try {
+      return await runEach(
+        targets,
+        (order) =>
+          updateAdminOrder({
+            orderId: order.id,
+            status: patch.status ?? order.status,
+            paymentStatus: patch.paymentStatus ?? order.payment_status,
+            productionStatus: patch.productionStatus ?? order.production_status,
+            internalNotes: order.internal_notes || "",
+            dueAt: patch.dueAt ?? dateOnly(order.due_at),
+          }),
+        { verb, noun: ["order", "orders"], label: orderNo },
+      );
+    } finally {
+      void refresh();
+    }
+  };
 
   const openPaymentOrders = orders.filter((order) => ["unpaid", "pending", "partially_paid"].includes(order.payment_status)).length;
   const activeProduction = orders.filter((order) => !["completed", "ready", "delivered"].includes(order.production_status)).length;
   const revenue = payments.filter((payment) => payment.status === "paid").reduce((sum, payment) => sum + numberValue(payment.amount), 0);
 
+  const presentStatuses = useMemo(() => [...new Set(orders.map((order) => order.status))], [orders]);
+  const presentPayments = useMemo(() => [...new Set(orders.map((order) => order.payment_status))], [orders]);
+  const presentProduction = useMemo(() => [...new Set(orders.map((order) => order.production_status))], [orders]);
+
+  const columns: CollectionColumn<OrderRow>[] = [
+    {
+      id: "order",
+      label: "Order",
+      sort: (order) => order.order_number ?? order.id,
+      cell: (order) => <span className="whitespace-nowrap font-mono text-xs">{orderNo(order)}</span>,
+    },
+    {
+      id: "customer",
+      label: "Customer",
+      sort: (order) => order.customer.toLowerCase(),
+      className: "min-w-[12rem]",
+      cell: (order) => (
+        <div className="min-w-0">
+          <div className="truncate font-medium">{order.customer}</div>
+          <div className="truncate text-xs text-muted-foreground">{order.customer_email || order.customer_phone}</div>
+        </div>
+      ),
+    },
+    { id: "status", label: "Status", sort: (order) => orderStatuses.indexOf(order.status), cell: (order) => <StatusBadge status={order.status} /> },
+    { id: "payment", label: "Payment", sort: (order) => paymentStatuses.indexOf(order.payment_status), cell: (order) => <StatusBadge status={order.payment_status} /> },
+    { id: "production", label: "Production", sort: (order) => productionStatuses.indexOf(order.production_status), cell: (order) => <span className="whitespace-nowrap">{human(order.production_status)}</span> },
+    {
+      id: "due",
+      label: "Due",
+      sort: (order) => order.due_at,
+      className: "whitespace-nowrap",
+      cell: (order) =>
+        order.due_at ? (
+          <span className={cn(isOverdue(order) && "font-medium text-red-600 dark:text-red-300")}>
+            {shortDate(order.due_at)}
+            {isOverdue(order) && " (late)"}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">Not set</span>
+        ),
+    },
+    { id: "total", label: "Total", sort: (order) => numberValue(order.total), className: "text-right font-semibold tabular-nums", cell: (order) => money.format(numberValue(order.total)) },
+    { id: "shipping", label: "Fulfilment", sort: (order) => order.shipping_method, cell: (order) => <span className="whitespace-nowrap text-muted-foreground">{order.shipping_method ? human(order.shipping_method) : "—"}</span> },
+    { id: "created", label: "Created", sort: (order) => order.created_at, className: "whitespace-nowrap text-muted-foreground", cell: (order) => shortDate(order.created_at) ?? "—" },
+  ];
+
+  const filters: CollectionFilter<OrderRow>[] = [
+    ...withPresent([], presentStatuses).sort((a, b) => orderStatuses.indexOf(a) - orderStatuses.indexOf(b)).map((status) => ({ id: `status-${status}`, label: human(status), group: "Status", test: (order: OrderRow) => order.status === status })),
+    ...withPresent([], presentPayments).sort((a, b) => paymentStatuses.indexOf(a) - paymentStatuses.indexOf(b)).map((status) => ({ id: `pay-${status}`, label: human(status), group: "Payment", test: (order: OrderRow) => order.payment_status === status })),
+    ...withPresent([], presentProduction).sort((a, b) => productionStatuses.indexOf(a) - productionStatuses.indexOf(b)).map((status) => ({ id: `prod-${status}`, label: human(status), group: "Production", test: (order: OrderRow) => order.production_status === status })),
+    { id: "overdue", label: "Overdue", icon: AlertTriangle, test: isOverdue },
+    { id: "due-week", label: "Due in 7 days", icon: CalendarClock, test: (order) => withinDays(order.due_at, 7) && !DONE_STATUSES.includes(order.status) },
+    { id: "no-due", label: "No due date", test: (order) => !order.due_at },
+    { id: "discount", label: "Discount applied", icon: Tag, test: (order) => numberValue(order.discount_amount) > 0 || Boolean(order.coupon_id) },
+    { id: "guest", label: "No customer account", icon: UserRound, test: (order) => !order.user_id },
+    { id: "has-address", label: "Has ship-to address", icon: MapPin, test: (order) => Boolean(order.address) },
+  ];
+
+  const statusLanes = (known: string[], present: string[]) => withPresent(known, present).map((status) => ({ id: status, label: <StatusBadge status={status} /> }));
+
+  const boards: CollectionBoard<OrderRow>[] = [
+    {
+      id: "workflow",
+      label: "Workflow",
+      lanes: [
+        ...lanes.map((lane) => ({ id: lane.id, label: lane.label })),
+        ...(rows.some((order) => laneOf(order) === OTHER_LANE) ? [{ id: OTHER_LANE, label: <span className="text-muted-foreground">Other</span>, droppable: false }] : []),
+      ],
+      lane: laneOf,
+      onMove: (targets, laneId) => {
+        const lane = lanes.find((item) => item.id === laneId);
+        if (!lane) return null;
+        return updateOrders(targets, { status: lane.update.status, paymentStatus: lane.update.paymentStatus, productionStatus: lane.update.productionStatus }, `Moved to ${lane.label}:`);
+      },
+    },
+    { id: "status", label: "Order status", lanes: statusLanes(orderStatuses, presentStatuses), lane: (order) => order.status, onMove: (targets, status) => updateOrders(targets, { status }, `Set ${human(status)} on`) },
+    { id: "production", label: "Production", lanes: statusLanes(productionStatuses, presentProduction), lane: (order) => order.production_status, onMove: (targets, status) => updateOrders(targets, { productionStatus: status }, `Production set to ${human(status)} on`) },
+    { id: "payment", label: "Payment", lanes: statusLanes(paymentStatuses, presentPayments), lane: (order) => order.payment_status, onMove: (targets, status) => updateOrders(targets, { paymentStatus: status }, `Payment set to ${human(status)} on`) },
+  ];
+
+  const dates: CollectionDate<OrderRow>[] = [
+    { id: "due", label: "Due date", get: (order) => order.due_at },
+    { id: "created", label: "Created", get: (order) => order.created_at },
+  ];
+
+  const actions: CollectionAction<OrderRow>[] = [
+    { label: "Open", icon: PanelRightOpen, single: true, run: (targets) => setSelectedOrder(targets[0]) },
+    { label: "Status", icon: CircleDot, options: orderStatuses.map((status) => ({ value: status, label: human(status) })), pick: (targets, status) => updateOrders(targets, { status }, `Set ${human(status)} on`) },
+    { label: "Payment", icon: CircleDollarSign, options: paymentStatuses.map((status) => ({ value: status, label: human(status) })), pick: (targets, status) => updateOrders(targets, { paymentStatus: status }, `Payment set to ${human(status)} on`) },
+    { label: "Production", icon: Factory, options: productionStatuses.map((status) => ({ value: status, label: human(status) })), pick: (targets, status) => updateOrders(targets, { productionStatus: status }, `Production set to ${human(status)} on`) },
+    { label: "Due date", icon: CalendarClock, when: { submit: "Set due date", mode: "date", onSubmit: (targets, iso) => updateOrders(targets, { dueAt: localDay(iso) }, `Due ${new Date(iso).toLocaleDateString()} on`) } },
+    {
+      label: "Cancel orders",
+      icon: Ban,
+      destructive: true,
+      more: true,
+      show: (targets) => targets.some((order) => order.status !== "cancelled"),
+      confirm: {
+        title: (targets) => `Cancel ${targets.length === 1 ? orderNo(targets[0]) : `${targets.length} orders`}?`,
+        description: "Sets the order status to Cancelled. Payments, production jobs and history are kept; refunds are handled on the Payments page.",
+        confirmLabel: "Cancel orders",
+      },
+      run: (targets) => updateOrders(targets.filter((order) => order.status !== "cancelled"), { status: "cancelled" }, "Cancelled"),
+    },
+    {
+      label: "Export CSV",
+      icon: Download,
+      more: true,
+      run: (targets) =>
+        exportCsv(
+          "orders",
+          targets,
+          [
+            ["order_number", (o) => o.order_number],
+            ["customer", (o) => o.customer],
+            ["company", (o) => o.company],
+            ["email", (o) => o.customer_email],
+            ["phone", (o) => o.customer_phone],
+            ["status", (o) => o.status],
+            ["payment_status", (o) => o.payment_status],
+            ["production_status", (o) => o.production_status],
+            ["subtotal", (o) => o.subtotal],
+            ["discount", (o) => o.discount_amount],
+            ["total", (o) => o.total],
+            ["due_at", (o) => o.due_at],
+            ["created_at", (o) => o.created_at],
+            ["fulfilment", (o) => o.shipping_method],
+            ["ship_to", (o) => o.address],
+            ["customer_notes", (o) => o.customer_notes],
+            ["internal_notes", (o) => o.internal_notes],
+          ],
+          ["order", "orders"],
+        ),
+    },
+  ];
+
   return (
-    <div className={cn(theme === "dark" && "dark")}>
-      <div className="min-h-screen bg-background text-foreground">
-        <aside className="fixed inset-y-0 left-0 z-20 hidden w-[238px] border-r bg-card/95 px-3 py-3 lg:block">
-          <div className="mb-[45px] px-2 pt-[5px]"><a href="/admin"><img src="/logos/logo-light-lime.svg" alt="ControlP.io" className="h-auto w-[125px] dark:hidden" /><img src="/logos/logo-darkgreen-lime.svg" alt="ControlP.io" className="hidden h-auto w-[125px] dark:block" /></a></div>
-          <nav className="space-y-4">{adminNavGroups.map((group) => <div key={group.label}>{group.label !== "Main" && <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>}<div className="space-y-0.5">{group.items.map(([label, Icon, href]) => <Link href={href} key={label} className={cn("flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground", isAdminNavActive(label, pathname) && "bg-accent font-medium text-accent-foreground")}><Icon className="h-4 w-4" />{label}{label === "Orders" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{orders.length}</Badge>}{label === "Payments" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{payments.length}</Badge>}{label === "Messages" && <Badge className="ml-auto h-5 bg-red-500/10 px-1.5 text-[10px] text-red-600 dark:text-red-300">{messages.length}</Badge>}{label === "Users" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{users.length}</Badge>}</Link>)}</div></div>)}</nav>
-
-          <div className="absolute bottom-3 left-3 right-3">
-            <div className="mb-3 border-t border-border" />
-            <div className="flex items-center gap-2 rounded-lg border bg-background/60 p-2">
-              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold">JW</div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-medium">Jeremy Waters</div>
-                <div className="truncate text-[10px] text-muted-foreground">Owner - Super Admin</div>
-              </div>
-              <button onClick={handleSignOut} aria-label="Sign out" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><LogOut className="h-3.5 w-3.5" /></button>
-            </div>
-          </div>
-        </aside>
-
-        <header className="sticky top-0 z-10 border-b bg-background/90 backdrop-blur lg:pl-[238px]">
-          <div className="flex h-12 items-center gap-3 px-5"><div className="hidden items-center gap-2 text-xs text-muted-foreground md:flex"><span>Super Admin</span><ChevronRight className="h-3.5 w-3.5" /><span className="font-medium text-foreground">Orders</span></div><div className="ml-auto flex items-center gap-2"><div className="relative hidden w-[380px] md:block"><Search className="absolute left-3 top-2 h-4 w-4 text-muted-foreground" /><Input className="h-8 rounded-lg pl-9 text-xs" placeholder="Search orders, customers, statuses..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><AdminNotificationBell /><Button variant="outline" size="icon" aria-label="Toggle theme" className="h-8 w-8" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}</Button></div></div>
-        </header>
-
-        <main className="px-4 py-5 lg:pl-[258px] lg:pr-6">
+    <AdminShell crumb={["Orders"]}>
+      {() => (
+        <>
           {authState === "checking" && <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>}
           {authState === "denied" && <Card className="border-red-500/30"><CardContent className="p-5"><div className="font-semibold text-red-600 dark:text-red-300">Admin access required</div><Button className="mt-4" asChild><a href="/login?redirect=/admin/orders">Go to login</a></Button></CardContent></Card>}
           {authState === "allowed" && <>
-            <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between"><div><h1 className="text-[25px] font-semibold tracking-tight">Orders command center</h1><p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">Bird&apos;s-eye order management across customers, users, products, artwork, payments, production, shipping, messages, and completion.</p></div><div className="flex flex-wrap gap-2"><Button onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" /> Create order</Button><Button variant="outline" asChild><Link href="/admin/payments">Process payment</Link></Button></div></div>
-            {notice && <div className="mb-4 rounded-lg border bg-secondary/35 px-3 py-2 text-sm text-muted-foreground">{notice}</div>}
-            <section className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-5"><Stat label="Orders" value={String(orders.length)} hint={`${filteredOrders.length} visible`} /><Stat label="Open payment" value={String(openPaymentOrders)} hint="Needs billing follow-up" /><Stat label="Production" value={String(activeProduction)} hint="Active operational queue" /><Stat label="Revenue" value={money.format(revenue)} hint="Paid records loaded" /><Stat label="Artwork" value={String(artworkFiles.length + proofs.length)} hint="Files and proofs" /></section>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div className="flex gap-1 rounded-lg border bg-card p-1">{viewModes.map((mode) => <Button key={mode} size="sm" variant={view === mode ? "default" : "ghost"} onClick={() => setView(mode)}>{mode === "list" && <List className="h-4 w-4" />}{mode === "kanban" && <Columns3 className="h-4 w-4" />}{mode === "calendar" && <CalendarDays className="h-4 w-4" />}{human(mode)}</Button>)}</div><div className="text-xs text-muted-foreground">Drag cards in Kanban to move status lanes.</div></div>
-            {view === "list" && <OrderList orders={filteredOrders} onSelect={setSelectedOrder} />}
-            {view === "kanban" && <OrderKanban orders={filteredOrders} draggedOrderId={draggedOrderId} setDraggedOrderId={setDraggedOrderId} onMove={moveOrderToLane} onSelect={setSelectedOrder} />}
-            {view === "calendar" && <OrderCalendar orders={filteredOrders} onSelect={setSelectedOrder} />}
+            <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between"><div><h1 className="text-[25px] font-semibold tracking-tight">Orders command center</h1><p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">Bird&apos;s-eye order management across customers, users, products, artwork, payments, production, shipping, messages, and completion.</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" size="icon" aria-label="Refresh orders" title="Refresh" onClick={() => void refresh()} disabled={loading}><RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} /></Button><Button onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" /> Create order</Button><Button variant="outline" asChild><Link href="/admin/payments">Process payment</Link></Button></div></div>
+            <StatCards pageKey="orders" gridClassName="md:grid-cols-2 xl:grid-cols-5" items={[{ label: "Orders", value: String(orders.length), hint: "Most recent orders loaded" }, { label: "Open payment", value: String(openPaymentOrders), hint: "Needs billing follow-up" }, { label: "Production", value: String(activeProduction), hint: "Active operational queue" }, { label: "Revenue", value: money.format(revenue), hint: "Paid records loaded" }, { label: "Artwork", value: String(artworkFiles.length + proofs.length), hint: "Files and proofs" }]} />
+            <CollectionView<OrderRow>
+              items={rows}
+              getId={(order) => order.id}
+              title={(order) => `${orderNo(order)} · ${order.customer}`}
+              subtitle={(order) => [order.customer_email || order.customer_phone, order.due_at ? `Due ${shortDate(order.due_at)}` : null].filter(Boolean).join(" · ") || "No contact on file"}
+              media={() => <IconTile icon={Package} />}
+              badge={(order) => (
+                <span className="flex flex-wrap items-center gap-1">
+                  <StatusBadge status={order.status} />
+                  <StatusBadge status={order.payment_status} />
+                </span>
+              )}
+              meta={(order) => (
+                <span className="flex items-center gap-2">
+                  <span className="font-semibold text-foreground">{money.format(numberValue(order.total))}</span>
+                  <span className="text-muted-foreground/80">· {human(order.production_status)}</span>
+                </span>
+              )}
+              columns={columns}
+              defaultSort={{ id: "created", dir: "desc" }}
+              searchText={(order) => [order.order_number, order.customer, order.company, order.customer_email, order.customer_phone, order.status, order.payment_status, order.production_status, order.address, order.customer_notes, order.internal_notes].filter(Boolean).join(" ")}
+              filters={filters}
+              boards={boards}
+              dates={dates}
+              map={{
+                getLocation: (order) => (order.address ? { address: order.address, label: `${orderNo(order)} · ${order.customer}${order.address_source === "customer" ? " (customer address)" : ""}` } : null),
+                color: (order) => PIN_COLORS[toneOf(order.status)],
+              }}
+              actions={actions}
+              onOpen={(order) => setSelectedOrder(order)}
+              storageKey="admin-orders"
+              defaultView="table"
+              noun={["order", "orders"]}
+              empty="No orders yet. Create one to get started."
+              loading={loading}
+              error={loadError}
+              onRetry={() => void refresh()}
+              message={message}
+            />
           </>}
-        </main>
 
-        <CreateOrderSheet open={createOpen} onOpenChange={setCreateOpen} data={data} onCreated={async (orderId) => refresh(orderId)} />
+        <CreateOrderSheet open={createOpen} onOpenChange={setCreateOpen} data={data} onCreated={async (orderId) => { await refresh(orderId); setMessage({ text: "Order created." }); }} />
         <OrderDrawer order={selectedOrder} data={data} open={Boolean(selectedOrder)} onOpenChange={(open) => !open && setSelectedOrder(null)} onRefresh={refresh} />
-      </div>
-    </div>
+        </>
+      )}
+    </AdminShell>
   );
-}
-
-function OrderList({ orders, onSelect }: { orders: Order[]; onSelect: (order: Order) => void }) {
-  return <Card><CardHeader className="pb-3"><CardTitle className="text-base">Live orders</CardTitle><CardDescription>Click any order to review the full stack.</CardDescription></CardHeader><CardContent className="p-0"><Table><TableHeader><TableRow><TableHead className="pl-4">Order</TableHead><TableHead>Customer</TableHead><TableHead>Status</TableHead><TableHead>Payment</TableHead><TableHead>Production</TableHead><TableHead>Due</TableHead><TableHead className="text-right pr-4">Total</TableHead></TableRow></TableHeader><TableBody>{orders.map((order) => <TableRow key={order.id} className="cursor-pointer hover:bg-accent/45" onClick={() => onSelect(order)}><TableCell className="pl-4 font-mono text-xs">#{order.order_number || order.id.slice(0, 8)}</TableCell><TableCell><div className="font-medium">{order.users?.full_name || order.company || "Guest customer"}</div><div className="text-xs text-muted-foreground">{order.customer_email || order.customer_phone}</div></TableCell><TableCell><StatusBadge status={order.status} /></TableCell><TableCell><StatusBadge status={order.payment_status} /></TableCell><TableCell>{human(order.production_status)}</TableCell><TableCell>{order.due_at ? new Date(order.due_at).toLocaleDateString() : "Not set"}</TableCell><TableCell className="pr-4 text-right font-semibold">{money.format(numberValue(order.total))}</TableCell></TableRow>)}{!orders.length && <TableRow><TableCell colSpan={7} className="p-6 text-center text-muted-foreground">No orders found.</TableCell></TableRow>}</TableBody></Table></CardContent></Card>;
-}
-
-function OrderKanban({ orders, draggedOrderId, setDraggedOrderId, onMove, onSelect }: { orders: Order[]; draggedOrderId: string | null; setDraggedOrderId: (id: string | null) => void; onMove: (order: Order, lane: (typeof lanes)[number]) => Promise<void>; onSelect: (order: Order) => void }) {
-  return <div className="grid gap-3 xl:grid-cols-5">{lanes.map((lane) => { const laneOrders = orders.filter(lane.matches); return <Card key={lane.id} className="min-h-[220px]" onDragOver={(event) => event.preventDefault()} onDrop={() => { const order = orders.find((item) => item.id === draggedOrderId); setDraggedOrderId(null); if (order) onMove(order, lane); }}><CardHeader className="pb-2"><div className="flex items-center justify-between"><CardTitle className="text-sm">{lane.label}</CardTitle><Badge variant="outline">{laneOrders.length}</Badge></div></CardHeader><CardContent className="space-y-2">{laneOrders.map((order) => <button key={order.id} draggable onDragStart={() => setDraggedOrderId(order.id)} onClick={() => onSelect(order)} className="w-full rounded-lg border bg-background/50 p-3 text-left hover:bg-accent"><div className="font-mono text-xs">#{order.order_number || order.id.slice(0, 8)}</div><div className="mt-1 truncate text-sm font-medium">{order.users?.full_name || order.company || order.customer_email || "Guest customer"}</div><div className="mt-2 flex flex-wrap gap-1"><StatusBadge status={order.payment_status} /><StatusBadge status={order.production_status} /></div><div className="mt-2 text-xs text-muted-foreground">{money.format(numberValue(order.total))} - {order.due_at ? new Date(order.due_at).toLocaleDateString() : "No due date"}</div></button>)}{!laneOrders.length && <div className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">Drop orders here.</div>}</CardContent></Card>; })}</div>;
-}
-
-function OrderCalendar({ orders, onSelect }: { orders: Order[]; onSelect: (order: Order) => void }) {
-  const groups = orders.reduce<Record<string, Order[]>>((acc, order) => { const key = dateKey(order.due_at); acc[key] = [...(acc[key] || []), order]; return acc; }, {});
-  return <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">{Object.entries(groups).sort(([a], [b]) => a.localeCompare(b)).map(([day, dayOrders]) => <Card key={day}><CardHeader className="pb-2"><CardTitle className="text-sm">{day === "No due date" ? day : new Date(`${day}T12:00:00`).toLocaleDateString()}</CardTitle><CardDescription>{dayOrders.length} order{dayOrders.length === 1 ? "" : "s"}</CardDescription></CardHeader><CardContent className="space-y-2">{dayOrders.map((order) => <button key={order.id} onClick={() => onSelect(order)} className="w-full rounded-lg border bg-background/50 p-3 text-left hover:bg-accent"><div className="font-mono text-xs">#{order.order_number || order.id.slice(0, 8)}</div><div className="truncate text-sm font-medium">{order.users?.full_name || order.company || order.customer_email || "Guest customer"}</div><div className="mt-2"><StatusBadge status={order.status} /></div></button>)}</CardContent></Card>)}</div>;
-}
-
-function Stat({ label, value, hint }: { label: string; value: string; hint: string }) {
-  return <Card><CardContent className="p-4"><div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div><div className="mt-2 text-[22px] font-semibold leading-none">{value}</div><div className="mt-2 text-[11px] text-muted-foreground">{hint}</div></CardContent></Card>;
 }
 
 function StatusBadge({ status }: { status: string }) {

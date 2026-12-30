@@ -590,6 +590,54 @@ async function takenValues(db: SupabaseClient, column: "sku" | "slug", base: str
   return new Set(((data ?? []) as Record<string, string>[]).map((r) => r[column]));
 }
 
+// ─── Shared draft-creation steps (AI import + extension capture) ────────────
+
+/** A sku/slug free in both columns, from `base` (already slugified). */
+export async function reserveProductHandle(db: SupabaseClient, base: string): Promise<string> {
+  const root = base || "imported-product";
+  const [takenSkus, takenSlugs] = await Promise.all([takenValues(db, "sku", root), takenValues(db, "slug", root)]);
+  return uniqueValue(root, new Set([...takenSkus, ...takenSlugs]));
+}
+
+/**
+ * Download images through the SSRF guard and copy them into the artwork
+ * bucket under products/<sku>/. A failed image is skipped with a warning.
+ */
+export async function saveProductImages(
+  db: SupabaseClient,
+  sku: string,
+  sources: string[],
+): Promise<{ imageUrls: string[]; warnings: string[] }> {
+  const imageUrls: string[] = [];
+  const warnings: string[] = [];
+  for (const src of sources.slice(0, MAX_IMAGES)) {
+    try {
+      const target = parseImportUrl(src);
+      if (!target) continue;
+      const image = await fetchImage(target);
+      const path = `products/${sku}/${imageUrls.length + 1}.${image.ext}`;
+      const upload = await db.storage.from("artwork").upload(path, Buffer.from(image.bytes), { contentType: image.contentType, upsert: true });
+      if (upload.error) throw new Error(upload.error.message);
+      imageUrls.push(db.storage.from("artwork").getPublicUrl(path).data.publicUrl);
+    } catch (error) {
+      warnings.push(`Skipped an image: ${error instanceof Error ? error.message : "download failed"}`);
+    }
+  }
+  return { imageUrls, warnings };
+}
+
+/** Insert a draft products row; on a lost sku/slug race, retry once with a suffix. Returns the id. */
+export async function insertDraftProduct(db: SupabaseClient, row: Record<string, unknown>, base: string): Promise<{ id: string; sku: string }> {
+  let sku = String(row.sku);
+  let inserted = await db.from("products").insert(row).select("id").single();
+  if (inserted.error && /duplicate key/i.test(inserted.error.message)) {
+    sku = uniqueValue(`${base}-${Date.now().toString(36).slice(-4)}`, new Set());
+    inserted = await db.from("products").insert({ ...row, sku, slug: sku }).select("id").single();
+  }
+  if (inserted.error || !inserted.data) throw new AiImportError(`Couldn't create the draft: ${inserted.error?.message ?? "unknown error"}`, 500);
+  return { id: (inserted.data as { id: string }).id, sku };
+}
+
 /** The whole import. Returns the new draft's id. */
 export async function runAiImport(opts: {
   url: URL;
@@ -615,27 +663,13 @@ export async function runAiImport(opts: {
 
   // Unique sku + slug from the product name.
   const base = slugify(ai.name) || slugify(draft.title.value) || "imported-product";
-  const [takenSkus, takenSlugs] = await Promise.all([takenValues(db, "sku", base), takenValues(db, "slug", base)]);
-  let candidate = uniqueValue(base, new Set([...takenSkus, ...takenSlugs]));
-  const sku = candidate;
-  const slug = candidate;
+  const sku = await reserveProductHandle(db, base);
+  const slug = sku;
 
   stage("images");
-  const imageUrls: string[] = [];
-  const chosen = selectImageUrls(ai.image_indexes, candidates);
-  for (const src of chosen) {
-    try {
-      const target = parseImportUrl(src);
-      if (!target) continue;
-      const image = await fetchImage(target);
-      const path = `products/${sku}/${imageUrls.length + 1}.${image.ext}`;
-      const upload = await db.storage.from("artwork").upload(path, Buffer.from(image.bytes), { contentType: image.contentType, upsert: true });
-      if (upload.error) throw new Error(upload.error.message);
-      imageUrls.push(db.storage.from("artwork").getPublicUrl(path).data.publicUrl);
-    } catch (error) {
-      warnings.push(`Skipped an image: ${error instanceof Error ? error.message : "download failed"}`);
-    }
-  }
+  const saved = await saveProductImages(db, sku, selectImageUrls(ai.image_indexes, candidates));
+  const imageUrls = saved.imageUrls;
+  warnings.push(...saved.warnings);
 
   stage("creating");
   const importedAt = new Date().toISOString();
@@ -648,14 +682,7 @@ export async function runAiImport(opts: {
   const { row, cost } = normalizeAiProduct(ai, { url: pageUrl, sku, slug, model: AI_IMPORT_MODEL, importedAt, pageEvidence, imageUrls });
   if (ai.vendor_cost && !cost) warnings.push("The AI reported a price that isn't on the page, so no cost was saved.");
 
-  let inserted = await db.from("products").insert(row).select("id").single();
-  // Lost a race for the sku/slug: take the next free one once.
-  if (inserted.error && /duplicate key/i.test(inserted.error.message)) {
-    candidate = uniqueValue(`${base}-${Date.now().toString(36).slice(-4)}`, new Set());
-    inserted = await db.from("products").insert({ ...row, sku: candidate, slug: candidate }).select("id").single();
-  }
-  if (inserted.error || !inserted.data) throw new AiImportError(`Couldn't create the draft: ${inserted.error?.message ?? "unknown error"}`, 500);
-  const productId = (inserted.data as { id: string }).id;
+  const { id: productId } = await insertDraftProduct(db, row, base);
 
   if (cost) {
     await db.from("product_price_history").insert({

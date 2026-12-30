@@ -4,8 +4,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
 import { ROUNDING_RULES, type RoundingRule } from "@/lib/pricing/types";
 import { loadInternalCards, recalcCardPricing, recordCostChange, loadInternalCard } from "@/lib/products/queries";
+import { AiImportError } from "@/lib/products/ai-import";
+import { runCaptureImport, type CaptureSaveBody } from "@/lib/products/capture-import";
 import { publishChecklist, slugify } from "@/lib/products/shape";
 import type { CardStatus } from "@/lib/products/types";
+
+export const maxDuration = 120;
 
 // GET /api/cards — internal shape. Staff only; carries cost and margin.
 export async function GET(request: Request) {
@@ -80,6 +84,29 @@ export async function POST(request: Request) {
 
   const title = body.title?.trim();
   if (!title) return jsonError("A title is required.");
+
+  // Product Cards are retired. A save from the capture extension (it always
+  // sends source_url) becomes a draft in `products`, so an extension build that
+  // still posts here keeps working. Same handler as POST /api/capture/product.
+  if (body.source_url || body.capture_id) {
+    try {
+      const result = await runCaptureImport({ db: verified.adminClient, actorId: verified.actorId, body: body as CaptureSaveBody });
+      return NextResponse.json(
+        {
+          card: null,
+          checklist: [],
+          product: { id: result.product_id, sku: result.sku, status: "draft" },
+          product_id: result.product_id,
+          editor_path: result.editor_path,
+          editor_url: `${new URL(request.url).origin}${result.editor_path}`,
+          warnings: result.warnings,
+        },
+        { status: 201 },
+      );
+    } catch (error) {
+      return jsonError(error instanceof Error ? error.message : "Could not save the draft.", error instanceof AiImportError ? error.status : 500);
+    }
+  }
 
   if (body.rounding_rule && !(ROUNDING_RULES as readonly string[]).includes(body.rounding_rule)) {
     return jsonError(`rounding_rule must be one of: ${ROUNDING_RULES.join(", ")}.`);

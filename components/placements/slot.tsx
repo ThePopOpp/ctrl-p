@@ -6,15 +6,15 @@
 //   <Slot slotKey="category_spotlight" contextId={category.id} />
 //   <Slot slotKey="product_related" contextId={card.id} />
 //
-// It queries active placements for that key and context, filters by date window
-// and status, applies overrides, and renders each card in its assigned display
-// mode. Adding a slot to a page is a registry row plus one of these — no schema
+// It queries active placements for that key and context (products or legacy
+// cards), filters by date window and status, applies overrides, and renders
+// each one in its assigned display mode. Adding a slot to a page is a registry row plus one of these — no schema
 // change.
 //
 // Empty slots render nothing. Not a placeholder, not an empty grid — nothing.
 
 import { ProductCard } from "@/components/products/product-card";
-import { resolveSlotForRender } from "@/lib/products/queries";
+import { resolveSlotPlacements } from "@/lib/products/slot-resolver";
 import type { DisplayMode, ResolvedPlacement } from "@/lib/products/types";
 import { cn } from "@/lib/utils";
 
@@ -33,7 +33,7 @@ export async function Slot({ slotKey, contextId, heading, description, className
   let placements: ResolvedPlacement[] = [];
 
   try {
-    placements = await resolveSlotForRender(slotKey, contextId ?? null);
+    placements = await resolveSlotPlacements(slotKey, contextId ?? null);
   } catch {
     // A slot that cannot resolve renders nothing rather than breaking the page
     // around it. The dashboard is where slot problems get surfaced.

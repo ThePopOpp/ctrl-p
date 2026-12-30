@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { activeSale } from "@/lib/pricing/product-price";
+import { categoryLabel, resolveCategoryFilter, shopTabs, subCategories } from "@/components/shop/shop-categories";
 import { cn } from "@/lib/utils";
 
 type Product = {
@@ -66,6 +67,21 @@ function displayPrice(product: Product) {
   if (!sale) return base;
   if (sale.kind === "pct") return Number((base * (1 - sale.pct / 100)).toFixed(2));
   return isConfigurable(product) ? base : sale.price;
+}
+
+/** Products whose card price is a starting price (options are chosen on the product page). */
+function needsOptions(product: Product) {
+  return isConfigurable(product) || product.category === "print";
+}
+
+/** "From $4.99" for configurable products, "$4.99" otherwise. */
+function PriceTag({ product, price, size = "lg" }: { product: Product; price: number; size?: "lg" | "sm" }) {
+  return (
+    <span className="whitespace-nowrap">
+      {needsOptions(product) && <span className="mr-1 text-xs font-medium text-muted-foreground">From</span>}
+      <span className={cn("font-bold leading-none tabular-nums", size === "lg" ? "text-lg" : "text-sm")}>{money.format(price)}</span>
+    </span>
+  );
 }
 
 function getImageUrl(gallery: unknown): string | null {
@@ -175,14 +191,13 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
   const price = displayPrice(product);
   const imageUrl = getImageUrl(product.photo_gallery);
   const isOutOfStock = product.stock_status === "out_of_stock";
-  const configurable = isConfigurable(product);
   // Matrix-priced products and quantity-pack products (business cards) need options chosen on the product page.
-  const needsOptions = configurable || product.category === "print";
+  const chooseOptions = needsOptions(product);
   const isOnSale = price < Number(product.base_price ?? 0);
 
   function handleAdd() {
     if (isOutOfStock) return;
-    if (needsOptions) {
+    if (chooseOptions) {
       window.location.href = `/shop/${product.slug}`;
       return;
     }
@@ -211,7 +226,7 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
           </div>
           <div className="flex flex-1 flex-col justify-between min-w-0">
             <div>
-              <div className="mb-0.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{product.category}</div>
+              <div className="mb-0.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{categoryLabel(product.category)}</div>
               <a href={`/shop/${product.slug}`} className="font-semibold hover:underline underline-offset-2 leading-tight after:absolute after:inset-0 after:content-['']">
                 {product.name}
               </a>
@@ -219,14 +234,13 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
             </div>
             <div className="flex items-center justify-between gap-4 mt-2">
               <div>
-                {configurable && <span className="mr-1 text-xs font-medium text-muted-foreground">From</span>}
-                <span className="text-lg font-bold leading-none">{money.format(price)}</span>
+                <PriceTag product={product} price={price} />
                 {isOnSale && (
                   <span className="ml-2 text-sm text-muted-foreground line-through">{money.format(Number(product.base_price))}</span>
                 )}
               </div>
               <Button size="sm" onClick={handleAdd} disabled={isOutOfStock} className={cn("relative z-10 shrink-0 transition-all", added && "bg-emerald-600 text-white")}>
-                {added ? "Added!" : isOutOfStock ? "Out of stock" : needsOptions ? "Choose options" : <><Plus className="mr-1 h-3.5 w-3.5" />Add</>}
+                {added ? "Added!" : isOutOfStock ? "Out of stock" : chooseOptions ? "Choose options" : <><Plus className="mr-1 h-3.5 w-3.5" />Add</>}
               </Button>
             </div>
           </div>
@@ -266,15 +280,14 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
         )}
       </div>
       <CardContent className="p-4">
-        <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{product.category}</div>
+        <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{categoryLabel(product.category)}</div>
         <a href={`/shop/${product.slug}`} className="mb-1 block font-semibold leading-tight hover:underline underline-offset-2 after:absolute after:inset-0 after:content-['']">
           {product.name}
         </a>
         {product.tagline && <div className="mb-3 text-sm text-muted-foreground line-clamp-2">{product.tagline}</div>}
         <div className="flex items-end justify-between gap-2">
           <div>
-            {configurable && <div className="mb-0.5 text-[11px] font-medium text-muted-foreground">From</div>}
-            <div className="text-lg font-bold leading-none">{money.format(price)}</div>
+            <PriceTag product={product} price={price} />
             {isOnSale && (
               <div className="text-xs text-muted-foreground line-through">{money.format(Number(product.base_price))}</div>
             )}
@@ -285,7 +298,7 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
             disabled={isOutOfStock}
             className={cn("relative z-10 shrink-0 transition-all", added && "bg-emerald-600 text-white")}
           >
-            {added ? "Added!" : isOutOfStock ? "Out of stock" : needsOptions ? "Choose options" : <><Plus className="mr-1 h-3.5 w-3.5" />Add to cart</>}
+            {added ? "Added!" : isOutOfStock ? "Out of stock" : chooseOptions ? "Choose options" : <><Plus className="mr-1 h-3.5 w-3.5" />Add to cart</>}
           </Button>
         </div>
       </CardContent>
@@ -420,10 +433,11 @@ function ShopContent() {
       .finally(() => setLoading(false));
   }, []);
 
-  const categories = useMemo(
-    () => ["all", ...Array.from(new Set(products.map((p) => p.category).filter(Boolean))).sort()],
-    [products]
-  );
+  // Departments group the fine-grained categories (see shop-categories.ts).
+  const productCategories = useMemo(() => products.map((p) => p.category), [products]);
+  const tabs = useMemo(() => shopTabs(productCategories), [productCategories]);
+  const catFilter = resolveCategoryFilter(category);
+  const chips = subCategories(catFilter.tab, productCategories);
 
   const maxProductPrice = useMemo(() => {
     if (!products.length) return 1000;
@@ -459,7 +473,7 @@ function ShopContent() {
   // Filtering
   const filtered = useMemo(() => {
     return products.filter((p) => {
-      if (category !== "all" && p.category !== category) return false;
+      if (catFilter.categories && !catFilter.categories.includes(p.category)) return false;
       if (search) {
         const needle = search.toLowerCase();
         if (
@@ -474,7 +488,7 @@ function ShopContent() {
       if (selectedMaterials.size > 0 && !extractMaterials(p).some((m) => selectedMaterials.has(m))) return false;
       return true;
     });
-  }, [products, category, search, availFilter, priceMax, selectedMaterials]);
+  }, [products, catFilter.categories, search, availFilter, priceMax, selectedMaterials]);
 
   // Sorting
   const sorted = useMemo(() => {
@@ -542,9 +556,11 @@ function ShopContent() {
           </nav>
           <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight">All products</h1>
+              <h1 className="text-3xl font-bold tracking-tight">{catFilter.heading}</h1>
               <p className="mt-1.5 text-muted-foreground">
-                Browse our full catalog — signs, banners, wraps, business cards, and more.
+                {catFilter.categories
+                  ? <>Custom {catFilter.heading.toLowerCase()}, priced online. <button type="button" onClick={() => selectCategory("all")} className="underline underline-offset-2 hover:text-foreground">See all products</button></>
+                  : "Browse our full catalog — signs, banners, wraps, business cards, and more."}
               </p>
             </div>
             {!loading && (
@@ -560,23 +576,49 @@ function ShopContent() {
         </div>
 
         {/* Category tabs */}
-        <div className="mb-6 overflow-x-auto">
-          <div className="flex min-w-max border-b">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                onClick={() => selectCategory(cat)}
-                className={cn(
-                  "whitespace-nowrap px-4 py-2.5 text-sm font-medium capitalize border-b-2 -mb-px transition-colors",
-                  category === cat
-                    ? "border-primary text-foreground"
-                    : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"
-                )}
-              >
-                {cat === "all" ? "All" : cat}
-              </button>
-            ))}
+        <div className="mb-6">
+          <div className="overflow-x-auto">
+            <div className="flex min-w-max border-b" role="tablist" aria-label="Product categories">
+              {tabs.map((t) => (
+                <button
+                  key={t.key}
+                  role="tab"
+                  aria-selected={catFilter.tab === t.key}
+                  onClick={() => selectCategory(t.key)}
+                  className={cn(
+                    "whitespace-nowrap px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors",
+                    catFilter.tab === t.key
+                      ? "border-primary text-foreground"
+                      : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"
+                  )}
+                >
+                  {t.label}
+                  {!loading && <span className="ml-1.5 text-xs text-muted-foreground">{t.count}</span>}
+                </button>
+              ))}
+            </div>
           </div>
+          {chips.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              <button
+                onClick={() => selectCategory(catFilter.tab)}
+                className={cn("rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                  !catFilter.sub ? "border-primary bg-primary text-primary-foreground" : "hover:bg-accent")}
+              >
+                All {(tabs.find((t) => t.key === catFilter.tab)?.label ?? catFilter.heading).toLowerCase()}
+              </button>
+              {chips.map((c) => (
+                <button
+                  key={c.key}
+                  onClick={() => selectCategory(c.key)}
+                  className={cn("rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                    catFilter.sub === c.key ? "border-primary bg-primary text-primary-foreground" : "hover:bg-accent")}
+                >
+                  {c.label} <span className="opacity-60">{c.count}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Content: sidebar + main */}
@@ -793,7 +835,7 @@ function ShopContent() {
                         </thead>
                         <tbody className="divide-y">
                           {pageProducts.map((product) => {
-                            const price = Number(product.sale_price || product.base_price || 0);
+                            const price = displayPrice(product);
                             const imageUrl = (() => {
                               const g = product.photo_gallery;
                               if (!g) return null;
@@ -823,7 +865,7 @@ function ShopContent() {
                                     </div>
                                   </a>
                                 </td>
-                                <td className="px-4 py-3 hidden sm:table-cell text-muted-foreground capitalize">{product.category?.replace(/_/g, " ")}</td>
+                                <td className="px-4 py-3 hidden sm:table-cell text-muted-foreground">{categoryLabel(product.category)}</td>
                                 <td className="px-4 py-3 hidden md:table-cell">
                                   <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium",
                                     product.availability === "in_stock" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400" :
@@ -832,12 +874,8 @@ function ShopContent() {
                                     {product.availability === "in_stock" ? "In stock" : product.availability === "same_day" ? "Same day" : "Made to order"}
                                   </span>
                                 </td>
-                                <td className="px-4 py-3 text-right font-semibold whitespace-nowrap">
-                                  {product.sale_price && Number(product.sale_price) < Number(product.base_price) ? (
-                                    <span className="text-destructive">{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(product.sale_price))}</span>
-                                  ) : (
-                                    price ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(price) : "—"
-                                  )}
+                                <td className={cn("px-4 py-3 text-right whitespace-nowrap", price < Number(product.base_price ?? 0) && "text-destructive")}>
+                                  {price ? <PriceTag product={product} price={price} size="sm" /> : "—"}
                                 </td>
                                 <td className="px-4 py-3 text-right">
                                   <a href={`/shop/${product.slug}`} className="text-xs font-medium text-primary hover:underline underline-offset-2">View →</a>

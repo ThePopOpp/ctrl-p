@@ -88,6 +88,15 @@ function CartItemRow({ item }: { item: CartItem }) {
           <p className="font-semibold leading-snug line-clamp-2">{item.name}</p>
           {item.summary && <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">{item.summary}</p>}
           {item.design_draft_id && <p className="mt-0.5 text-xs font-medium text-primary">Your design is attached</p>}
+          {item.artwork?.length ? (
+            <p className="mt-0.5 text-xs font-medium text-primary line-clamp-1">
+              Artwork attached: {item.artwork.map((a) => `${a.side === "back" ? "Back" : "Front"} — ${a.filename}`).join(", ")}
+            </p>
+          ) : item.artwork_mode === "later" ? (
+            <p className="mt-0.5 text-xs text-muted-foreground">Artwork: you&apos;ll upload it after checkout</p>
+          ) : item.artwork_mode === "hire" ? (
+            <p className="mt-0.5 text-xs text-muted-foreground">Artwork: designer requested</p>
+          ) : null}
           <p className="mt-0.5 text-sm text-muted-foreground">
             {money.format(item.unit_price)} each
             {item.config && !item.lock_quantity && <span className="ml-1 text-xs">· final price confirmed at checkout</span>}

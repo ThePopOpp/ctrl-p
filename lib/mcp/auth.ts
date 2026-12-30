@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { AuthInfo, CallToolResult } from "@modelcontextprotocol/server";
 import { ADMIN_CONSOLE_ROLES } from "@/lib/rbac/roles";
+import { siteOrigin } from "./urls";
 
 export type Risk = "read" | "write" | "high";
 export type ToolInfo = { name: string; title: string; description: string; risk: Risk; domain: string };
@@ -22,6 +23,12 @@ export type McpContext = {
   // the same model the /admin API routes use (lib/admin/server-auth.ts).
   db: SupabaseClient;
   user: McpUser;
+  // The caller's own Supabase access token. Only ever forwarded, in-process, to
+  // dashboard route handlers (tools/admin.ts) so their own role checks apply.
+  // Never returned, logged or stored.
+  token: string;
+  // Public origin (https://controlp.io) for links and route request URLs.
+  origin: string;
   catalog: ToolInfo[];
   handlers: Map<string, (args: Record<string, unknown>) => Promise<CallToolResult>>;
 };
@@ -59,7 +66,7 @@ export async function verifyBearer(req: Request): Promise<AuthInfo | null> {
     clientId: typeof c.client_id === "string" ? c.client_id : "",
     scopes: typeof c.scope === "string" ? c.scope.split(" ").filter(Boolean) : [],
     expiresAt: typeof c.exp === "number" ? c.exp : undefined,
-    extra: { userId: c.sub, email: typeof c.email === "string" ? c.email : null },
+    extra: { userId: c.sub, email: typeof c.email === "string" ? c.email : null, origin: siteOrigin(req) },
   };
 }
 
@@ -88,6 +95,8 @@ export async function contextFromAuth(auth: AuthInfo | undefined): Promise<McpCo
       staff: active && STAFF_ROLES.has(role),
       admin: active && FULL_ADMIN_ROLES.has(role),
     },
+    token: auth.token,
+    origin: typeof auth.extra?.origin === "string" ? auth.extra.origin : siteOrigin(new Request("https://controlp.io")),
     catalog: [],
     handlers: new Map(),
   };

@@ -771,9 +771,12 @@ export function designerSurfaces(rows, s, category) {
   }
   const seen = new Set();
   const surfaces = [];
+  // 4over lists rider sizes height × width ("6\" x 24\"" is a 24" wide strip).
+  const heightFirst = /rider/i.test(rows[0]?.vendor_product_name ?? "");
   for (const label of s.baseSizes) {
-    const d = parseDims(label);
-    if (!d) continue;
+    const parsed = parseDims(label);
+    if (!parsed) continue;
+    const d = heightFirst ? { w: parsed.h, h: parsed.w } : parsed;
     const key = `${d.w}x${d.h}`;
     if (seen.has(key)) continue;
     seen.add(key);

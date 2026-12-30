@@ -143,8 +143,11 @@ describe("small parsers", () => {
 
 // ─── Real data: the import agrees with the pricing engine ───────────────────
 
-describe("4over wholesale CSV", () => {
-  const csv = lib.csvObjects(fs.readFileSync(path.join(ROOT, "docs/vendor-pricing-4over/4over Signs and Banners - wholesale.csv"), "utf8"));
+// The vendor files live untracked in docs/vendor-pricing-4over; skip where they aren't checked out.
+const WHOLESALE_CSV = path.join(ROOT, "docs/vendor-pricing-4over/4over Signs and Banners - wholesale.csv");
+
+describe.skipIf(!fs.existsSync(WHOLESALE_CSV))("4over wholesale CSV", () => {
+  const csv = lib.csvObjects(fs.readFileSync(WHOLESALE_CSV, "utf8"));
   const json = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/vendor-pricing-4over/4over_signs_banners.json"), "utf8"));
   const map = JSON.parse(fs.readFileSync(path.join(ROOT, "data/4over-product-map.json"), "utf8"));
   const byProduct = new Map<string, Record<string, string>[]>();

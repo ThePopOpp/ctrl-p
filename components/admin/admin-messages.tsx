@@ -1,38 +1,11 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
-import {
-  Archive,
-  Bell,
-  BookOpen,
-  Calendar,
-  CalendarPlus,
-  ChevronLeft,
-  ChevronRight,
-  Inbox,
-  List,
-  LogOut,
-  Mail,
-  MessageSquare,
-  Moon,
-  Pencil,
-  Phone,
-  Plus,
-  RefreshCw,
-  Search,
-  Send,
-  Sun,
-  Table2,
-  Trash2,
-  User,
-} from "lucide-react";
+import { Archive, BookOpen, Calendar, CalendarPlus, Inbox, List, Mail, MessageSquare, Phone, Plus, RefreshCw, Search, Send, User } from "lucide-react";
 
 import { getCurrentAdminProfile, loadAdminDashboardData, markMessageRead } from "@/lib/admin/admin-api";
-import { AdminNotificationBell } from "@/components/admin/admin-notification-bell";
-import { adminNavGroups, isAdminNavActive } from "@/lib/admin/navigation";
 import type { AdminDashboardData } from "@/lib/admin/types";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
@@ -44,39 +17,26 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { AdminShell } from "@/components/admin/shell/admin-shell";
+import { StatCards } from "@/components/admin/shell/stat-cards";
+import {
+  BookingTemplatesCollection,
+  ContactSubmissionsCollection,
+  MessagesCollection,
+  useAllMessages,
+  type BookingTemplate,
+  type ContactSubmission,
+  type DashMessage,
+} from "@/components/admin/messages/messages-collections";
+import { runEach } from "@/components/admin/content/collection-utils";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
-
-type BookingTemplate = {
-  id: string;
-  name: string;
-  channel: "email" | "sms";
-  notification_type: string;
-  subject?: string | null;
-  body: string;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
-};
 
 type MessagingConfig = {
   twilio?: { configured: boolean; phoneNumber: string; hasAccountSid: boolean; hasAuthToken: boolean; validateWebhook?: boolean; webhookUrl?: string };
   smtp?: { configured: boolean; host: string; port: string; secure: string; user: string; from: string; replyTo: string; hasPassword: boolean };
   imap?: { configured: boolean; host: string; port: string; secure: string; user: string; mailbox?: string; hasPassword: boolean };
   pop?: { configured: boolean; host: string; port: string; secure: string; user: string; hasPassword: boolean };
-};
-
-type ContactSubmission = {
-  id: string;
-  first_name: string;
-  last_name: string | null;
-  email: string;
-  phone: string | null;
-  company: string | null;
-  subject: string | null;
-  message: string;
-  status: "new" | "read" | "replied" | "archived";
-  created_at: string;
 };
 
 type ComposePrefill = {
@@ -98,17 +58,9 @@ function formatDate(value: string | null | undefined) {
     .replace(",", "");
 }
 
-async function handleSignOut() {
-  const db = getSupabaseBrowserClient();
-  if (db) await db.auth.signOut();
-  window.location.href = "/login";
-}
-
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export function AdminMessages() {
-  const pathname = usePathname();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
   const [data, setData] = useState<AdminDashboardData | null>(null);
   const [config, setConfig] = useState<MessagingConfig | null>(null);
@@ -122,15 +74,16 @@ export function AdminMessages() {
   const [templates, setTemplates] = useState<BookingTemplate[]>([]);
   const [templateFormOpen, setTemplateFormOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<BookingTemplate | null>(null);
-  const [deletingTemplateId, setDeletingTemplateId] = useState<string | null>(null);
+  const [templatesLoading, setTemplatesLoading] = useState(true);
+  // Inbox tab: the inbox table (read and reply) or every message as a collection.
+  const [inboxMode, setInboxMode] = useState<"inbox" | "all">("inbox");
+  const allMessages = useAllMessages();
 
   // Contact Page tab state
   const [contactSubmissions, setContactSubmissions] = useState<ContactSubmission[]>([]);
-  const [contactView, setContactView] = useState<"table" | "list" | "calendar">("table");
+  const [contactsLoading, setContactsLoading] = useState(true);
   const [contactQuery, setContactQuery] = useState("");
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
-  const [contactCalendarMonth, setContactCalendarMonth] = useState(() => new Date());
-  const [selectedCalendarDay, setSelectedCalendarDay] = useState<string | null>(null);
 
   useEffect(() => {
     async function boot() {
@@ -150,6 +103,8 @@ export function AdminMessages() {
       setConfig(msgConfig);
       setTemplates(templateData);
       setContactSubmissions(contactData);
+      setTemplatesLoading(false);
+      setContactsLoading(false);
     }
     boot();
   }, []);
@@ -165,30 +120,82 @@ export function AdminMessages() {
     setConfig(nextConfig);
     setTemplates(nextTemplates);
     setContactSubmissions(nextContacts);
+    if (inboxMode === "all") void allMessages.reload();
   }
 
   async function refreshContacts() {
-    const submissions = await loadContactSubmissions();
-    setContactSubmissions(submissions);
+    setContactsLoading(true);
+    try {
+      setContactSubmissions(await loadContactSubmissions());
+    } finally {
+      setContactsLoading(false);
+    }
+  }
+
+  async function refreshTemplates() {
+    setTemplatesLoading(true);
+    try {
+      setTemplates(await loadBookingTemplates());
+    } finally {
+      setTemplatesLoading(false);
+    }
   }
 
   async function deleteTemplate(id: string) {
-    try {
-      const token = await getAdminToken();
-      const res = await fetch(`/api/admin/booking-templates?id=${encodeURIComponent(id)}`, {
-        method: "DELETE",
-        headers: { authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        const payload = await res.json().catch(() => ({}));
-        setNotice(payload.error || "Could not delete template.");
-        return;
-      }
-      setTemplates((current) => current.filter((t) => t.id !== id));
-      setDeletingTemplateId(null);
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Could not delete template.");
+    const token = await getAdminToken();
+    const res = await fetch(`/api/admin/booking-templates?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      const payload = await res.json().catch(() => ({}));
+      throw new Error(payload.error || "Could not delete template.");
     }
+    setTemplates((current) => current.filter((t) => t.id !== id));
+  }
+
+  function removeTemplates(rows: BookingTemplate[]) {
+    return runEach(rows, (row) => deleteTemplate(row.id), "Deleted", ["template", "templates"], (row) => row.name);
+  }
+
+  function setTemplatesActive(rows: BookingTemplate[], active: boolean) {
+    return runEach(rows, async (row) => {
+      const token = await getAdminToken();
+      const res = await fetch("/api/admin/booking-templates", {
+        method: "PATCH",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ id: row.id, is_active: active }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || "Could not update template.");
+      const saved = (payload.template ?? { ...row, is_active: active }) as BookingTemplate;
+      setTemplates((current) => current.map((t) => (t.id === row.id ? saved : t)));
+    }, active ? "Turned on" : "Turned off", ["template", "templates"], (row) => row.name);
+  }
+
+  function setContactStatuses(rows: ContactSubmission[], status: ContactSubmission["status"]) {
+    return runEach(rows, async (row) => {
+      await updateContactStatus(row.id, status);
+      setContactSubmissions((prev) => prev.map((s) => (s.id === row.id ? { ...s, status } : s)));
+    }, `Marked ${status}:`, ["submission", "submissions"], (row) => row.email);
+  }
+
+  function markManyRead(rows: DashMessage[]) {
+    return runEach(rows, async (row) => {
+      await markMessageRead(row.id, row.order_id);
+      const readAt = new Date().toISOString();
+      allMessages.setItems((list) => list.map((m) => (m.id === row.id ? { ...m, read_at: readAt } : m)));
+      setData((current) => current ? { ...current, messages: current.messages.map((m) => (m.id === row.id ? { ...m, read_at: readAt } : m)) } : current);
+    }, "Marked read:", ["message", "messages"]);
+  }
+
+  function replyTo(message: DashMessage) {
+    const user = users.find((u) => u.id === message.user_id);
+    const channel = message.channel === "sms" ? "sms" : "email";
+    const recipient = channel === "sms" ? user?.phone ?? undefined : user?.email ?? undefined;
+    const subject = message.subject ? (message.subject.startsWith("Re:") ? message.subject : `Re: ${message.subject}`) : undefined;
+    setComposePrefill({ channel, recipient, subject });
+    setComposeOpen(true);
   }
 
   async function syncEmailInbox() {
@@ -214,6 +221,8 @@ export function AdminMessages() {
   async function openMessage(message: AdminDashboardData["messages"][number]) {
     setSelectedMessageId(message.id);
     if (message.read_at) return;
+    const readAt = new Date().toISOString();
+    allMessages.setItems((list) => list.map((m) => (m.id === message.id ? { ...m, read_at: readAt } : m)));
     setData((current) =>
       current
         ? { ...current, messages: current.messages.map((item) => item.id === message.id ? { ...item, read_at: new Date().toISOString() } : item) }
@@ -240,7 +249,6 @@ export function AdminMessages() {
 
   // Derived data
   const orders = data?.orders ?? [];
-  const payments = data?.payments ?? [];
   const messages = data?.messages ?? [];
   const users = data?.users ?? [];
 
@@ -266,7 +274,10 @@ export function AdminMessages() {
   const outbound = messages.filter((m) => m.direction === "outbound");
   const unread = messages.filter((m) => !m.read_at);
   const configuredChannels = [config?.twilio?.configured, config?.smtp?.configured, config?.imap?.configured].filter(Boolean).length;
-  const selectedMessage = useMemo(() => messages.find((m) => m.id === selectedMessageId) ?? null, [messages, selectedMessageId]);
+  const selectedMessage = useMemo(
+    () => messages.find((m) => m.id === selectedMessageId) ?? allMessages.items.find((m) => m.id === selectedMessageId) ?? null,
+    [messages, allMessages.items, selectedMessageId],
+  );
   const selectedContact = useMemo(() => contactSubmissions.find((s) => s.id === selectedContactId) ?? null, [contactSubmissions, selectedContactId]);
 
   const contactNew = contactSubmissions.filter((s) => s.status === "new").length;
@@ -275,86 +286,9 @@ export function AdminMessages() {
   const contactThisWeek = contactSubmissions.filter((s) => s.created_at >= weekAgo).length;
 
   return (
-    <div className={cn(theme === "dark" && "dark")}>
-      <div className="min-h-screen bg-background text-foreground">
-        {/* Sidebar */}
-        <aside className="fixed inset-y-0 left-0 z-20 hidden w-[238px] border-r bg-card/95 px-3 py-3 lg:block">
-          <div className="mb-[45px] px-2 pt-[5px]">
-            <a href="/admin">
-              <img src="/logos/logo-light-lime.svg" alt="ControlP.io" className="h-auto w-[125px] dark:hidden" />
-              <img src="/logos/logo-darkgreen-lime.svg" alt="ControlP.io" className="hidden h-auto w-[125px] dark:block" />
-            </a>
-          </div>
-          <nav className="space-y-4">
-            {adminNavGroups.map((group) => (
-              <div key={group.label}>
-                {group.label !== "Main" && (
-                  <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>
-                )}
-                <div className="space-y-0.5">
-                  {group.items.map(([label, Icon, href]) => (
-                    <Link
-                      href={href}
-                      key={label}
-                      className={cn(
-                        "flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                        isAdminNavActive(label, pathname) && "bg-accent font-medium text-accent-foreground",
-                      )}
-                    >
-                      <Icon className="h-4 w-4" />
-                      {label}
-                      {label === "Orders" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{orders.length}</Badge>}
-                      {label === "Payments" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{payments.length}</Badge>}
-                      {label === "Messages" && <Badge className="ml-auto h-5 bg-red-500/10 px-1.5 text-[10px] text-red-600 dark:text-red-300">{messages.length}</Badge>}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </nav>
-          <div className="absolute bottom-3 left-3 right-3">
-            <div className="mb-3 border-t border-border" />
-            <div className="flex items-center gap-2 rounded-lg border bg-background/60 p-2">
-              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold">JW</div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-medium">Jeremy Waters</div>
-                <div className="truncate text-[10px] text-muted-foreground">Owner - Super Admin</div>
-              </div>
-              <button onClick={handleSignOut} aria-label="Sign out" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
-                <LogOut className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        </aside>
-
-        {/* Header */}
-        <header className="sticky top-0 z-10 border-b bg-background/90 backdrop-blur lg:pl-[238px]">
-          <div className="flex h-12 items-center gap-3 px-5">
-            <div className="hidden items-center gap-2 text-xs text-muted-foreground md:flex">
-              <span>Super Admin</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-              <span className="font-medium text-foreground">Messages</span>
-            </div>
-            <div className="ml-auto flex items-center gap-2">
-              <div className="relative hidden w-[380px] md:block">
-                <Search className="absolute left-3 top-2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  className="h-8 rounded-lg pl-9 text-xs"
-                  placeholder="Search messages, customers, orders..."
-                  value={activeSection === "contact" ? contactQuery : query}
-                  onChange={(e) => activeSection === "contact" ? setContactQuery(e.target.value) : setQuery(e.target.value)}
-                />
-              </div>
-              <AdminNotificationBell />
-              <Button variant="outline" size="icon" aria-label="Toggle theme" className="h-8 w-8" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-                {theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-              </Button>
-            </div>
-          </div>
-        </header>
-
-        {/* Main */}
-        <main className="px-4 py-5 lg:pl-[258px] lg:pr-6">
+    <AdminShell crumb={["Messages"]} search={<div className="relative hidden w-[260px] md:block xl:w-[380px]"><Search className="absolute left-3 top-2 h-4 w-4 text-muted-foreground" /><Input className="h-8 rounded-lg pl-9 text-xs" placeholder="Search messages, customers, orders..." value={activeSection === "contact" ? contactQuery : query} onChange={(e) => activeSection === "contact" ? setContactQuery(e.target.value) : setQuery(e.target.value)} /></div>}>
+      {() => (
+        <>
           {authState === "checking" && (
             <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>
           )}
@@ -438,16 +372,47 @@ export function AdminMessages() {
               {/* ── Inbox section ── */}
               {activeSection === "inbox" && (
                 <>
-                  <section className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-                    <MessageStat label="Unread" value={String(unread.length)} hint="Visible unread records" />
-                    <MessageStat label="Inbound" value={String(inbound.length)} hint="Customer replies" />
-                    <MessageStat label="Outbound" value={String(outbound.length)} hint="Admin/system sent" />
-                    <MessageStat label="Channels" value={`${configuredChannels}/3`} hint="SMS, SMTP, IMAP ready" />
-                    <MessageStat label="Contacts" value={String(users.length)} hint="Reachable accounts" />
-                  </section>
+                  <StatCards pageKey="messages" gridClassName="md:grid-cols-2 xl:grid-cols-5" items={[
+                    { label: "Unread", value: String(unread.length), hint: "Visible unread records" },
+                    { label: "Inbound", value: String(inbound.length), hint: "Customer replies" },
+                    { label: "Outbound", value: String(outbound.length), hint: "Admin/system sent" },
+                    { label: "Channels", value: `${configuredChannels}/3`, hint: "SMS, SMTP, IMAP ready" },
+                    { label: "Contacts", value: String(users.length), hint: "Reachable accounts" }
+                  ]} />
 
-                  <section className="mb-4 grid gap-4 xl:grid-cols-[1fr_380px]">
-                    <Card>
+                  {/* Inbox (read and reply) or every message as a collection */}
+                  <div className="mb-4 flex w-fit items-center gap-0.5 rounded-lg border bg-secondary/40 p-1">
+                    {([["inbox", Inbox, "Inbox"], ["all", List, "All messages"]] as const).map(([mode, Icon, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setInboxMode(mode)}
+                        className={cn(
+                          "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                          inboxMode === mode ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <Icon className="h-3.5 w-3.5" /> {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {inboxMode === "all" && (
+                    <section className="mb-4">
+                      <MessagesCollection
+                        data={allMessages}
+                        users={users}
+                        orders={orders}
+                        onOpen={openMessage}
+                        onReply={replyTo}
+                        markRead={markManyRead}
+                      />
+                    </section>
+                  )}
+
+                  {inboxMode === "inbox" && (
+                  <section className="mb-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+                    <Card className="min-w-0">
                       <CardHeader className="pb-3">
                         <CardTitle className="text-base">Inbox</CardTitle>
                         <CardDescription>Unread dashboard, email, SMS, and internal messages</CardDescription>
@@ -513,6 +478,7 @@ export function AdminMessages() {
                       ]} />
                     </div>
                   </section>
+                  )}
 
                   <section className="grid gap-4 xl:grid-cols-3">
                     <TemplateCard title="Order updates" items={["Proof ready", "Order in production", "Ready for pickup", "Order shipped"]} />
@@ -526,154 +492,48 @@ export function AdminMessages() {
               {activeSection === "contact" && (
                 <>
                   {/* Stats */}
-                  <section className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                    <MessageStat label="Total" value={String(contactSubmissions.length)} hint="All contact submissions" />
-                    <MessageStat label="New" value={String(contactNew)} hint="Awaiting response" />
-                    <MessageStat label="Replied" value={String(contactReplied)} hint="Marked as replied" />
-                    <MessageStat label="This Week" value={String(contactThisWeek)} hint="Last 7 days" />
-                  </section>
+                  <StatCards pageKey="messages-contact" gridClassName="md:grid-cols-2 xl:grid-cols-4" items={[
+                    { label: "Total", value: String(contactSubmissions.length), hint: "All contact submissions" },
+                    { label: "New", value: String(contactNew), hint: "Awaiting response" },
+                    { label: "Replied", value: String(contactReplied), hint: "Marked as replied" },
+                    { label: "This Week", value: String(contactThisWeek), hint: "Last 7 days" }
+                  ]} />
 
-                  {/* Search + view toggle */}
-                  <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="relative sm:w-72">
-                      <Search className="absolute left-3 top-2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        className="h-8 pl-9 text-xs"
-                        placeholder="Search name, email, subject..."
-                        value={contactQuery}
-                        onChange={(e) => setContactQuery(e.target.value)}
-                      />
-                    </div>
-                    <div className="flex items-center gap-0.5 rounded-lg border bg-secondary/40 p-1 w-fit">
-                      {(["table", "list", "calendar"] as const).map((v) => (
-                        <button
-                          key={v}
-                          onClick={() => setContactView(v)}
-                          className={cn(
-                            "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium capitalize transition-colors",
-                            contactView === v
-                              ? "bg-background shadow-sm text-foreground"
-                              : "text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          {v === "table" && <Table2 className="h-3.5 w-3.5" />}
-                          {v === "list" && <List className="h-3.5 w-3.5" />}
-                          {v === "calendar" && <Calendar className="h-3.5 w-3.5" />}
-                          {v.charAt(0).toUpperCase() + v.slice(1)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {contactView === "table" && (
-                    <ContactTableView submissions={visibleContacts} onSelect={openContact} />
-                  )}
-                  {contactView === "list" && (
-                    <ContactListView submissions={visibleContacts} onSelect={openContact} />
-                  )}
-                  {contactView === "calendar" && (
-                    <ContactCalendarView
-                      submissions={visibleContacts}
-                      month={contactCalendarMonth}
-                      onMonthChange={setContactCalendarMonth}
-                      selectedDay={selectedCalendarDay}
-                      onDaySelect={setSelectedCalendarDay}
-                      onSelect={openContact}
-                    />
-                  )}
+                  <ContactSubmissionsCollection
+                    items={visibleContacts}
+                    loading={contactsLoading}
+                    onRetry={() => void refreshContacts()}
+                    onOpen={openContact}
+                    onReply={(s) => {
+                      setComposePrefill({ channel: "email", recipient: s.email, subject: `Re: ${s.subject || "your inquiry"}` });
+                      setComposeOpen(true);
+                    }}
+                    setStatus={setContactStatuses}
+                  />
                 </>
               )}
 
               {/* ── Booking Templates section ── */}
               {activeSection === "templates" && (
                 <>
-                  <div className="mb-4 grid gap-3 md:grid-cols-3">
-                    <MessageStat label="Total" value={String(templates.length)} hint="All booking templates" />
-                    <MessageStat label="Email" value={String(templates.filter((t) => t.channel === "email").length)} hint="Email templates" />
-                    <MessageStat label="SMS" value={String(templates.filter((t) => t.channel === "sms").length)} hint="SMS templates" />
-                  </div>
+                  <StatCards pageKey="messages-templates" className="mb-4" gridClassName="md:grid-cols-3" items={[
+                    { label: "Total", value: String(templates.length), hint: "All booking templates" },
+                    { label: "Email", value: String(templates.filter((t) => t.channel === "email").length), hint: "Email templates" },
+                    { label: "SMS", value: String(templates.filter((t) => t.channel === "sms").length), hint: "SMS templates" }
+                  ]} />
 
-                  <Card>
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-base">Booking &amp; Appointment Templates</CardTitle>
-                      <CardDescription>Manage automated email and SMS message templates for booking confirmations, reminders, and updates.</CardDescription>
-                    </CardHeader>
-                    <CardContent className="p-0">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead className="pl-4">Template name</TableHead>
-                            <TableHead>Channel</TableHead>
-                            <TableHead>Type</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead className="w-[140px] min-w-[140px]">Updated</TableHead>
-                            <TableHead className="w-[90px]" />
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {templates.map((template) => (
-                            <TableRow key={template.id}>
-                              <TableCell className="pl-4">
-                                <div className="font-medium">{template.name}</div>
-                                <div className="line-clamp-1 text-xs text-muted-foreground">
-                                  {template.channel === "email" && template.subject ? template.subject : template.body}
-                                </div>
-                              </TableCell>
-                              <TableCell><ChannelBadge channel={template.channel} /></TableCell>
-                              <TableCell className="text-sm">{human(template.notification_type)}</TableCell>
-                              <TableCell>
-                                <Badge className={template.is_active ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-secondary text-secondary-foreground"}>
-                                  {template.is_active ? "Active" : "Inactive"}
-                                </Badge>
-                              </TableCell>
-                              <TableCell className="text-sm">{formatDate(template.updated_at)}</TableCell>
-                              <TableCell>
-                                <div className="flex items-center gap-1">
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7"
-                                    aria-label="Edit template"
-                                    onClick={() => { setEditingTemplate(template); setTemplateFormOpen(true); }}
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </Button>
-                                  {deletingTemplateId === template.id ? (
-                                    <div className="flex items-center gap-1">
-                                      <Button variant="destructive" size="sm" className="h-7 px-2 text-xs" onClick={() => deleteTemplate(template.id)}>Confirm</Button>
-                                      <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setDeletingTemplateId(null)}>Cancel</Button>
-                                    </div>
-                                  ) : (
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-7 w-7 text-destructive hover:text-destructive"
-                                      aria-label="Delete template"
-                                      onClick={() => setDeletingTemplateId(template.id)}
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </Button>
-                                  )}
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                          {!templates.length && (
-                            <TableRow>
-                              <TableCell className="p-8 text-center text-muted-foreground" colSpan={6}>
-                                No templates yet. Click <strong>New template</strong> to create your first.
-                              </TableCell>
-                            </TableRow>
-                          )}
-                        </TableBody>
-                      </Table>
-                    </CardContent>
-                  </Card>
+                  <BookingTemplatesCollection
+                    items={templates}
+                    loading={templatesLoading}
+                    onRetry={() => void refreshTemplates()}
+                    onEdit={(template) => { setEditingTemplate(template); setTemplateFormOpen(true); }}
+                    setActive={setTemplatesActive}
+                    remove={removeTemplates}
+                  />
                 </>
               )}
             </>
           )}
-        </main>
 
         {/* Sheets */}
         <BookingTemplateSheet
@@ -717,8 +577,9 @@ export function AdminMessages() {
             setComposeOpen(true);
           }}
         />
-      </div>
-    </div>
+        </>
+      )}
+    </AdminShell>
   );
 }
 
@@ -773,26 +634,18 @@ async function loadContactSubmissions(): Promise<ContactSubmission[]> {
 
 async function updateContactStatus(id: string, status: string) {
   const token = await getAdminToken();
-  await fetch("/api/admin/contact-submissions", {
+  const response = await fetch("/api/admin/contact-submissions", {
     method: "PATCH",
     headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify({ id, status }),
   });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.error || "Could not update the submission.");
+  }
 }
 
 // ─── Shared UI atoms ──────────────────────────────────────────────────────────
-
-function MessageStat({ label, value, hint }: { label: string; value: string; hint: string }) {
-  return (
-    <Card>
-      <CardContent className="p-4">
-        <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
-        <div className="mt-2 text-[22px] font-semibold leading-none">{value}</div>
-        <div className="mt-2 text-[11px] text-muted-foreground">{hint}</div>
-      </CardContent>
-    </Card>
-  );
-}
 
 function ChannelBadge({ channel }: { channel: string }) {
   const tone =
@@ -806,15 +659,6 @@ function ChannelBadge({ channel }: { channel: string }) {
   return <Badge className={tone}>{channel === "contact_form" ? "Contact Form" : human(channel)}</Badge>;
 }
 
-function ContactStatusBadge({ status }: { status: string }) {
-  const styles: Record<string, string> = {
-    new: "bg-blue-500/10 text-blue-700 dark:text-blue-300",
-    read: "bg-secondary text-secondary-foreground",
-    replied: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-    archived: "bg-orange-500/10 text-orange-700 dark:text-orange-300",
-  };
-  return <Badge className={styles[status] ?? "bg-secondary text-secondary-foreground"}>{human(status)}</Badge>;
-}
 
 function ChannelCard({ icon, title, ready, rows }: { icon: ReactNode; title: string; ready: boolean; rows: [string, string][] }) {
   return (
@@ -873,208 +717,6 @@ function contactInitials(s: ContactSubmission) {
 
 function contactFullName(s: ContactSubmission) {
   return [s.first_name, s.last_name].filter(Boolean).join(" ");
-}
-
-function ContactTableView({ submissions, onSelect }: { submissions: ContactSubmission[]; onSelect: (s: ContactSubmission) => void }) {
-  return (
-    <Card>
-      <CardContent className="p-0">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="pl-4">Name</TableHead>
-              <TableHead>Email</TableHead>
-              <TableHead>Phone</TableHead>
-              <TableHead>Subject</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="w-[140px] min-w-[140px] whitespace-nowrap">Date</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {submissions.map((s) => (
-              <TableRow
-                key={s.id}
-                className="cursor-pointer hover:bg-accent/45"
-                tabIndex={0}
-                onClick={() => onSelect(s)}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(s); } }}
-              >
-                <TableCell className="pl-4">
-                  <div className="flex items-center gap-2">
-                    {s.status === "new" && <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-label="New" />}
-                    <div>
-                      <div className="font-medium">{contactFullName(s)}</div>
-                      {s.company && <div className="text-xs text-muted-foreground">{s.company}</div>}
-                    </div>
-                  </div>
-                </TableCell>
-                <TableCell className="text-sm">{s.email}</TableCell>
-                <TableCell className="text-sm text-muted-foreground">{s.phone || "—"}</TableCell>
-                <TableCell className="max-w-[200px] truncate text-sm">{s.subject || "No subject"}</TableCell>
-                <TableCell><ContactStatusBadge status={s.status} /></TableCell>
-                <TableCell className="whitespace-nowrap text-sm">{formatDate(s.created_at)}</TableCell>
-              </TableRow>
-            ))}
-            {!submissions.length && (
-              <TableRow>
-                <TableCell className="p-8 text-center text-muted-foreground" colSpan={6}>No contact submissions found.</TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
-  );
-}
-
-function ContactListView({ submissions, onSelect }: { submissions: ContactSubmission[]; onSelect: (s: ContactSubmission) => void }) {
-  if (!submissions.length) {
-    return <div className="py-16 text-center text-muted-foreground">No contact submissions found.</div>;
-  }
-  return (
-    <div className="space-y-3">
-      {submissions.map((s) => (
-        <Card key={s.id} className="cursor-pointer transition-shadow hover:shadow-md" onClick={() => onSelect(s)}>
-          <CardContent className="p-4">
-            <div className="flex items-start gap-3">
-              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-semibold text-primary">
-                {contactInitials(s)}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="mb-0.5 flex items-center gap-2">
-                  {s.status === "new" && <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />}
-                  <span className="truncate font-semibold text-sm">{contactFullName(s)}</span>
-                  {s.company && <span className="text-xs text-muted-foreground shrink-0">· {s.company}</span>}
-                  <span className="ml-auto shrink-0"><ContactStatusBadge status={s.status} /></span>
-                </div>
-                {s.subject && <div className="mb-1 text-sm font-medium text-foreground/80">{s.subject}</div>}
-                <div className="line-clamp-2 text-xs text-muted-foreground">{s.message}</div>
-                <div className="mt-2 flex items-center gap-3 text-[11px] text-muted-foreground">
-                  <span>{s.email}</span>
-                  {s.phone && <span>{s.phone}</span>}
-                  <span className="ml-auto">{formatDate(s.created_at)}</span>
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      ))}
-    </div>
-  );
-}
-
-function ContactCalendarView({
-  submissions,
-  month,
-  onMonthChange,
-  selectedDay,
-  onDaySelect,
-  onSelect,
-}: {
-  submissions: ContactSubmission[];
-  month: Date;
-  onMonthChange: (d: Date) => void;
-  selectedDay: string | null;
-  onDaySelect: (day: string | null) => void;
-  onSelect: (s: ContactSubmission) => void;
-}) {
-  const year = month.getFullYear();
-  const monthNum = month.getMonth();
-  const firstDayOfWeek = new Date(year, monthNum, 1).getDay();
-  const daysInMonth = new Date(year, monthNum + 1, 0).getDate();
-  const monthLabel = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(month);
-  const todayKey = new Date().toISOString().slice(0, 10);
-
-  const dayMap = new Map<string, number>();
-  submissions.forEach((s) => {
-    const key = s.created_at.slice(0, 10);
-    dayMap.set(key, (dayMap.get(key) ?? 0) + 1);
-  });
-
-  const cells: (number | null)[] = [
-    ...Array(firstDayOfWeek).fill(null),
-    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
-  ];
-  while (cells.length % 7 !== 0) cells.push(null);
-
-  const filteredSubs = selectedDay ? submissions.filter((s) => s.created_at.startsWith(selectedDay)) : submissions;
-
-  return (
-    <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
-      <Card className="h-fit">
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <button
-              onClick={() => onMonthChange(new Date(year, monthNum - 1, 1))}
-              className="grid h-7 w-7 place-items-center rounded-md hover:bg-accent"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="text-sm font-semibold">{monthLabel}</span>
-            <button
-              onClick={() => onMonthChange(new Date(year, monthNum + 1, 1))}
-              className="grid h-7 w-7 place-items-center rounded-md hover:bg-accent"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <div className="mb-1 grid grid-cols-7">
-            {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => (
-              <div key={d} className="py-1 text-center text-[10px] font-medium text-muted-foreground">{d}</div>
-            ))}
-          </div>
-          <div className="grid grid-cols-7 gap-0.5">
-            {cells.map((day, i) => {
-              if (!day) return <div key={`e-${i}`} className="aspect-square" />;
-              const key = `${year}-${String(monthNum + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-              const count = dayMap.get(key) ?? 0;
-              const isSelected = selectedDay === key;
-              const isToday = key === todayKey;
-              return (
-                <button
-                  key={key}
-                  onClick={() => onDaySelect(isSelected ? null : key)}
-                  className={cn(
-                    "relative flex aspect-square flex-col items-center justify-center rounded-md text-xs transition-colors",
-                    isSelected ? "bg-primary text-primary-foreground font-semibold" : "hover:bg-accent",
-                    isToday && !isSelected && "font-bold text-primary",
-                    count > 0 && !isSelected && "bg-primary/8",
-                  )}
-                >
-                  <span>{day}</span>
-                  {count > 0 && (
-                    <span className={cn(
-                      "absolute bottom-0 text-[8px] font-bold leading-tight",
-                      isSelected ? "text-primary-foreground/80" : "text-primary",
-                    )}>{count}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-          <div className="mt-3 border-t pt-3 text-xs text-muted-foreground">
-            {selectedDay ? (
-              <div className="flex items-center justify-between">
-                <span>
-                  {filteredSubs.length} submission{filteredSubs.length !== 1 ? "s" : ""} on{" "}
-                  {new Date(selectedDay + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-                </span>
-                <button onClick={() => onDaySelect(null)} className="underline hover:text-foreground">Clear</button>
-              </div>
-            ) : (
-              <span className="block text-center">Click a day to filter</span>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      <div>
-        <ContactListView submissions={filteredSubs} onSelect={onSelect} />
-      </div>
-    </div>
-  );
 }
 
 // ─── Detail sheet for contact submissions ────────────────────────────────────

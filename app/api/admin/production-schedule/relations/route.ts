@@ -171,7 +171,7 @@ async function logRelation(adminClient: VerifiedAdminClient, actorId: string, re
 }
 
 function relationSelect(table: string) {
-  if (table === "production_schedule_participants") return "*, user:users(id, full_name, email, role)";
+  if (table === "production_schedule_participants") return "*, user:users!production_schedule_participants_user_id_fkey(id, full_name, email, role)";
   if (table === "production_schedule_materials") return "*, product:products(id, name, category, sku)";
   return "*";
 }

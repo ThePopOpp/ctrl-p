@@ -7,6 +7,7 @@ import { AlertTriangle, Archive, ArrowLeft, Check, Copy, ExternalLink, Eye, Imag
 
 import { QuickActionBar } from "@/components/admin/collection/quick-action-bar";
 import { usePipelineSidebar } from "@/components/admin/pipeline/pipeline-shell";
+import { ProductPlacementsPanel } from "@/components/admin/products/placements-panel";
 import { ShareProductDialog } from "@/components/admin/products/share-product-dialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -338,6 +339,7 @@ export function ProductEditor({ id, onName }: { id: string; onName?: (name: stri
           <TabsContent value="content"><ContentTab {...tabProps} /></TabsContent>
           <TabsContent value="designer"><DesignerTab {...tabProps} /></TabsContent>
           <TabsContent value="seo"><SeoTab {...tabProps} /></TabsContent>
+          <TabsContent value="placements">{isNew ? <p className="text-sm text-muted-foreground">Save the product first.</p> : <ProductPlacementsPanel productId={id} />}</TabsContent>
           <TabsContent value="advanced"><AdvancedTab {...tabProps} /></TabsContent>
         </Tabs>
 

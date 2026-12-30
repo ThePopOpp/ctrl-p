@@ -1,30 +1,10 @@
-﻿"use client";
+"use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Bell,
-  ChevronRight,
-  Trash2,
-  Mail,
-  Moon,
-  Phone,
-  Search,
-  Send,
-  ShieldCheck,
-  Smartphone,
-  Sun,
-  Upload,
-  UserRoundPlus,
-  UserPlus,
-} from "lucide-react";
-import { LogOut } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Bell, CircleDot, Download, KeyRound, Trash2, Mail, Phone, RefreshCw, Send, ShieldCheck, Smartphone, Upload, UserRoundPlus, UserPlus } from "lucide-react";
 
 import { getCurrentAdminProfile, loadAdminDashboardData, removeAdminUser, updateAdminUser } from "@/lib/admin/admin-api";
-import { AdminNotificationBell } from "@/components/admin/admin-notification-bell";
 import { ImportUsersSheet } from "@/components/admin/import-users-sheet";
-import { adminNavGroups, isAdminNavActive } from "@/lib/admin/navigation";
 import type { AdminDashboardData, AdminProfile, AdminUser } from "@/lib/admin/types";
 import { ROLES, type AppRole } from "@/lib/rbac/roles";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -38,9 +18,23 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  CollectionView,
+  errorText,
+  type CollectionAction,
+  type CollectionBoard,
+  type CollectionColumn,
+  type CollectionDate,
+  type CollectionFilter,
+  type CollectionMessage,
+} from "@/components/admin/collection/collection-view";
+import { exportCsv, runEach } from "@/components/admin/orders/collection-helpers";
+import { AdminShell } from "@/components/admin/shell/admin-shell";
+import { StatCards } from "@/components/admin/shell/stat-cards";
 
 const userStatuses = ["active", "pending", "inactive", "suspended"] as const;
 const editableRoles = Object.values(ROLES);
+const GROUPS = ["Internal", "Partner", "Customer"] as const;
 
 function human(value: string | null | undefined) {
   return String(value || "unknown").replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -68,21 +62,14 @@ function roleGroup(user: AdminUser) {
   return "Customer";
 }
 
-async function handleSignOut() {
-  const db = getSupabaseBrowserClient();
-  if (db) await db.auth.signOut();
-  window.location.href = "/login";
-}
+const userName = (user: AdminUser) => user.full_name || user.email || "Unnamed user";
 
 export function AdminUsers() {
-  const pathname = usePathname();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
   const [data, setData] = useState<AdminDashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [profile, setProfile] = useState<AdminProfile | null>(null);
-  const [query, setQuery] = useState("");
-  const [roleFilter, setRoleFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const [addUserOpen, setAddUserOpen] = useState(false);
   const [inviteUserOpen, setInviteUserOpen] = useState(false);
@@ -90,12 +77,29 @@ export function AdminUsers() {
   const [importOpen, setImportOpen] = useState(false);
   const [quickSendUser, setQuickSendUser] = useState<AdminUser | null>(null);
   const [quickSendChannel, setQuickSendChannel] = useState<"sms" | "email" | "dashboard">("dashboard");
+  const [message, setMessage] = useState<CollectionMessage | null>(null);
 
   function openQuickSend(user: AdminUser, channel: "sms" | "email" | "dashboard", e: React.MouseEvent) {
     e.stopPropagation();
     setQuickSendUser(user);
     setQuickSendChannel(channel);
   }
+
+  const refreshUsers = useCallback(async (openUserId?: string) => {
+    setLoading(true);
+    try {
+      const nextData = await loadAdminDashboardData();
+      setData(nextData);
+      setLoadError(null);
+      if (openUserId) {
+        setSelectedUser(nextData.users.find((user) => user.id === openUserId) ?? null);
+      }
+    } catch (error) {
+      setLoadError(errorText(error));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     async function boot() {
@@ -107,118 +111,168 @@ export function AdminUsers() {
 
       setProfile(currentProfile);
       setAuthState("allowed");
-      setData(await loadAdminDashboardData());
+      await refreshUsers();
     }
 
     boot();
-  }, []);
+  }, [refreshUsers]);
 
-  const users = data?.users ?? [];
-  const payments = data?.payments ?? [];
-  const messages = data?.messages ?? [];
+  const users = useMemo(() => data?.users ?? [], [data]);
   const activityLogs = data?.activityLogs ?? [];
   const assignableRoles = useMemo(() => rolesForActor(profile), [profile]);
-  const visibleUsers = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return users.filter((user) => {
-      const matchesQuery = !needle || [
-        user.full_name,
-        user.email,
-        user.phone,
-        user.company,
-        user.role,
-        user.status,
-      ].some((value) => String(value || "").toLowerCase().includes(needle));
-      const matchesRole = roleFilter === "all" || user.role === roleFilter;
-      const matchesStatus = statusFilter === "all" || user.status === statusFilter;
-      return matchesQuery && matchesRole && matchesStatus;
-    });
-  }, [query, roleFilter, statusFilter, users]);
   const roleCounts = useMemo(() => summarizeRoles(users), [users]);
   const activeUsers = users.filter((user) => user.status === "active");
   const internalUsers = users.filter((user) => roleGroup(user) === "Internal");
   const partnerUsers = users.filter((user) => roleGroup(user) === "Partner");
   const smsReadyUsers = users.filter((user) => user.phone);
 
-  async function refreshUsers(openUserId?: string) {
-    const nextData = await loadAdminDashboardData();
-    setData(nextData);
-    if (openUserId) {
-      setSelectedUser(nextData.users.find((user) => user.id === openUserId) ?? null);
+  const patchLocal = (ids: string[], patch: Partial<AdminUser>) =>
+    setData((current) => (current ? { ...current, users: current.users.map((user) => (ids.includes(user.id) ? { ...user, ...patch } : user)) } : current));
+
+  // Role and status always travel together (the API wants both).
+  const updateAccess = async (targets: AdminUser[], patch: { role?: AppRole; status?: string }, verb: string) => {
+    patchLocal(targets.map((user) => user.id), patch);
+    try {
+      return await runEach(targets, (user) => updateAdminUser(user.id, { role: patch.role ?? user.role, status: patch.status ?? user.status }), { verb, noun: ["user", "users"], label: userName });
+    } finally {
+      void refreshUsers();
     }
-  }
+  };
+
+  const presentRoles = [...new Set(users.map((user) => user.role))];
+  const presentStatuses = [...new Set(users.map((user) => user.status))];
+  const roleOrder = (role: string) => {
+    const index = editableRoles.indexOf(role as AppRole);
+    return index === -1 ? 99 : index;
+  };
+
+  const columns: CollectionColumn<AdminUser>[] = [
+    {
+      id: "name",
+      label: "User",
+      sort: (user) => userName(user).toLowerCase(),
+      className: "min-w-[14rem]",
+      cell: (user) => (
+        <div className="flex items-center gap-2">
+          <Avatar user={user} />
+          <div className="min-w-0">
+            <div className="truncate font-medium">{userName(user)}</div>
+            <div className="truncate text-xs text-muted-foreground">{user.email}</div>
+          </div>
+        </div>
+      ),
+    },
+    { id: "company", label: "Company", sort: (user) => user.company?.toLowerCase(), cell: (user) => user.company || <span className="text-muted-foreground">Not set</span> },
+    { id: "phone", label: "Phone", sort: (user) => user.phone, cell: (user) => user.phone || <span className="text-muted-foreground">Missing</span> },
+    { id: "role", label: "Role", sort: (user) => roleOrder(user.role), cell: (user) => <Badge variant="outline">{human(user.role)}</Badge> },
+    { id: "status", label: "Status", sort: (user) => userStatuses.indexOf(user.status as (typeof userStatuses)[number]), cell: (user) => <StatusBadge status={user.status} /> },
+    { id: "group", label: "Group", sort: (user) => roleGroup(user), cell: (user) => roleGroup(user) },
+    { id: "created", label: "Created", sort: (user) => user.created_at, className: "whitespace-nowrap text-muted-foreground", cell: (user) => formatDate(user.created_at) },
+    { id: "last_login", label: "Last sign-in", sort: (user) => user.last_login_at, className: "whitespace-nowrap text-muted-foreground", cell: (user) => (user.last_login_at ? formatDate(user.last_login_at) : "Never") },
+    {
+      id: "message",
+      label: "Message",
+      className: "w-[100px] text-right",
+      cell: (user) => (
+        <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+          <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" aria-label="Send SMS" title={user.phone ? `SMS ${user.phone}` : "No phone number"} disabled={!user.phone} onClick={(e) => openQuickSend(user, "sms", e)}>
+            <Smartphone className="h-3.5 w-3.5" />
+          </Button>
+          <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" aria-label="Send email" title={user.email ? `Email ${user.email}` : "No email"} disabled={!user.email} onClick={(e) => openQuickSend(user, "email", e)}>
+            <Mail className="h-3.5 w-3.5" />
+          </Button>
+          <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" aria-label="Send notification" title="Send dashboard notification" onClick={(e) => openQuickSend(user, "dashboard", e)}>
+            <Bell className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  const filters: CollectionFilter<AdminUser>[] = [
+    ...presentRoles.sort((a, b) => roleOrder(a) - roleOrder(b)).map((role) => ({ id: `role-${role}`, label: human(role), group: "Role", test: (user: AdminUser) => user.role === role })),
+    ...presentStatuses.map((status) => ({ id: `status-${status}`, label: human(status), group: "Status", test: (user: AdminUser) => user.status === status })),
+    ...GROUPS.map((group) => ({ id: `group-${group}`, label: group, group: "Group", test: (user: AdminUser) => roleGroup(user) === group })),
+    { id: "no-phone", label: "Missing phone", icon: Phone, test: (user) => !user.phone },
+    { id: "never-signed-in", label: "Never signed in", icon: KeyRound, test: (user) => !user.last_login_at },
+  ];
+
+  const boards: CollectionBoard<AdminUser>[] = [
+    {
+      id: "status",
+      label: "Status",
+      lanes: [...userStatuses, ...presentStatuses.filter((status) => !(userStatuses as readonly string[]).includes(status))].map((status) => ({ id: status, label: <StatusBadge status={status} />, droppable: (userStatuses as readonly string[]).includes(status) })),
+      lane: (user) => user.status,
+      onMove: (targets, status) => updateAccess(targets, { status }, `Set ${human(status).toLowerCase()} on`),
+    },
+    {
+      id: "role",
+      label: "Role",
+      lanes: [...assignableRoles, ...presentRoles.filter((role) => !assignableRoles.includes(role))].map((role) => ({ id: role, label: human(role), droppable: assignableRoles.includes(role) })),
+      lane: (user) => user.role,
+      onMove: (targets, role) => updateAccess(targets, { role: role as AppRole }, `Role set to ${human(role)} on`),
+    },
+    { id: "group", label: "Group", lanes: GROUPS.map((group) => ({ id: group, label: group })), lane: roleGroup },
+  ];
+
+  const dates: CollectionDate<AdminUser>[] = [
+    { id: "created", label: "Created", get: (user) => user.created_at },
+    { id: "last_login", label: "Last sign-in", get: (user) => user.last_login_at ?? null },
+  ];
+
+  const isSelf = (user: AdminUser) => profile?.id === user.id;
+
+  const actions: CollectionAction<AdminUser>[] = [
+    { label: "Message", icon: Send, single: true, run: (targets) => { setQuickSendUser(targets[0]); setQuickSendChannel("dashboard"); } },
+    { label: "Status", icon: CircleDot, options: userStatuses.map((status) => ({ value: status, label: `Set ${human(status).toLowerCase()}` })), pick: (targets, status) => updateAccess(targets, { status }, `Set ${human(status).toLowerCase()} on`) },
+    { label: "Role", icon: ShieldCheck, options: assignableRoles.map((role) => ({ value: role, label: human(role) })), pick: (targets, role) => updateAccess(targets, { role: role as AppRole }, `Role set to ${human(role)} on`) },
+    {
+      label: "Export CSV",
+      icon: Download,
+      more: true,
+      run: (targets) =>
+        exportCsv(
+          "users",
+          targets,
+          [
+            ["full_name", (u) => u.full_name],
+            ["email", (u) => u.email],
+            ["phone", (u) => u.phone],
+            ["company", (u) => u.company],
+            ["role", (u) => u.role],
+            ["status", (u) => u.status],
+            ["group", (u) => roleGroup(u)],
+            ["created_at", (u) => u.created_at],
+            ["last_login_at", (u) => u.last_login_at],
+          ],
+          ["user", "users"],
+        ),
+    },
+    {
+      label: "Remove",
+      icon: Trash2,
+      destructive: true,
+      more: true,
+      disabled: (targets) => (targets.some(isSelf) ? "You cannot remove your own account" : null),
+      confirm: {
+        title: (targets) => `Remove ${targets.length === 1 ? userName(targets[0]) : `${targets.length} users`}?`,
+        description: "This suspends each profile, marks it deleted, and removes the Supabase Auth login when possible. Existing orders and records remain for audit history.",
+        confirmLabel: "Remove",
+      },
+      run: async (targets) => {
+        try {
+          return await runEach(targets, (user) => removeAdminUser(user.id), { verb: "Removed", noun: ["user", "users"], label: userName });
+        } finally {
+          void refreshUsers();
+        }
+      },
+    },
+  ];
 
   return (
-    <div className={cn(theme === "dark" && "dark")}>
-      <div className="min-h-screen bg-background text-foreground">
-        <aside className="fixed inset-y-0 left-0 z-20 hidden w-[238px] border-r bg-card/95 px-3 py-3 lg:block">
-          <div className="mb-[45px] px-2 pt-[5px]">
-            <a href="/admin">
-              <img src="/logos/logo-light-lime.svg" alt="ControlP.io" className="h-auto w-[125px] dark:hidden" />
-              <img src="/logos/logo-darkgreen-lime.svg" alt="ControlP.io" className="hidden h-auto w-[125px] dark:block" />
-            </a>
-          </div>
-
-          <nav className="space-y-4">
-            {adminNavGroups.map((group) => (
-              <div key={group.label}>
-                {group.label !== "Main" && <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>}
-                <div className="space-y-0.5">
-                  {group.items.map(([label, Icon, href]) => (
-                    <Link
-                      href={href}
-                      key={label}
-                      className={cn(
-                        "flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                        isAdminNavActive(label, pathname) && "bg-accent font-medium text-accent-foreground",
-                      )}
-                    >
-                      <Icon className="h-4 w-4" />
-                      {label}
-                      {label === "Payments" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{payments.length}</Badge>}
-                      {label === "Messages" && <Badge className="ml-auto h-5 bg-red-500/10 px-1.5 text-[10px] text-red-600 dark:text-red-300">{messages.length}</Badge>}
-                      {label === "Users" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{users.length}</Badge>}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </nav>
-
-          <div className="absolute bottom-3 left-3 right-3">
-            <div className="mb-3 border-t border-border" />
-            <div className="flex items-center gap-2 rounded-lg border bg-background/60 p-2">
-              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold">JW</div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-medium">Jeremy Waters</div>
-                <div className="truncate text-[10px] text-muted-foreground">Owner - Super Admin</div>
-              </div>
-              <button onClick={handleSignOut} aria-label="Sign out" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><LogOut className="h-3.5 w-3.5" /></button>
-            </div>
-          </div>
-        </aside>
-
-        <header className="sticky top-0 z-10 border-b bg-background/90 backdrop-blur lg:pl-[238px]">
-          <div className="flex h-12 items-center gap-3 px-5">
-            <div className="hidden items-center gap-2 text-xs text-muted-foreground md:flex">
-              <span>Super Admin</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-              <span className="font-medium text-foreground">Users</span>
-            </div>
-            <div className="ml-auto flex items-center gap-2">
-              <div className="relative hidden w-[380px] md:block">
-                <Search className="absolute left-3 top-2 h-4 w-4 text-muted-foreground" />
-                <Input className="h-8 rounded-lg pl-9 text-xs" placeholder="Search users, roles, companies..." value={query} onChange={(event) => setQuery(event.target.value)} />
-              </div>
-              <AdminNotificationBell />
-              <Button variant="outline" size="icon" aria-label="Toggle theme" className="h-8 w-8" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-                {theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-              </Button>
-            </div>
-          </div>
-        </header>
-
-        <main className="px-4 py-5 lg:pl-[258px] lg:pr-6">
+    <AdminShell crumb={["Users"]}>
+      {() => (
+        <>
           {authState === "checking" && <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>}
           {authState === "denied" && (
             <Card className="border-red-500/30">
@@ -239,6 +293,7 @@ export function AdminUsers() {
                   </p>
                 </div>
                 <div className="flex gap-2 flex-wrap">
+                  <Button variant="outline" size="icon" aria-label="Refresh users" title="Refresh" onClick={() => void refreshUsers()} disabled={loading}><RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} /></Button>
                   <Button variant="outline" onClick={() => setImportOpen(true)}><Upload className="h-4 w-4" /> Import CSV</Button>
                   <Button variant="outline" onClick={() => setAddUserOpen(true)}><UserRoundPlus className="h-4 w-4" /> Add user</Button>
                   <Button onClick={() => setInviteUserOpen(true)}><UserPlus className="h-4 w-4" /> Invite user</Button>
@@ -246,122 +301,42 @@ export function AdminUsers() {
                 </div>
               </div>
 
-              <section className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-                <UserStat label="Total users" value={String(users.length)} hint={`${activeUsers.length} active accounts`} />
-                <UserStat label="Internal" value={String(internalUsers.length)} hint="Admin, staff, employee roles" />
-                <UserStat label="Partners" value={String(partnerUsers.length)} hint="Vendor, designer, referral, reseller" />
-                <UserStat label="Customers" value={String(users.filter((user) => roleGroup(user) === "Customer").length)} hint="Self-service accounts" />
-                <UserStat label="SMS ready" value={String(smsReadyUsers.length)} hint="Users with phone numbers" />
-              </section>
+              <StatCards pageKey="users" gridClassName="md:grid-cols-2 xl:grid-cols-5" items={[{ label: "Total users", value: String(users.length), hint: `${activeUsers.length} active accounts` }, { label: "Internal", value: String(internalUsers.length), hint: "Admin, staff, employee roles" }, { label: "Partners", value: String(partnerUsers.length), hint: "Vendor, designer, referral, reseller" }, { label: "Customers", value: String(users.filter((user) => roleGroup(user) === "Customer").length), hint: "Self-service accounts" }, { label: "SMS ready", value: String(smsReadyUsers.length), hint: "Users with phone numbers" }]} />
 
-              <section className="mb-4 grid gap-4 xl:grid-cols-[1fr_360px]">
-                <Card>
-                  <CardHeader className="pb-3">
-                    <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                      <div>
-                        <CardTitle className="text-base">User directory</CardTitle>
-                        <CardDescription>Live account records from public.users with RBAC role and status</CardDescription>
-                      </div>
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        <Select value={roleFilter} onValueChange={setRoleFilter}>
-                          <SelectTrigger className="h-8 min-w-[150px] text-xs">
-                            <SelectValue placeholder="Role" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="all">All roles</SelectItem>
-                            {assignableRoles.map((role) => <SelectItem key={role} value={role}>{human(role)}</SelectItem>)}
-                          </SelectContent>
-                        </Select>
-                        <Select value={statusFilter} onValueChange={setStatusFilter}>
-                          <SelectTrigger className="h-8 min-w-[125px] text-xs">
-                            <SelectValue placeholder="Status" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="all">All statuses</SelectItem>
-                            {userStatuses.map((status) => <SelectItem key={status} value={status}>{human(status)}</SelectItem>)}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="p-0">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="pl-4">User</TableHead>
-                          <TableHead>Company</TableHead>
-                          <TableHead>Phone</TableHead>
-                          <TableHead>Role</TableHead>
-                          <TableHead>Status</TableHead>
-                          <TableHead>Group</TableHead>
-                          <TableHead className="w-[100px] text-right pr-4">Message</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {visibleUsers.map((user) => (
-                          <TableRow key={user.id} className="cursor-pointer" onClick={() => setSelectedUser(user)}>
-                            <TableCell className="pl-4">
-                              <div className="flex items-center gap-2">
-                                <div className="grid h-8 w-8 place-items-center rounded-full bg-secondary text-[11px] font-semibold">{initials(user.full_name || user.email)}</div>
-                                <div>
-                                  <div className="font-medium">{user.full_name || user.email || "Unnamed user"}</div>
-                                  <div className="text-xs text-muted-foreground">{user.email}</div>
-                                </div>
-                              </div>
-                            </TableCell>
-                            <TableCell>{user.company || "Not set"}</TableCell>
-                            <TableCell>{user.phone || "Missing"}</TableCell>
-                            <TableCell><Badge variant="outline">{human(user.role)}</Badge></TableCell>
-                            <TableCell><Badge className={cn("border", statusTone(user.status))}>{human(user.status)}</Badge></TableCell>
-                            <TableCell>{roleGroup(user)}</TableCell>
-                            <TableCell className="pr-4 text-right">
-                              <div className="flex items-center justify-end gap-1">
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                                  aria-label="Send SMS"
-                                  title={user.phone ? `SMS ${user.phone}` : "No phone number"}
-                                  disabled={!user.phone}
-                                  onClick={(e) => openQuickSend(user, "sms", e)}
-                                >
-                                  <Smartphone className="h-3.5 w-3.5" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                                  aria-label="Send email"
-                                  title={user.email ? `Email ${user.email}` : "No email"}
-                                  disabled={!user.email}
-                                  onClick={(e) => openQuickSend(user, "email", e)}
-                                >
-                                  <Mail className="h-3.5 w-3.5" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                                  aria-label="Send notification"
-                                  title="Send dashboard notification"
-                                  onClick={(e) => openQuickSend(user, "dashboard", e)}
-                                >
-                                  <Bell className="h-3.5 w-3.5" />
-                                </Button>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                        {!visibleUsers.length && (
-                          <TableRow>
-                            <TableCell className="p-6 text-center text-muted-foreground" colSpan={7}>No matching users.</TableCell>
-                          </TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
-                  </CardContent>
-                </Card>
+              <div className="mb-4">
+                <CollectionView<AdminUser>
+                  items={users}
+                  getId={(user) => user.id}
+                  title={userName}
+                  subtitle={(user) => [user.email, user.company].filter(Boolean).join(" · ") || human(user.role)}
+                  media={(user) => <Avatar user={user} />}
+                  badge={(user) => (
+                    <span className="flex flex-wrap items-center gap-1">
+                      <Badge variant="outline">{human(user.role)}</Badge>
+                      <StatusBadge status={user.status} />
+                    </span>
+                  )}
+                  meta={(user) => roleGroup(user)}
+                  columns={columns}
+                  defaultSort={{ id: "created", dir: "desc" }}
+                  searchText={(user) => [user.full_name, user.email, user.phone, user.company, user.role, user.status, roleGroup(user)].filter(Boolean).join(" ")}
+                  filters={filters}
+                  boards={boards}
+                  dates={dates}
+                  actions={actions}
+                  onOpen={(user) => setSelectedUser(user)}
+                  storageKey="admin-users"
+                  defaultView="table"
+                  noun={["user", "users"]}
+                  empty="No users yet. Add or invite one to get started."
+                  loading={loading}
+                  error={loadError}
+                  onRetry={() => void refreshUsers()}
+                  message={message}
+                />
+              </div>
 
+              <section className="grid gap-4 xl:grid-cols-4">
                 <Card>
                   <CardHeader className="pb-3">
                     <CardTitle className="text-base">Role distribution</CardTitle>
@@ -381,16 +356,12 @@ export function AdminUsers() {
                     ))}
                   </CardContent>
                 </Card>
-              </section>
-
-              <section className="grid gap-4 xl:grid-cols-3">
                 <WorkflowCard title="Access control" items={["Role changes", "Status activation", "Suspension review", "Permission audit"]} />
                 <WorkflowCard title="Account lifecycle" items={["Invite user", "Customer conversion", "Staff onboarding", "Deleted account review"]} />
                 <WorkflowCard title="Partner programs" items={["Vendor profiles", "Designer assignments", "Referral attribution", "Reseller customer mapping"]} />
               </section>
             </>
           )}
-        </main>
 
         <UserSheet
           currentProfile={profile}
@@ -401,14 +372,23 @@ export function AdminUsers() {
           activityLogs={activityLogs}
           assignableRoles={assignableRoles}
         />
-        <AddUserSheet currentProfile={profile} open={addUserOpen} onOpenChange={setAddUserOpen} onCreated={refreshUsers} assignableRoles={assignableRoles} mode="add" />
-        <AddUserSheet currentProfile={profile} open={inviteUserOpen} onOpenChange={setInviteUserOpen} onCreated={refreshUsers} assignableRoles={assignableRoles} mode="invite" />
+        <AddUserSheet currentProfile={profile} open={addUserOpen} onOpenChange={setAddUserOpen} onCreated={async () => { await refreshUsers(); setMessage({ text: "User saved." }); }} assignableRoles={assignableRoles} mode="add" />
+        <AddUserSheet currentProfile={profile} open={inviteUserOpen} onOpenChange={setInviteUserOpen} onCreated={async () => { await refreshUsers(); setMessage({ text: "Invite sent." }); }} assignableRoles={assignableRoles} mode="invite" />
         <RoleReviewSheet open={roleReviewOpen} onOpenChange={setRoleReviewOpen} users={users} assignableRoles={assignableRoles} />
         <QuickSendModal user={quickSendUser} channel={quickSendChannel} onChannelChange={setQuickSendChannel} onClose={() => setQuickSendUser(null)} />
         <ImportUsersSheet open={importOpen} onClose={() => setImportOpen(false)} onImported={refreshUsers} />
-      </div>
-    </div>
+        </>
+      )}
+    </AdminShell>
   );
+}
+
+function Avatar({ user }: { user: AdminUser }) {
+  return <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold">{initials(user.full_name || user.email)}</div>;
+}
+
+function StatusBadge({ status }: { status: string }) {
+  return <Badge className={cn("border", statusTone(status))}>{human(status)}</Badge>;
 }
 
 async function getAdminToken() {
@@ -572,17 +552,6 @@ function rolesForActor(profile: AdminProfile | null) {
   return editableRoles.filter((role) => role !== ROLES.SUPER_ADMIN);
 }
 
-function UserStat({ label, value, hint }: { label: string; value: string; hint: string }) {
-  return (
-    <Card>
-      <CardContent className="p-4">
-        <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
-        <div className="mt-2 text-[22px] font-semibold leading-none">{value}</div>
-        <div className="mt-2 text-[11px] text-muted-foreground">{hint}</div>
-      </CardContent>
-    </Card>
-  );
-}
 
 function WorkflowCard({ title, items }: { title: string; items: string[] }) {
   return (

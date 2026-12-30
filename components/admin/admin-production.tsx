@@ -1,30 +1,40 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
-import { Bell, CalendarRange, ChevronRight, Moon, Plus, Search, Sun } from "lucide-react";
-import { LogOut } from "lucide-react";
-import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlarmClock, CalendarClock, CalendarRange, CircleDot, Download, Factory, Hash, MapPin, Plus, UserRound } from "lucide-react";
 
 import { createProductionJob, getCurrentAdminProfile, loadAdminDashboardData, updateProductionJob } from "@/lib/admin/admin-api";
-import { AdminNotificationBell } from "@/components/admin/admin-notification-bell";
-import { adminNavGroups, isAdminNavActive } from "@/lib/admin/navigation";
 import type { AdminDashboardData, ProductionJob } from "@/lib/admin/types";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  CollectionView,
+  type CollectionAction,
+  type CollectionBoard,
+  type CollectionColumn,
+  type CollectionDate,
+  type CollectionFilter,
+  type CollectionMessage,
+  type CollectionSort,
+} from "@/components/admin/collection/collection-view";
+import { IconTile } from "@/components/admin/collection/kit";
+import { bulkMessage, exportCsv, forEachRow, localDay } from "@/components/admin/production/csv";
+import { AdminShell } from "@/components/admin/shell/admin-shell";
+import { StatCards } from "@/components/admin/shell/stat-cards";
 
 const productionStatuses = ["new", "file_check", "design_needed", "proof_pending", "proof_approved", "print_ready", "printing", "finishing", "install_scheduled", "ready", "completed", "on_hold"];
 const stations = ["Prepress", "Design", "Print", "Finishing", "Install", "QC", "Shipping"];
 const staffRoles = new Set(["super_admin", "admin", "employee", "staff", "production_manager", "designer", "installer", "customer_support"]);
+const UNASSIGNED = "__unassigned__";
+const JOB_NOUN: [string, string] = ["job", "jobs"];
 
 function human(value: string | null | undefined) {
   return String(value || "unknown").replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -46,20 +56,32 @@ function statusTone(status: string) {
   return "border-border bg-secondary text-secondary-foreground";
 }
 
-async function handleSignOut() {
-  const db = getSupabaseBrowserClient();
-  if (db) await db.auth.signOut();
-  window.location.href = "/login";
-}
+const isDone = (job: ProductionJob) => ["completed", "ready"].includes(job.status);
+const startOfDay = (date = new Date()) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
+const isOverdue = (job: ProductionJob) => Boolean(job.due_at) && !isDone(job) && new Date(job.due_at as string) < startOfDay();
+
+/** Everything the job's views need to show its order, product and assignee. */
+type JobLinks = { orderNumber: string; customer: string; product: string; category: string; assignee: string | null };
 
 export function AdminProduction() {
-  const pathname = usePathname();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
   const [data, setData] = useState<AdminDashboardData | null>(null);
-  const [query, setQuery] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedJob, setSelectedJob] = useState<ProductionJob | null>(null);
+  const [message, setMessage] = useState<CollectionMessage | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const next = await loadAdminDashboardData();
+      setData(next);
+      setLoadError(null);
+      return next;
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Could not load production jobs.");
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     async function boot() {
@@ -69,119 +91,286 @@ export function AdminProduction() {
         return;
       }
       setAuthState("allowed");
-      setData(await loadAdminDashboardData());
+      await load();
     }
     boot();
-  }, []);
+  }, [load]);
 
   async function refresh(openJobId?: string) {
-    const next = await loadAdminDashboardData();
-    setData(next);
-    if (openJobId) setSelectedJob(next.productionJobs.find((job) => job.id === openJobId) ?? null);
+    const next = await load();
+    if (next && openJobId) setSelectedJob(next.productionJobs.find((job) => job.id === openJobId) ?? null);
   }
 
-  const orders = data?.orders ?? [];
-  const jobs = data?.productionJobs ?? [];
-  const payments = data?.payments ?? [];
-  const messages = data?.messages ?? [];
-  const users = data?.users ?? [];
-  const orderItems = data?.orderItems ?? [];
-  const staff = users.filter((user) => staffRoles.has(user.role));
+  const orders = useMemo(() => data?.orders ?? [], [data]);
+  const jobs = useMemo(() => data?.productionJobs ?? [], [data]);
+  const users = useMemo(() => data?.users ?? [], [data]);
+  const orderItems = useMemo(() => data?.orderItems ?? [], [data]);
+  const staff = useMemo(() => users.filter((user) => staffRoles.has(user.role)), [users]);
 
-  const visibleJobs = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return jobs;
-    return jobs.filter((job) => {
-      const order = orders.find((item) => item.id === job.order_id);
-      const item = orderItems.find((line) => line.id === job.order_item_id);
-      const assignee = users.find((user) => user.id === job.assigned_staff_id);
-      return [
-        job.status,
-        job.station,
-        job.notes,
-        order?.order_number,
-        order?.customer_email,
-        order?.company,
-        order?.users?.full_name,
-        item?.products?.name,
-        item?.products?.category,
-        assignee?.full_name,
-        assignee?.email,
-      ].some((value) => String(value || "").toLowerCase().includes(needle));
-    });
-  }, [jobs, orderItems, orders, query, users]);
+  // One lookup per job instead of a find() per cell.
+  const links = useMemo(() => {
+    const orderById = new Map(orders.map((order) => [order.id, order]));
+    const itemById = new Map(orderItems.map((item) => [item.id, item]));
+    const userById = new Map(users.map((user) => [user.id, user]));
+    const out = new Map<string, JobLinks>();
+    for (const job of jobs) {
+      const order = orderById.get(job.order_id);
+      const item = job.order_item_id ? itemById.get(job.order_item_id) : undefined;
+      const assignee = job.assigned_staff_id ? userById.get(job.assigned_staff_id) : undefined;
+      out.set(job.id, {
+        orderNumber: order?.order_number || job.orders?.order_number || job.order_id.slice(0, 8),
+        customer: order?.users?.full_name || order?.company || order?.customer_email || "Customer not linked",
+        product: item?.products?.name || job.order_items?.products?.name || "General production job",
+        category: item?.products?.category || job.order_items?.products?.category || "No product line selected",
+        assignee: assignee ? assignee.full_name || assignee.email || "Staff" : null,
+      });
+    }
+    return out;
+  }, [jobs, orderItems, orders, users]);
+  const linkOf = useCallback((job: ProductionJob): JobLinks => links.get(job.id) ?? { orderNumber: job.order_id.slice(0, 8), customer: "Customer not linked", product: "General production job", category: "", assignee: null }, [links]);
 
-  const activeJobs = jobs.filter((job) => !["completed", "ready"].includes(job.status));
+  const activeJobs = jobs.filter((job) => !isDone(job));
   const proofJobs = jobs.filter((job) => job.status === "proof_pending");
   const designJobs = jobs.filter((job) => job.status === "design_needed");
   const printJobs = jobs.filter((job) => ["print_ready", "printing", "finishing"].includes(job.status));
   const holdJobs = jobs.filter((job) => job.status === "on_hold");
 
+  // Saves one job with a few fields changed, keeping the rest as they are.
+  const saveJob = useCallback(
+    (job: ProductionJob, patch: Partial<{ status: string; station: string; priority: number; dueAt: string; assignedStaffId: string | null }>) =>
+      updateProductionJob({
+        jobId: job.id,
+        orderId: job.order_id,
+        status: patch.status ?? job.status,
+        priority: patch.priority ?? Number(job.priority ?? 100),
+        station: patch.station ?? job.station ?? "Prepress",
+        dueAt: patch.dueAt ?? dateInput(job.due_at),
+        assignedStaffId: (patch.assignedStaffId === undefined ? job.assigned_staff_id : patch.assignedStaffId) || undefined,
+        notes: job.notes ?? "",
+      }),
+    [],
+  );
+
+  const bulkSave = useCallback(
+    async (rows: ProductionJob[], patch: Parameters<typeof saveJob>[1], verb: string) => {
+      // Show the change at once; the reload below brings back the saved state.
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              productionJobs: current.productionJobs.map((job) =>
+                rows.some((row) => row.id === job.id)
+                  ? {
+                      ...job,
+                      ...(patch.status ? { status: patch.status } : {}),
+                      ...(patch.station ? { station: patch.station } : {}),
+                      ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
+                      ...(patch.assignedStaffId !== undefined ? { assigned_staff_id: patch.assignedStaffId } : {}),
+                      ...(patch.dueAt ? { due_at: new Date(`${patch.dueAt}T12:00:00`).toISOString() } : {}),
+                    }
+                  : job,
+              ),
+            }
+          : current,
+      );
+      const result = await forEachRow(rows, (row) => saveJob(row, patch));
+      await load();
+      return bulkMessage(result, verb, JOB_NOUN);
+    },
+    [load, saveJob],
+  );
+
+  const assigneeLanes = useMemo(() => {
+    const used = new Set(jobs.map((job) => job.assigned_staff_id).filter(Boolean));
+    return staff.filter((user) => used.has(user.id) || staff.length <= 12);
+  }, [jobs, staff]);
+
+  // ── Columns, sorts, filters ──
+  const columns: CollectionColumn<ProductionJob>[] = useMemo(
+    () => [
+      { id: "priority", label: "Priority", sort: (job) => Number(job.priority ?? 100), className: "w-20 font-mono text-xs", cell: (job) => job.priority ?? 100 },
+      {
+        id: "job",
+        label: "Job",
+        sort: (job) => linkOf(job).product.toLowerCase(),
+        className: "min-w-[14rem]",
+        cell: (job) => (
+          <div className="min-w-0">
+            <div className="truncate font-medium">{linkOf(job).product}</div>
+            <div className="truncate text-xs text-muted-foreground">{linkOf(job).category}</div>
+          </div>
+        ),
+      },
+      {
+        id: "order",
+        label: "Order / customer",
+        sort: (job) => linkOf(job).orderNumber,
+        cell: (job) => (
+          <div className="min-w-0">
+            <div className="font-mono text-xs">#{linkOf(job).orderNumber}</div>
+            <div className="truncate text-xs text-muted-foreground">{linkOf(job).customer}</div>
+          </div>
+        ),
+      },
+      { id: "station", label: "Station", sort: (job) => stations.indexOf(job.station || "Prepress"), cell: (job) => job.station || "Prepress" },
+      { id: "status", label: "Status", sort: (job) => productionStatuses.indexOf(job.status), cell: (job) => <Badge className={cn("border", statusTone(job.status))}>{human(job.status)}</Badge> },
+      { id: "assigned", label: "Assigned", sort: (job) => linkOf(job).assignee?.toLowerCase() ?? null, cell: (job) => linkOf(job).assignee || <span className="text-muted-foreground">Unassigned</span> },
+      {
+        id: "due",
+        label: "Due",
+        sort: (job) => job.due_at,
+        className: "whitespace-nowrap",
+        cell: (job) => <span className={cn(isOverdue(job) && "font-medium text-red-600 dark:text-red-300")}>{formatDate(job.due_at)}</span>,
+      },
+    ],
+    [linkOf],
+  );
+
+  const sorts: CollectionSort<ProductionJob>[] = useMemo(
+    () => [
+      { id: "created", label: "Created", get: (job) => job.created_at ?? null },
+      { id: "updated", label: "Updated", get: (job) => job.updated_at ?? null },
+    ],
+    [],
+  );
+
+  const filters: CollectionFilter<ProductionJob>[] = useMemo(() => {
+    const today = startOfDay();
+    const weekOut = new Date(today.getTime() + 7 * 86400000);
+    const presentStatuses = productionStatuses.filter((status) => jobs.some((job) => job.status === status));
+    const presentStations = stations.filter((station) => jobs.some((job) => (job.station || "Prepress") === station));
+    return [
+      { id: "active", label: "Active (not done)", icon: Factory, test: (job) => !isDone(job) },
+      { id: "overdue", label: "Overdue", icon: AlarmClock, test: isOverdue },
+      { id: "due-week", label: "Due in 7 days", icon: CalendarClock, test: (job) => Boolean(job.due_at) && !isDone(job) && new Date(job.due_at as string) >= today && new Date(job.due_at as string) < weekOut },
+      { id: "no-due", label: "No due date", test: (job) => !job.due_at },
+      { id: "unassigned", label: "Unassigned", icon: UserRound, test: (job) => !job.assigned_staff_id },
+      ...presentStatuses.map((status) => ({ id: `status-${status}`, label: human(status), group: "Status", test: (job: ProductionJob) => job.status === status })),
+      ...presentStations.map((station) => ({ id: `station-${station}`, label: station, group: "Station", test: (job: ProductionJob) => (job.station || "Prepress") === station })),
+      ...assigneeLanes
+        .filter((user) => jobs.some((job) => job.assigned_staff_id === user.id))
+        .map((user) => ({ id: `staff-${user.id}`, label: user.full_name || user.email || "Staff", group: "Assigned", test: (job: ProductionJob) => job.assigned_staff_id === user.id })),
+    ];
+  }, [assigneeLanes, jobs]);
+
+  const dates: CollectionDate<ProductionJob>[] = useMemo(
+    () => [
+      { id: "due", label: "Due date", get: (job) => job.due_at },
+      { id: "started", label: "Started", get: (job) => job.started_at ?? null },
+      { id: "completed", label: "Completed", get: (job) => job.completed_at ?? null },
+      { id: "created", label: "Created", get: (job) => job.created_at ?? null },
+    ],
+    [],
+  );
+
+  // ── Boards: drag a card to change its status, station or assignee ──
+  const boards: CollectionBoard<ProductionJob>[] = useMemo(
+    () => [
+      {
+        id: "status",
+        label: "Status",
+        lanes: productionStatuses.map((status) => ({ id: status, label: <Badge className={cn("border", statusTone(status))}>{human(status)}</Badge> })),
+        lane: (job) => job.status,
+        onMove: (rows, lane) => bulkSave(rows.filter((row) => row.status !== lane), { status: lane }, `Moved to ${human(lane)}:`),
+      },
+      {
+        id: "station",
+        label: "Station",
+        lanes: stations.map((station) => ({ id: station, label: station })),
+        lane: (job) => job.station || "Prepress",
+        onMove: (rows, lane) => bulkSave(rows.filter((row) => (row.station || "Prepress") !== lane), { station: lane }, `Moved to ${lane}:`),
+      },
+      {
+        id: "assignee",
+        label: "Assigned",
+        lanes: [
+          { id: UNASSIGNED, label: <span className="text-muted-foreground">Unassigned</span> },
+          ...assigneeLanes.map((user) => ({ id: user.id, label: user.full_name || user.email || "Staff" })),
+        ],
+        lane: (job) => job.assigned_staff_id || UNASSIGNED,
+        onMove: (rows, lane) =>
+          bulkSave(rows, { assignedStaffId: lane === UNASSIGNED ? null : lane }, lane === UNASSIGNED ? "Unassigned" : `Assigned to ${staff.find((user) => user.id === lane)?.full_name || "staff"}:`),
+      },
+    ],
+    [assigneeLanes, bulkSave, staff],
+  );
+
+  // ── Quick actions on ticked jobs ──
+  const actions: CollectionAction<ProductionJob>[] = [
+    {
+      label: "Status",
+      icon: CircleDot,
+      options: productionStatuses.map((status) => ({ value: status, label: human(status) })),
+      pick: (rows, value) => bulkSave(rows, { status: value }, `Set ${human(value).toLowerCase()} on`),
+    },
+    {
+      label: "Station",
+      icon: MapPin,
+      options: stations.map((station) => ({ value: station, label: station })),
+      pick: (rows, value) => bulkSave(rows, { station: value }, `Moved to ${value}:`),
+    },
+    {
+      label: "Assign",
+      icon: UserRound,
+      options: [{ value: UNASSIGNED, label: "Unassigned" }, ...staff.map((user) => ({ value: user.id, label: user.full_name || user.email || user.id.slice(0, 8) }))],
+      pick: (rows, value) => bulkSave(rows, { assignedStaffId: value === UNASSIGNED ? null : value }, value === UNASSIGNED ? "Unassigned" : "Assigned"),
+    },
+    {
+      label: "Due date",
+      icon: CalendarClock,
+      when: { submit: "Set due date", mode: "date", onSubmit: (rows, iso) => bulkSave(rows, { dueAt: localDay(iso) }, `Due ${formatDate(`${localDay(iso)}T12:00:00`)} on`) },
+    },
+    {
+      label: "Priority",
+      icon: Hash,
+      more: true,
+      input: {
+        placeholder: "100",
+        submit: "Set priority",
+        type: "number",
+        min: 1,
+        step: 1,
+        initial: (rows) => {
+          const set = new Set(rows.map((row) => String(row.priority ?? 100)));
+          return set.size === 1 ? [...set][0] : "";
+        },
+        validate: (value) => (Number.isFinite(Number(value)) && Number(value) >= 1 ? null : "A whole number, 1 or more."),
+        onSubmit: (rows, value) => bulkSave(rows, { priority: Math.round(Number(value)) }, `Priority ${Math.round(Number(value))} on`),
+      },
+    },
+    {
+      label: "Export CSV",
+      icon: Download,
+      more: true,
+      run: (rows) =>
+        exportCsv(
+          "production-jobs",
+          rows,
+          [
+            ["id", (job) => job.id],
+            ["order_number", (job) => linkOf(job).orderNumber],
+            ["customer", (job) => linkOf(job).customer],
+            ["product", (job) => linkOf(job).product],
+            ["category", (job) => linkOf(job).category],
+            ["status", (job) => job.status],
+            ["station", (job) => job.station || "Prepress"],
+            ["priority", (job) => job.priority ?? 100],
+            ["assigned_to", (job) => linkOf(job).assignee ?? ""],
+            ["due_at", (job) => job.due_at],
+            ["started_at", (job) => job.started_at],
+            ["completed_at", (job) => job.completed_at],
+            ["notes", (job) => job.notes],
+            ["created_at", (job) => job.created_at],
+          ],
+          JOB_NOUN,
+        ),
+    },
+  ];
+
   return (
-    <div className={cn(theme === "dark" && "dark")}>
-      <div className="min-h-screen bg-background text-foreground">
-        <aside className="fixed inset-y-0 left-0 z-20 hidden w-[238px] border-r bg-card/95 px-3 py-3 lg:block">
-          <div className="mb-[45px] px-2 pt-[5px]">
-            <a href="/admin">
-              <img src="/logos/logo-light-lime.svg" alt="ControlP.io" className="h-auto w-[125px] dark:hidden" />
-              <img src="/logos/logo-darkgreen-lime.svg" alt="ControlP.io" className="hidden h-auto w-[125px] dark:block" />
-            </a>
-          </div>
-          <nav className="space-y-4">
-            {adminNavGroups.map((group) => (
-              <div key={group.label}>
-                {group.label !== "Main" && <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>}
-                <div className="space-y-0.5">
-                  {group.items.map(([label, Icon, href]) => (
-                    <Link
-                      href={href}
-                      key={label}
-                      className={cn("flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground", isAdminNavActive(label, pathname) && "bg-accent font-medium text-accent-foreground")}
-                    >
-                      <Icon className="h-4 w-4" />
-                      {label}
-                      {label === "Orders" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{orders.length}</Badge>}
-                      {label === "Payments" && <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{payments.length}</Badge>}
-                      {label === "Messages" && <Badge className="ml-auto h-5 bg-red-500/10 px-1.5 text-[10px] text-red-600 dark:text-red-300">{messages.length}</Badge>}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </nav>
-
-          <div className="absolute bottom-3 left-3 right-3">
-            <div className="mb-3 border-t border-border" />
-            <div className="flex items-center gap-2 rounded-lg border bg-background/60 p-2">
-              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold">JW</div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-medium">Jeremy Waters</div>
-                <div className="truncate text-[10px] text-muted-foreground">Owner - Super Admin</div>
-              </div>
-              <button onClick={handleSignOut} aria-label="Sign out" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><LogOut className="h-3.5 w-3.5" /></button>
-            </div>
-          </div>
-        </aside>
-
-        <header className="sticky top-0 z-10 border-b bg-background/90 backdrop-blur lg:pl-[238px]">
-          <div className="flex h-12 items-center gap-3 px-5">
-            <div className="hidden items-center gap-2 text-xs text-muted-foreground md:flex">
-              <span>Super Admin</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-              <span className="font-medium text-foreground">Production</span>
-            </div>
-            <div className="ml-auto flex items-center gap-2">
-              <div className="relative hidden w-[380px] md:block">
-                <Search className="absolute left-3 top-2 h-4 w-4 text-muted-foreground" />
-                <Input className="h-8 rounded-lg pl-9 text-xs" placeholder="Search jobs, orders, products..." value={query} onChange={(event) => setQuery(event.target.value)} />
-              </div>
-              <AdminNotificationBell />
-              <Button variant="outline" size="icon" aria-label="Toggle theme" className="h-8 w-8" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}</Button>
-            </div>
-          </div>
-        </header>
-
-        <main className="px-4 py-5 lg:pl-[258px] lg:pr-6">
+    <AdminShell crumb={["Production"]}>
+      {() => (
+        <>
           {authState === "checking" && <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>}
           {authState === "denied" && (
             <Card className="border-red-500/30"><CardContent className="p-5"><div className="font-semibold text-red-600 dark:text-red-300">Admin access required</div><Button className="mt-4" asChild><a href="/login?redirect=/admin/production">Go to login</a></Button></CardContent></Card>
@@ -203,63 +392,60 @@ export function AdminProduction() {
                 </div>
               </div>
 
-              <section className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-                <ProductionStat label="Active jobs" value={String(activeJobs.length)} hint="Not completed or ready" />
-                <ProductionStat label="Design queue" value={String(designJobs.length)} hint="Needs design work" />
-                <ProductionStat label="Proof pending" value={String(proofJobs.length)} hint="Awaiting proof approval" />
-                <ProductionStat label="Print floor" value={String(printJobs.length)} hint="Print, finishing, or ready" />
-                <ProductionStat label="On hold" value={String(holdJobs.length)} hint="Blocked jobs" />
-              </section>
+              <StatCards
+                pageKey="production"
+                gridClassName="md:grid-cols-2 xl:grid-cols-5"
+                items={[
+                  { label: "Active jobs", value: String(activeJobs.length), hint: "Not completed or ready", loading: !data },
+                  { label: "Design queue", value: String(designJobs.length), hint: "Needs design work", loading: !data },
+                  { label: "Proof pending", value: String(proofJobs.length), hint: "Awaiting proof approval", loading: !data },
+                  { label: "Print floor", value: String(printJobs.length), hint: "Print, finishing, or ready", loading: !data },
+                  { label: "On hold", value: String(holdJobs.length), hint: "Blocked jobs", loading: !data },
+                ]}
+              />
 
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-base">Live production queue</CardTitle>
-                  <CardDescription>Click a job to update status, station, assignee, due date, and notes.</CardDescription>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="pl-4">Priority</TableHead>
-                        <TableHead>Job</TableHead>
-                        <TableHead>Order / customer</TableHead>
-                        <TableHead>Station</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Assigned</TableHead>
-                        <TableHead className="pr-4">Due</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {visibleJobs.map((job) => {
-                        const order = orders.find((item) => item.id === job.order_id);
-                        const item = orderItems.find((line) => line.id === job.order_item_id);
-                        const assignee = users.find((user) => user.id === job.assigned_staff_id);
-                        return (
-                          <TableRow key={job.id} className="cursor-pointer hover:bg-accent/45" onClick={() => setSelectedJob(job)}>
-                            <TableCell className="pl-4 font-mono text-xs">{job.priority ?? 100}</TableCell>
-                            <TableCell>
-                              <div className="font-medium">{item?.products?.name || job.order_items?.products?.name || "General production job"}</div>
-                              <div className="text-xs text-muted-foreground">{item?.products?.category || job.order_items?.products?.category || "No product line selected"}</div>
-                            </TableCell>
-                            <TableCell>
-                              <div className="font-mono text-xs">#{order?.order_number || job.orders?.order_number || job.order_id.slice(0, 8)}</div>
-                              <div className="text-xs text-muted-foreground">{order?.users?.full_name || order?.company || order?.customer_email || "Customer not linked"}</div>
-                            </TableCell>
-                            <TableCell>{job.station || "Prepress"}</TableCell>
-                            <TableCell><Badge className={cn("border", statusTone(job.status))}>{human(job.status)}</Badge></TableCell>
-                            <TableCell>{assignee?.full_name || assignee?.email || "Unassigned"}</TableCell>
-                            <TableCell className="pr-4">{formatDate(job.due_at)}</TableCell>
-                          </TableRow>
-                        );
-                      })}
-                      {!visibleJobs.length && <TableRow><TableCell colSpan={7} className="p-6 text-center text-muted-foreground">No production jobs found.</TableCell></TableRow>}
-                    </TableBody>
-                  </Table>
-                </CardContent>
-              </Card>
+              <CollectionView<ProductionJob>
+                items={jobs}
+                loading={!data && !loadError}
+                error={loadError}
+                onRetry={() => void load()}
+                getId={(job) => job.id}
+                title={(job) => linkOf(job).product}
+                subtitle={(job) => `#${linkOf(job).orderNumber} · ${linkOf(job).customer}`}
+                media={() => <IconTile icon={Factory} />}
+                badge={(job) => (
+                  <>
+                    <Badge className={cn("border", statusTone(job.status))}>{human(job.status)}</Badge>
+                    {isOverdue(job) && <Badge className="border border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-300">Overdue</Badge>}
+                  </>
+                )}
+                meta={(job) => (
+                  <span className="flex flex-wrap items-center gap-x-2">
+                    <span>{job.station || "Prepress"}</span>
+                    <span className="text-muted-foreground/70">· Due {formatDate(job.due_at)}</span>
+                    {linkOf(job).assignee && <span className="text-muted-foreground/70">· {linkOf(job).assignee}</span>}
+                  </span>
+                )}
+                columns={columns}
+                sorts={sorts}
+                defaultSort={{ id: "priority", dir: "asc" }}
+                searchText={(job) => {
+                  const link = linkOf(job);
+                  return [job.status, human(job.status), job.station, job.notes, link.orderNumber, link.customer, link.product, link.category, link.assignee].filter(Boolean).join(" ");
+                }}
+                filters={filters}
+                boards={boards}
+                dates={dates}
+                actions={actions}
+                onOpen={(job) => setSelectedJob(job)}
+                storageKey="admin-production-jobs"
+                defaultView="board"
+                noun={JOB_NOUN}
+                empty="No production jobs yet. Create one from an order."
+                message={message}
+              />
             </>
           )}
-        </main>
 
         <ProductionJobSheet
           open={createOpen}
@@ -269,6 +455,7 @@ export function AdminProduction() {
           onSave={async (input) => {
             const job = await createProductionJob(input);
             await refresh(job.id);
+            setMessage({ text: "Production job created." });
           }}
         />
         <ProductionJobSheet
@@ -283,22 +470,12 @@ export function AdminProduction() {
             if (!selectedJob) return;
             const job = await updateProductionJob({ ...input, jobId: selectedJob.id });
             await refresh(job.id);
+            setMessage({ text: "Production job updated." });
           }}
         />
-      </div>
-    </div>
-  );
-}
-
-function ProductionStat({ label, value, hint }: { label: string; value: string; hint: string }) {
-  return (
-    <Card>
-      <CardContent className="p-4">
-        <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
-        <div className="mt-2 text-[22px] font-semibold leading-none">{value}</div>
-        <div className="mt-2 text-[11px] text-muted-foreground">{hint}</div>
-      </CardContent>
-    </Card>
+        </>
+      )}
+    </AdminShell>
   );
 }
 

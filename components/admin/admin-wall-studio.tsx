@@ -1,13 +1,9 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { LayoutTemplate, LogOut, Moon, Pencil, Save, Sun } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { CheckCircle2, CircleDot, DollarSign, Download, Hammer, LayoutTemplate, Pencil, Save, XCircle } from "lucide-react";
 
 import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
-import { AdminNotificationBell } from "@/components/admin/admin-notification-bell";
-import { adminNavGroups, isAdminNavActive } from "@/lib/admin/navigation";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -16,8 +12,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { WS_CATEGORY_LABEL, type WsCategory } from "@/lib/wall-studio/types";
+import {
+  CollectionView,
+  type CollectionAction,
+  type CollectionColumn,
+  type CollectionFilter,
+} from "@/components/admin/collection/collection-view";
+import { DetailList, IconTile } from "@/components/admin/collection/kit";
+import { bulkMessage, exportCsv, forEachRow } from "@/components/admin/production/csv";
+import { AdminShell } from "@/components/admin/shell/admin-shell";
+import { StatCards } from "@/components/admin/shell/stat-cards";
 
 type Design = {
   id: string;
@@ -77,11 +82,6 @@ async function apiFetch(path: string, options?: RequestInit) {
   return data;
 }
 
-async function handleSignOut() {
-  const db = getSupabaseBrowserClient();
-  if (db) await db.auth.signOut();
-  window.location.href = "/login";
-}
 
 function toDisplay(kind: string, value: unknown): string {
   const n = Number(value ?? 0);
@@ -172,15 +172,61 @@ function DesignForm({ initial, onSave, onCancel }: { initial: Design; onSave: (d
   );
 }
 
+// ─── Install requests (ws_bookings) ───────────────────────────────────────────
+
+type InstallRequest = {
+  id: string;
+  ref: string;
+  user_id: string | null;
+  order_id: string | null;
+  name: string;
+  phone: string;
+  email: string | null;
+  address: string;
+  project_type: string;
+  notes: string | null;
+  preferred_date: string;
+  time_window: string;
+  status: "requested" | "confirmed" | "completed" | "cancelled";
+  created_at: string | null;
+};
+
+const REQUEST_STATUSES: InstallRequest["status"][] = ["requested", "confirmed", "completed", "cancelled"];
+const REQUEST_NOUN: [string, string] = ["install request", "install requests"];
+const DESIGN_NOUN: [string, string] = ["design", "designs"];
+const CATEGORIES = Object.keys(WS_CATEGORY_LABEL) as WsCategory[];
+
+const humanize = (value: string) => value.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+const todayKey = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+};
+const fmtDay = (value: string | null) => (value ? new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(new Date(`${value.slice(0, 10)}T12:00:00`)) : "—");
+
+function requestTone(status: string) {
+  if (status === "confirmed") return "border-primary/20 bg-primary/15 text-lime-800 dark:text-lime-200";
+  if (status === "completed") return "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+  if (status === "cancelled") return "border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-300";
+  return "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-300";
+}
+
+function RequestBadge({ status }: { status: string }) {
+  return <Badge className={cn("border", requestTone(status))}>{humanize(status)}</Badge>;
+}
+
 export function AdminWallStudio() {
-  const pathname = usePathname();
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [designs, setDesigns] = useState<Design[]>([]);
+  const [designsError, setDesignsError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Design | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [tab, setTab] = useState<"requests" | "designs" | "pricing">("requests");
+
+  const [requests, setRequests] = useState<InstallRequest[]>([]);
+  const [requestsLoading, setRequestsLoading] = useState(true);
+  const [requestsError, setRequestsError] = useState<string | null>(null);
 
   // pricing-rule editor state
   const [ruleValues, setRuleValues] = useState<Record<string, string>>({});
@@ -196,8 +242,10 @@ export function AdminWallStudio() {
       }
       setAuthState("allowed");
       load();
+      loadRequests();
     }
     boot();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function load() {
@@ -205,6 +253,7 @@ export function AdminWallStudio() {
     try {
       const data = await apiFetch("/api/admin/wall-studio");
       setDesigns(data.products ?? []);
+      setDesignsError(null);
       const rows: RuleRow[] = data.rules ?? [];
       const map = new Map(rows.map((r) => [r.key, r.value]));
       const rv: Record<string, string> = {};
@@ -217,9 +266,24 @@ export function AdminWallStudio() {
         window_film: String(rates.window_film ?? ""),
       });
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not load Wall Studio.");
+      const text = err instanceof Error ? err.message : "Could not load Wall Studio.";
+      setDesignsError(text);
+      setNotice(text);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function loadRequests() {
+    setRequestsLoading(true);
+    try {
+      const data = await apiFetch("/api/admin/wall-studio/bookings");
+      setRequests(data.bookings ?? []);
+      setRequestsError(null);
+    } catch (err) {
+      setRequestsError(err instanceof Error ? err.message : "Could not load install requests.");
+    } finally {
+      setRequestsLoading(false);
     }
   }
 
@@ -235,16 +299,19 @@ export function AdminWallStudio() {
     await load();
   }
 
-  async function toggleActive(d: Design) {
-    try {
-      await apiFetch("/api/admin/wall-studio", {
-        method: "PATCH",
-        body: JSON.stringify({ target: "product", id: d.id, active: !d.active }),
-      });
-      await load();
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Could not update design.");
-    }
+  async function patchDesigns(rows: Design[], update: Partial<Design>, verb: string) {
+    setDesigns((list) => list.map((d) => (rows.some((r) => r.id === d.id) ? { ...d, ...update } : d)));
+    const result = await forEachRow(rows, (d) => apiFetch("/api/admin/wall-studio", { method: "PATCH", body: JSON.stringify({ target: "product", id: d.id, ...update }) }));
+    await load();
+    return bulkMessage(result, verb, DESIGN_NOUN);
+  }
+
+  async function setRequestStatus(rows: InstallRequest[], status: InstallRequest["status"], verb: string) {
+    const changing = rows.filter((r) => r.status !== status);
+    setRequests((list) => list.map((r) => (changing.some((c) => c.id === r.id) ? { ...r, status } : r)));
+    const result = await forEachRow(changing, (r) => apiFetch("/api/admin/wall-studio/bookings", { method: "PATCH", body: JSON.stringify({ id: r.id, status }) }));
+    await loadRequests();
+    return bulkMessage(result, verb, REQUEST_NOUN);
   }
 
   async function saveRules() {
@@ -281,35 +348,183 @@ export function AdminWallStudio() {
     }
   }
 
+  // ── Stats ──
+  const today = todayKey();
+  const openRequests = requests.filter((r) => r.status === "requested").length;
+  const upcomingInstalls = requests.filter((r) => r.status === "confirmed" && r.preferred_date >= today).length;
+  const statsLoading = requestsLoading && !requests.length;
+
+  // ── Install requests collection ──
+  const projectTypes = useMemo(() => [...new Set(requests.map((r) => r.project_type).filter(Boolean))].sort(), [requests]);
+  const timeWindows = useMemo(() => [...new Set(requests.map((r) => r.time_window).filter(Boolean))], [requests]);
+
+  const requestColumns: CollectionColumn<InstallRequest>[] = [
+    { id: "date", label: "Preferred date", sort: (r) => r.preferred_date, className: "whitespace-nowrap", cell: (r) => <div>{fmtDay(r.preferred_date)}<div className="text-xs text-muted-foreground">{r.time_window}</div></div> },
+    { id: "ref", label: "Ref", sort: (r) => r.ref, className: "font-mono text-xs", cell: (r) => r.ref },
+    {
+      id: "customer",
+      label: "Customer",
+      sort: (r) => r.name.toLowerCase(),
+      cell: (r) => (
+        <div className="min-w-0">
+          <div className="truncate font-medium">{r.name}</div>
+          <div className="truncate text-xs text-muted-foreground">{r.phone}{r.email ? ` · ${r.email}` : ""}</div>
+        </div>
+      ),
+    },
+    { id: "project", label: "Project", sort: (r) => r.project_type.toLowerCase(), cell: (r) => humanize(r.project_type) },
+    { id: "address", label: "Address", sort: (r) => r.address.toLowerCase(), className: "min-w-[12rem]", cell: (r) => <span className="line-clamp-2 text-xs">{r.address}</span> },
+    { id: "status", label: "Status", sort: (r) => REQUEST_STATUSES.indexOf(r.status), cell: (r) => <RequestBadge status={r.status} /> },
+  ];
+
+  const requestFilters: CollectionFilter<InstallRequest>[] = [
+    { id: "upcoming", label: "Upcoming", group: "When", test: (r) => r.preferred_date >= today },
+    { id: "past", label: "Past", group: "When", test: (r) => r.preferred_date < today },
+    ...REQUEST_STATUSES.map((s) => ({ id: `status-${s}`, label: humanize(s), group: "Status", test: (r: InstallRequest) => r.status === s })),
+    ...projectTypes.map((t) => ({ id: `project-${t}`, label: humanize(t), group: "Project", test: (r: InstallRequest) => r.project_type === t })),
+    ...timeWindows.map((w) => ({ id: `window-${w}`, label: w, group: "Time window", test: (r: InstallRequest) => r.time_window === w })),
+    { id: "linked-order", label: "Linked to an order", test: (r) => Boolean(r.order_id) },
+  ];
+
+  const requestActions: CollectionAction<InstallRequest>[] = [
+    {
+      label: "Status",
+      icon: CircleDot,
+      options: REQUEST_STATUSES.map((s) => ({ value: s, label: humanize(s) })),
+      pick: (rows, value) => setRequestStatus(rows, value as InstallRequest["status"], `Set ${value} on`),
+    },
+    { label: "Confirm", icon: CheckCircle2, show: (rows) => rows.some((r) => r.status === "requested"), run: (rows) => setRequestStatus(rows.filter((r) => r.status === "requested"), "confirmed", "Confirmed") },
+    {
+      label: "Export CSV",
+      icon: Download,
+      run: (rows) =>
+        exportCsv(
+          "wall-studio-installs",
+          rows,
+          [
+            ["ref", (r) => r.ref],
+            ["status", (r) => r.status],
+            ["preferred_date", (r) => r.preferred_date],
+            ["time_window", (r) => r.time_window],
+            ["name", (r) => r.name],
+            ["phone", (r) => r.phone],
+            ["email", (r) => r.email],
+            ["address", (r) => r.address],
+            ["project_type", (r) => r.project_type],
+            ["notes", (r) => r.notes],
+            ["created_at", (r) => r.created_at],
+          ],
+          REQUEST_NOUN,
+        ),
+    },
+    {
+      label: "Cancel",
+      icon: XCircle,
+      destructive: true,
+      show: (rows) => rows.some((r) => r.status !== "cancelled"),
+      confirm: {
+        title: (rows) => (rows.length === 1 ? `Cancel install ${rows[0].ref}?` : `Cancel ${rows.length} install requests?`),
+        description: "They stay on the list marked Cancelled. The customer isn't emailed from here.",
+        confirmLabel: "Cancel installs",
+      },
+      run: (rows) => setRequestStatus(rows, "cancelled", "Cancelled"),
+    },
+  ];
+
+  // ── Designs collection ──
+  const designColumns: CollectionColumn<Design>[] = [
+    {
+      id: "name",
+      label: "Design",
+      sort: (d) => d.name.toLowerCase(),
+      className: "min-w-[12rem]",
+      cell: (d) => (
+        <div className="flex items-center gap-2.5">
+          <span className="h-6 w-6 shrink-0 rounded-md border" style={{ backgroundColor: d.accent_hex }} />
+          <span className="font-medium">{d.name}</span>
+        </div>
+      ),
+    },
+    { id: "category", label: "Category", sort: (d) => CATEGORIES.indexOf(d.category), cell: (d) => <Badge variant="outline">{WS_CATEGORY_LABEL[d.category]}</Badge> },
+    { id: "price", label: "Price / sq ft", sort: (d) => Number(d.price_per_sqft), className: "font-medium tabular-nums", cell: (d) => money.format(Number(d.price_per_sqft)) },
+    { id: "install", label: "Install / sq ft", sort: (d) => Number(d.install_rate_per_sqft), className: "tabular-nums text-muted-foreground", cell: (d) => money.format(Number(d.install_rate_per_sqft)) },
+    { id: "blend", label: "Blend", sort: (d) => d.blend_mode, className: "text-xs text-muted-foreground", cell: (d) => d.blend_mode },
+    { id: "pattern", label: "Pattern", sort: (d) => (d.repeat_pattern ? 0 : 1), className: "text-xs text-muted-foreground", cell: (d) => (d.repeat_pattern ? "Repeating tile" : "Mural") },
+    {
+      id: "status",
+      label: "Status",
+      sort: (d) => (d.active ? 0 : 1),
+      cell: (d) => (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            void patchDesigns([d], { active: !d.active }, d.active ? "Deactivated" : "Activated");
+          }}
+          className={cn("rounded-full border px-2 py-0.5 text-xs font-medium transition-colors", d.active ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300" : "border-border bg-secondary text-muted-foreground hover:bg-accent")}
+        >
+          {d.active ? "Active" : "Inactive"}
+        </button>
+      ),
+    },
+  ];
+
+  const designActions: CollectionAction<Design>[] = [
+    { label: "Edit", icon: Pencil, single: true, run: (rows) => { setEditing(rows[0]); setSheetOpen(true); } },
+    {
+      label: "Status",
+      icon: CircleDot,
+      options: [
+        { value: "active", label: "Set active" },
+        { value: "inactive", label: "Set inactive" },
+      ],
+      pick: (rows, value) => patchDesigns(rows, { active: value === "active" }, value === "active" ? "Activated" : "Deactivated"),
+    },
+    {
+      label: "Price / sq ft",
+      icon: DollarSign,
+      input: {
+        placeholder: "6.50",
+        submit: "Set price",
+        type: "number",
+        min: 0,
+        step: "any",
+        initial: (rows) => {
+          const set = new Set(rows.map((d) => String(Number(d.price_per_sqft))));
+          return set.size === 1 ? [...set][0] : "";
+        },
+        validate: (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? null : "A non-negative number."),
+        onSubmit: (rows, value) => patchDesigns(rows, { price_per_sqft: Number(value) }, `Set ${money.format(Number(value))}/sq ft on`),
+      },
+    },
+    {
+      label: "Export CSV",
+      icon: Download,
+      more: true,
+      run: (rows) =>
+        exportCsv(
+          "wall-studio-designs",
+          rows,
+          [
+            ["id", (d) => d.id],
+            ["slug", (d) => d.slug],
+            ["name", (d) => d.name],
+            ["category", (d) => d.category],
+            ["price_per_sqft", (d) => d.price_per_sqft],
+            ["install_rate_per_sqft", (d) => d.install_rate_per_sqft],
+            ["accent_hex", (d) => d.accent_hex],
+            ["blend_mode", (d) => d.blend_mode],
+            ["repeat_pattern", (d) => d.repeat_pattern],
+            ["active", (d) => d.active],
+          ],
+          DESIGN_NOUN,
+        ),
+    },
+  ];
+
   return (
-    <div className={cn(theme === "dark" && "dark")}>
-      <div className="min-h-screen bg-background text-foreground">
-        <aside className="fixed inset-y-0 left-0 z-20 hidden w-[238px] border-r bg-card/95 px-3 py-3 lg:block">
-          <div className="mb-[45px] px-2 pt-[5px]"><a href="/admin"><img src="/logos/logo-light-lime.svg" alt="ControlP.io" className="h-auto w-[125px] dark:hidden" /><img src="/logos/logo-darkgreen-lime.svg" alt="ControlP.io" className="hidden h-auto w-[125px] dark:block" /></a></div>
-          <nav className="space-y-4">{adminNavGroups.map((group) => <div key={group.label}>{group.label !== "Main" && <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>}<div className="space-y-0.5">{group.items.map(([label, Icon, href]) => <Link href={href} key={label} className={cn("flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground", isAdminNavActive(label, pathname) && "bg-accent font-medium text-accent-foreground")}><Icon className="h-4 w-4" />{label}</Link>)}</div></div>)}</nav>
-          <div className="absolute bottom-3 left-3 right-3">
-            <div className="mb-3 border-t border-border" />
-            <div className="flex items-center gap-2 rounded-lg border bg-background/60 p-2">
-              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold">JW</div>
-              <div className="min-w-0 flex-1"><div className="truncate text-xs font-medium">Jeremy Waters</div><div className="truncate text-[10px] text-muted-foreground">Owner - Super Admin</div></div>
-              <button onClick={handleSignOut} aria-label="Sign out" className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><LogOut className="h-3.5 w-3.5" /></button>
-            </div>
-          </div>
-        </aside>
-
-        <header className="sticky top-0 z-10 border-b bg-background/90 backdrop-blur lg:pl-[238px]">
-          <div className="flex h-12 items-center gap-3 px-5">
-            <span className="hidden text-xs text-muted-foreground md:block">Super Admin</span>
-            <span className="hidden text-muted-foreground md:block text-xs">/</span>
-            <span className="hidden text-xs font-medium text-foreground md:block">Wall Studio</span>
-            <div className="ml-auto flex items-center gap-2">
-              <AdminNotificationBell />
-              <Button variant="outline" size="icon" aria-label="Toggle theme" className="h-8 w-8" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}</Button>
-            </div>
-          </div>
-        </header>
-
-        <main className="px-4 py-5 lg:pl-[258px] lg:pr-6">
+    <AdminShell crumb={["Wall Studio"]}>
+      {() => (
+        <>
           {authState === "checking" && <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>}
           {authState === "denied" && <Card className="border-red-500/30"><CardContent className="p-5"><div className="font-semibold text-red-600 dark:text-red-300">Admin access required</div><Button className="mt-4" asChild><a href="/login?redirect=/admin/wall-studio">Go to login</a></Button></CardContent></Card>}
 
@@ -317,60 +532,174 @@ export function AdminWallStudio() {
             <>
               <div className="mb-5">
                 <h1 className="text-[25px] font-semibold tracking-tight">Wall Studio</h1>
-                <p className="mt-1 text-sm text-muted-foreground">Set per-square-foot pricing for each design and the installation pricing variables.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Schedule install requests, set per-square-foot pricing for each design, and tune the installation pricing variables.</p>
               </div>
+
+              <StatCards
+                pageKey="wall-studio"
+                gridClassName="grid-cols-2 xl:grid-cols-4"
+                items={[
+                  { label: "New requests", value: String(openRequests), hint: "Waiting to be confirmed", tone: openRequests ? "warning" : undefined, loading: statsLoading, onClick: () => setTab("requests") },
+                  { label: "Upcoming installs", value: String(upcomingInstalls), hint: "Confirmed, today or later", loading: statsLoading, onClick: () => setTab("requests") },
+                  { label: "Install requests", value: String(requests.length), hint: "All time", loading: statsLoading },
+                  { label: "Active designs", value: `${designs.filter((d) => d.active).length} / ${designs.length}`, loading: loading && !designs.length, onClick: () => setTab("designs") },
+                ]}
+              />
 
               {notice && <div className="mb-4 rounded-lg border bg-secondary/35 px-3 py-2 text-sm text-muted-foreground">{notice}</div>}
 
-              {loading ? (
-                <Card><CardContent className="p-5 text-sm text-muted-foreground">Loading…</CardContent></Card>
-              ) : (
-                <div className="space-y-5">
-                  {/* Designs */}
-                  <Card>
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-base flex items-center gap-2"><LayoutTemplate className="h-4 w-4" />Designs &amp; per-sq-ft pricing</CardTitle>
-                      <CardDescription>Edit the material price per square foot, appearance, and availability for each design.</CardDescription>
-                    </CardHeader>
-                    <CardContent className="p-0">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead className="pl-4">Design</TableHead>
-                            <TableHead>Category</TableHead>
-                            <TableHead>Price / sq ft</TableHead>
-                            <TableHead>Blend</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead className="pr-4 text-right">Edit</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {designs.map((d) => (
-                            <TableRow key={d.id}>
-                              <TableCell className="pl-4">
-                                <div className="flex items-center gap-2.5">
-                                  <span className="h-6 w-6 shrink-0 rounded-md border" style={{ backgroundColor: d.accent_hex }} />
-                                  <span className="font-medium">{d.name}</span>
-                                </div>
-                              </TableCell>
-                              <TableCell><Badge variant="outline">{WS_CATEGORY_LABEL[d.category]}</Badge></TableCell>
-                              <TableCell className="font-medium">{money.format(Number(d.price_per_sqft))}</TableCell>
-                              <TableCell className="text-xs text-muted-foreground">{d.blend_mode}</TableCell>
-                              <TableCell onClick={(e) => e.stopPropagation()}>
-                                <button onClick={() => toggleActive(d)} className={cn("rounded-full border px-2 py-0.5 text-xs font-medium transition-colors", d.active ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20" : "border-border bg-secondary text-muted-foreground hover:bg-accent")}>{d.active ? "Active" : "Inactive"}</button>
-                              </TableCell>
-                              <TableCell className="pr-4 text-right">
-                                <button onClick={() => { setEditing(d); setSheetOpen(true); }} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground ml-auto"><Pencil className="h-3.5 w-3.5" /></button>
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                          {!designs.length && <TableRow><TableCell colSpan={6} className="p-6 text-center text-muted-foreground">No designs yet.</TableCell></TableRow>}
-                        </TableBody>
-                      </Table>
-                    </CardContent>
-                  </Card>
+              <div className="mb-4 flex flex-wrap items-center gap-2">
+                {([
+                  ["requests", "Install requests"],
+                  ["designs", "Designs & pricing"],
+                  ["pricing", "Installation pricing"],
+                ] as const).map(([id, label]) => (
+                  <Button key={id} size="sm" variant={tab === id ? "default" : "outline"} onClick={() => setTab(id)}>
+                    {label}
+                    {id === "requests" && openRequests > 0 && <span className="ml-1 rounded-full bg-amber-500/20 px-1.5 text-[10px] font-semibold">{openRequests}</span>}
+                  </Button>
+                ))}
+              </div>
 
-                  {/* Installation pricing variables */}
+              {tab === "requests" && (
+                <CollectionView<InstallRequest>
+                  items={requests}
+                  loading={requestsLoading && !requests.length}
+                  error={requestsError}
+                  onRetry={() => void loadRequests()}
+                  getId={(r) => r.id}
+                  title={(r) => `${r.name} · ${humanize(r.project_type)}`}
+                  subtitle={(r) => `${fmtDay(r.preferred_date)} · ${r.time_window} · ${r.address}`}
+                  media={() => <IconTile icon={Hammer} />}
+                  badge={(r) => <RequestBadge status={r.status} />}
+                  meta={(r) => <span><span className="font-mono">{r.ref}</span> · {r.phone}</span>}
+                  columns={requestColumns}
+                  sorts={[{ id: "created", label: "Requested on", get: (r) => r.created_at }]}
+                  defaultSort={{ id: "date", dir: "asc" }}
+                  searchText={(r) => [r.ref, r.name, r.phone, r.email, r.address, r.project_type, r.notes, r.status, r.time_window].filter(Boolean).join(" ")}
+                  filters={requestFilters}
+                  boards={[
+                    {
+                      id: "status",
+                      label: "Status",
+                      lanes: REQUEST_STATUSES.map((s) => ({ id: s, label: <RequestBadge status={s} /> })),
+                      lane: (r) => r.status,
+                      onMove: (rows, lane) => setRequestStatus(rows, lane as InstallRequest["status"], `Moved to ${lane}:`),
+                    },
+                  ]}
+                  dates={[
+                    { id: "preferred", label: "Preferred date", get: (r) => r.preferred_date },
+                    { id: "created", label: "Requested on", get: (r) => r.created_at },
+                  ]}
+                  map={{
+                    getLocation: (r) => (r.address ? { address: r.address, label: `${r.ref} · ${r.name} · ${fmtDay(r.preferred_date)}` } : null),
+                    color: (r) => (r.status === "requested" ? "#f59e0b" : r.status === "cancelled" ? "#ef4444" : r.status === "completed" ? "#10b981" : undefined),
+                  }}
+                  actions={requestActions}
+                  preview={(r) => (
+                    <div className="space-y-4">
+                      <DetailList
+                        rows={[
+                          ["Ref", <span key="ref" className="font-mono">{r.ref}</span>],
+                          ["Status", <RequestBadge key="status" status={r.status} />],
+                          ["Preferred", `${fmtDay(r.preferred_date)} · ${r.time_window}`],
+                          ["Project", humanize(r.project_type)],
+                          ["Customer", r.name],
+                          ["Phone", <a key="phone" href={`tel:${r.phone}`} className="text-primary hover:underline">{r.phone}</a>],
+                          ["Email", r.email ? <a key="email" href={`mailto:${r.email}`} className="text-primary hover:underline">{r.email}</a> : null],
+                          ["Address", <a key="address" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.address)}`} target="_blank" rel="noreferrer" className="text-primary hover:underline">{r.address}</a>],
+                          ["Notes", r.notes || null],
+                          ["Requested", r.created_at ? new Date(r.created_at).toLocaleString() : null],
+                        ]}
+                      />
+                    </div>
+                  )}
+                  previewActions={(r, close) => (
+                    <>
+                      {r.status === "requested" && (
+                        <Button size="sm" onClick={async () => { setNotice((await setRequestStatus([r], "confirmed", "Confirmed")).text); close(); }}>
+                          <CheckCircle2 className="h-4 w-4" /> Confirm
+                        </Button>
+                      )}
+                      {r.status === "confirmed" && (
+                        <Button size="sm" onClick={async () => { setNotice((await setRequestStatus([r], "completed", "Completed")).text); close(); }}>
+                          <CheckCircle2 className="h-4 w-4" /> Mark completed
+                        </Button>
+                      )}
+                    </>
+                  )}
+                  storageKey="admin-wall-studio-installs"
+                  defaultView="board"
+                  noun={REQUEST_NOUN}
+                  empty="No install requests yet. They arrive from the Wall Studio booking form."
+                />
+              )}
+
+              {tab === "designs" && (
+                <CollectionView<Design>
+                  items={designs}
+                  loading={loading && !designs.length}
+                  error={designsError}
+                  onRetry={() => void load()}
+                  getId={(d) => d.id}
+                  title={(d) => d.name}
+                  subtitle={(d) => `${WS_CATEGORY_LABEL[d.category]} · ${money.format(Number(d.price_per_sqft))}/sq ft`}
+                  media={(d) => <span className="h-9 w-9 shrink-0 rounded-lg border" style={{ backgroundColor: d.accent_hex }} />}
+                  cardMedia={(d) => (
+                    <div className="flex h-full w-full items-end p-3" style={{ backgroundColor: d.accent_hex }}>
+                      <span className="rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-semibold shadow-sm">{money.format(Number(d.price_per_sqft))}/sq ft</span>
+                    </div>
+                  )}
+                  badge={(d) => (
+                    <>
+                      <Badge variant="outline">{WS_CATEGORY_LABEL[d.category]}</Badge>
+                      {!d.active && <Badge className="bg-secondary text-secondary-foreground">Inactive</Badge>}
+                    </>
+                  )}
+                  meta={(d) => `${d.repeat_pattern ? "Repeating tile" : "Mural"} · ${d.blend_mode}`}
+                  columns={designColumns}
+                  defaultSort={{ id: "category", dir: "asc" }}
+                  searchText={(d) => [d.name, d.slug, WS_CATEGORY_LABEL[d.category], d.blend_mode].join(" ")}
+                  filters={[
+                    { id: "active", label: "Active", group: "Status", test: (d) => d.active },
+                    { id: "inactive", label: "Inactive", group: "Status", test: (d) => !d.active },
+                    ...CATEGORIES.map((c) => ({ id: `cat-${c}`, label: WS_CATEGORY_LABEL[c], group: "Category", test: (d: Design) => d.category === c })),
+                    { id: "repeat", label: "Repeating tile", group: "Pattern", test: (d) => d.repeat_pattern },
+                    { id: "mural", label: "Mural", group: "Pattern", test: (d) => !d.repeat_pattern },
+                  ]}
+                  boards={[
+                    {
+                      id: "status",
+                      label: "Status",
+                      lanes: [
+                        { id: "active", label: "Active" },
+                        { id: "inactive", label: <span className="text-muted-foreground">Inactive</span> },
+                      ],
+                      lane: (d) => (d.active ? "active" : "inactive"),
+                      onMove: (rows, lane) => patchDesigns(rows, { active: lane === "active" }, lane === "active" ? "Activated" : "Deactivated"),
+                    },
+                    {
+                      // The API can't change a design's category: view-only.
+                      id: "category",
+                      label: "Category",
+                      lanes: CATEGORIES.map((c) => ({ id: c, label: WS_CATEGORY_LABEL[c], droppable: false })),
+                      lane: (d) => d.category,
+                    },
+                  ]}
+                  actions={designActions}
+                  onOpen={(d) => { setEditing(d); setSheetOpen(true); }}
+                  storageKey="admin-wall-studio-designs"
+                  urlPrefix="d_"
+                  defaultView="table"
+                  noun={DESIGN_NOUN}
+                  empty={<span className="flex flex-col items-center gap-2"><LayoutTemplate className="h-6 w-6" />No designs yet.</span>}
+                />
+              )}
+
+              {tab === "pricing" && (
+                loading ? (
+                  <Card><CardContent className="p-5 text-sm text-muted-foreground">Loading…</CardContent></Card>
+                ) : (
                   <Card>
                     <CardHeader className="pb-3">
                       <CardTitle className="text-base">Installation pricing variables</CardTitle>
@@ -407,24 +736,24 @@ export function AdminWallStudio() {
                       </Button>
                     </CardContent>
                   </Card>
-                </div>
+                )
               )}
             </>
           )}
-        </main>
 
         <Sheet open={sheetOpen} onOpenChange={(open) => { setSheetOpen(open); if (!open) setEditing(null); }}>
           <SheetContent className="overflow-y-auto sm:max-w-[440px]">
             <SheetHeader>
               <SheetTitle>{editing ? `Edit: ${editing.name}` : "Edit design"}</SheetTitle>
-              <SheetDescription>Update pricing and appearance. Installation labor rate is set by category in the pricing variables below.</SheetDescription>
+              <SheetDescription>Update pricing and appearance. Installation labor rate is set by category in Installation pricing.</SheetDescription>
             </SheetHeader>
             <div className="mt-6">
               {editing && <DesignForm initial={editing} onSave={saveDesign} onCancel={() => { setSheetOpen(false); setEditing(null); }} />}
             </div>
           </SheetContent>
         </Sheet>
-      </div>
-    </div>
+        </>
+      )}
+    </AdminShell>
   );
 }

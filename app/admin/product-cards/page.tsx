@@ -1,8 +1,7 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { AdminProductCards } from "@/components/admin/admin-product-cards";
-import { PipelineShell } from "@/components/admin/pipeline/pipeline-shell";
-
-export default function ProductCardsPage() {
-  return <PipelineShell crumb={["Products", "Product Cards"]} crumbHref="/admin/products">{() => <AdminProductCards />}</PipelineShell>;
+// Product Cards are folded into the one Products catalog. Captures, markup
+// presets (pricing tiers), placements and cost age all live there now.
+export default function ProductCardsPage(): never {
+  redirect("/admin/products");
 }

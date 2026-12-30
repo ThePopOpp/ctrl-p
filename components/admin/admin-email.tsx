@@ -1,17 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  AlignCenter, AlignLeft, AlignRight, Archive, Bell, Bot, Check,
-  ChevronDown, Clock, Copy, Edit2, Eye, FileText,
-  GripVertical, Image, Layout, LayoutList, Link as LinkIcon,
-  Mail, MessageSquare, Minus, MousePointer, Phone, Plus,
-  RefreshCw, Send, Settings, ShoppingBag, ToggleLeft,
-  ToggleRight, Trash2, Type, Users, Workflow, X, Zap,
-} from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Bot, Check, ChevronDown, Copy, Edit2, Eye, FileText, GripVertical, Image, Layout, LayoutList, Mail, Minus, MousePointer, Plus, RefreshCw, Send, ToggleLeft, ToggleRight, Trash2, Type, X, Zap } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
-import type { ContentItem } from "@/lib/admin/types";
+import type { ContentItem, ContentStatus } from "@/lib/admin/types";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,38 +13,25 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { StatCards } from "@/components/admin/shell/stat-cards";
+import { ContentCollection } from "@/components/admin/content/content-collection";
+import { runEach } from "@/components/admin/content/collection-utils";
+import {
+  ACTION_TYPES,
+  AutomationsCollection,
+  EmailInboxCollection,
+  HistoryCollection,
+  SubmissionsCollection,
+  TRIGGER_TYPES,
+  type Automation,
+  type HistoryEvent,
+  type InboxMessage,
+  type Submission,
+} from "@/components/admin/email/email-collections";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
 type EmailTab = "stats" | "send" | "templates" | "editor" | "automations" | "inbox" | "submissions" | "history" | "wizard";
-
-type Submission = {
-  id: string; first_name: string; last_name: string | null; email: string;
-  phone: string | null; company: string | null; subject: string | null;
-  message: string; status: "new" | "read" | "replied" | "archived";
-  notes: string | null; replied_at: string | null; created_at: string;
-};
-
-type InboxMessage = {
-  id: string; from_email: string; from_name: string | null; to_email: string;
-  subject: string; body_text: string | null; body_html: string | null;
-  is_read: boolean; received_at: string;
-};
-
-type Automation = {
-  id: string; name: string; description: string | null;
-  trigger_type: string; trigger_conditions: Record<string, unknown>;
-  action_type: string; action_data: Record<string, unknown>;
-  delay_minutes: number; enabled: boolean;
-  last_run_at: string | null; run_count: number; created_at: string;
-};
-
-type HistoryEvent = {
-  id: string; type: "submission" | "email_sent" | "email_received" | "sms" | "call" | "message";
-  timestamp: string; title: string; description: string;
-  contact_email: string | null; contact_name: string | null;
-  status: string | null; meta: Record<string, unknown>;
-};
 
 type EmailBlockType = "header" | "heading" | "text" | "button" | "image" | "columns" | "divider" | "spacer" | "footer";
 
@@ -70,44 +50,6 @@ type EmailBlock = { id: string; type: EmailBlockType; props: EmailBlockProps };
 
 type TemplateForm = {
   name: string; subject: string; status: string; previewText: string; category: string;
-};
-
-// ─── Automation meta ──────────────────────────────────────────────────────────
-
-const TRIGGER_TYPES: { value: string; label: string; desc: string; icon: React.ElementType }[] = [
-  { value: "contact_form_submission", label: "Contact form submission",  desc: "When someone submits the /contact form",           icon: FileText },
-  { value: "new_order",               label: "New order placed",          desc: "When a customer places a new order",               icon: ShoppingBag },
-  { value: "order_status_change",     label: "Order status changes",      desc: "When an order's status changes (e.g. shipped)",    icon: RefreshCw },
-  { value: "payment_received",        label: "Payment received",          desc: "When a payment is successfully captured",          icon: ShoppingBag },
-  { value: "new_customer",            label: "New customer registered",   desc: "When a new user account is created",               icon: Users },
-  { value: "sms_received",            label: "SMS received",              desc: "When an inbound SMS is received via Twilio",       icon: MessageSquare },
-  { value: "call_completed",          label: "Call completed",            desc: "When a Twilio call ends",                          icon: Phone },
-  { value: "project_created",         label: "New project created",       desc: "When a production project is created",             icon: Settings },
-  { value: "schedule_reminder",       label: "Scheduled reminder",        desc: "Run on a recurring schedule",                      icon: Clock },
-];
-
-const ACTION_TYPES: { value: string; label: string; icon: React.ElementType }[] = [
-  { value: "send_email",    label: "Send email",             icon: Mail },
-  { value: "send_sms",      label: "Send SMS",               icon: MessageSquare },
-  { value: "notify_admin",  label: "Notify admin",           icon: Bell },
-  { value: "create_task",   label: "Create task / note",     icon: FileText },
-  { value: "update_contact",label: "Update contact record",  icon: Users },
-];
-
-const STATUS_SUBMISSION: Record<string, string> = {
-  new:      "bg-blue-500/15 text-blue-700 dark:text-blue-300",
-  read:     "bg-muted text-muted-foreground",
-  replied:  "bg-green-500/15 text-green-700 dark:text-green-300",
-  archived: "bg-muted/60 text-muted-foreground",
-};
-
-const HISTORY_TYPE_META: Record<string, { label: string; color: string; icon: React.ElementType }> = {
-  submission:     { label: "Form",     color: "bg-blue-500/15 text-blue-700",   icon: FileText },
-  email_sent:     { label: "Sent",     color: "bg-green-500/15 text-green-700", icon: Send },
-  email_received: { label: "Received", color: "bg-purple-500/15 text-purple-700", icon: Mail },
-  sms:            { label: "SMS",      color: "bg-amber-500/15 text-amber-700", icon: MessageSquare },
-  call:           { label: "Call",     color: "bg-orange-500/15 text-orange-700", icon: Phone },
-  message:        { label: "Message",  color: "bg-muted text-muted-foreground",  icon: FileText },
 };
 
 // ─── Constants ─────────────────────────────────────────────────────────────────
@@ -492,30 +434,26 @@ function BlockSettings({ block, onChange }: { block: EmailBlock; onChange: (prop
 export function AdminEmail() {
   const [tab, setTab] = useState<EmailTab>("stats");
   const [templates, setTemplates] = useState<ContentItem[]>([]);
-  const [loadingTemplates, setLoadingTemplates] = useState(false);
+  const [loadingTemplates, setLoadingTemplates] = useState(true);
   const [saving, setSaving] = useState(false);
 
   // Form submissions state
   const [submissions, setSubmissions] = useState<Submission[]>([]);
-  const [subLoading, setSubLoading] = useState(false);
-  const [subFilter, setSubFilter] = useState("all");
-  const [subSearch, setSubSearch] = useState("");
-  const [expandedSub, setExpandedSub] = useState<string | null>(null);
+  const [subLoading, setSubLoading] = useState(true);
 
   // Inbox state
   const [inboxMessages, setInboxMessages] = useState<InboxMessage[]>([]);
-  const [inboxLoading, setInboxLoading] = useState(false);
-  const [selectedInbox, setSelectedInbox] = useState<InboxMessage | null>(null);
+  const [inboxLoading, setInboxLoading] = useState(true);
 
   // Automations state
   const [automations, setAutomations] = useState<Automation[]>([]);
-  const [autoLoading, setAutoLoading] = useState(false);
+  const [autoLoading, setAutoLoading] = useState(true);
   const [autoForm, setAutoForm] = useState<Partial<Automation> | null>(null);
   const [autoSaving, setAutoSaving] = useState(false);
 
   // History state
   const [historyEvents, setHistoryEvents] = useState<HistoryEvent[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [historySearch, setHistorySearch] = useState("");
   const [historyType, setHistoryType] = useState("all");
 
@@ -632,13 +570,6 @@ export function AdminEmail() {
     } finally { setSaving(false); }
   }
 
-  async function deleteTemplate(id: string) {
-    if (!confirm("Delete this template?")) return;
-    await apiCall("DELETE", { id });
-    setTemplates((prev) => prev.filter((t) => t.id !== id));
-    if (editingTemplateId === id) { setEditingTemplateId(null); setTab("templates"); }
-  }
-
   async function sendEmail() {
     if (!sendTo.trim() || !sendSubject.trim()) { alert("To and Subject are required."); return; }
     setSending(true);
@@ -657,6 +588,112 @@ export function AdminEmail() {
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to send email");
     } finally { setSending(false); }
+  }
+
+  // ── List loaders and quick actions (templates, automations, inbox, submissions, history) ──
+
+  async function refreshTemplates() {
+    setLoadingTemplates(true);
+    try {
+      setTemplates(await fetchTemplates());
+    } finally {
+      setLoadingTemplates(false);
+    }
+  }
+
+  function setTemplateStatuses(rows: ContentItem[], status: ContentStatus) {
+    return runEach(rows, async (row) => {
+      const result = await apiCall("PATCH", { ...row, gallery: row.gallery ?? [], tags: row.tags ?? [], categories: row.categories ?? [], hashtags: row.hashtags ?? [], status }) as { item?: ContentItem };
+      setTemplates((prev) => prev.map((t) => (t.id === row.id ? result.item ?? { ...t, status } : t)));
+    }, `Set ${status}:`, ["template", "templates"], (row) => row.title);
+  }
+
+  function removeTemplates(rows: ContentItem[]) {
+    return runEach(rows, async (row) => {
+      await apiCall("DELETE", { id: row.id });
+      setTemplates((prev) => prev.filter((t) => t.id !== row.id));
+      if (editingTemplateId === row.id) setEditingTemplateId(null);
+    }, "Deleted", ["template", "templates"], (row) => row.title);
+  }
+
+  async function refreshAutomations() {
+    setAutoLoading(true);
+    try {
+      const r = await adminGet<{ automations: Automation[] }>("/api/admin/communications/automations");
+      setAutomations(r.automations ?? []);
+    } finally {
+      setAutoLoading(false);
+    }
+  }
+
+  async function adminSend(path: string, body: Record<string, unknown>, method: string) {
+    const token = await getToken();
+    const res = await fetch(path, { method, headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    const json = await res.json().catch(() => ({})) as { error?: string };
+    if (!res.ok) throw new Error(json.error || "Request failed");
+    return json;
+  }
+
+  function setAutomationsEnabled(rows: Automation[], enabled: boolean) {
+    return runEach(rows, async (row) => {
+      await adminSend("/api/admin/communications/automations", { id: row.id, enabled }, "PATCH");
+      setAutomations((prev) => prev.map((x) => (x.id === row.id ? { ...x, enabled } : x)));
+    }, enabled ? "Turned on" : "Turned off", ["automation", "automations"], (row) => row.name);
+  }
+
+  function removeAutomations(rows: Automation[]) {
+    return runEach(rows, async (row) => {
+      await adminSend("/api/admin/communications/automations", { id: row.id }, "DELETE");
+      setAutomations((prev) => prev.filter((x) => x.id !== row.id));
+    }, "Deleted", ["automation", "automations"], (row) => row.name);
+  }
+
+  async function refreshInbox() {
+    setInboxLoading(true);
+    try {
+      const r = await adminGet<{ messages: InboxMessage[] }>("/api/admin/communications/inbox");
+      setInboxMessages(r.messages ?? []);
+    } finally {
+      setInboxLoading(false);
+    }
+  }
+
+  function setInboxRead(rows: InboxMessage[], read: boolean) {
+    return runEach(rows, async (row) => {
+      await adminSend("/api/admin/communications/inbox", { id: row.id, is_read: read }, "PATCH");
+      setInboxMessages((prev) => prev.map((x) => (x.id === row.id ? { ...x, is_read: read } : x)));
+    }, read ? "Marked read:" : "Marked unread:", ["email", "emails"]);
+  }
+
+  async function refreshSubmissions() {
+    setSubLoading(true);
+    try {
+      const r = await adminGet<{ submissions: Submission[] }>("/api/admin/communications/submissions");
+      setSubmissions(r.submissions ?? []);
+    } finally {
+      setSubLoading(false);
+    }
+  }
+
+  function setSubmissionStatuses(rows: Submission[], status: Submission["status"]) {
+    return runEach(rows, async (row) => {
+      await adminSend("/api/admin/communications/submissions", { id: row.id, status }, "PATCH");
+      const repliedAt = status === "replied" ? new Date().toISOString() : null;
+      setSubmissions((prev) => prev.map((x) => (x.id === row.id ? { ...x, status, replied_at: repliedAt ?? x.replied_at } : x)));
+    }, status === "archived" ? "Archived" : `Marked ${status}:`, ["submission", "submissions"], (row) => row.email);
+  }
+
+  async function refreshHistory(override: { email?: string; type?: string } = {}) {
+    const email = override.email ?? historySearch;
+    const type = override.type ?? historyType;
+    setHistoryLoading(true);
+    try {
+      const qs = [email && `email=${encodeURIComponent(email)}`, type !== "all" && `type=${type}`].filter(Boolean).join("&");
+      const r = await adminGet<{ events: HistoryEvent[] }>(`/api/admin/communications/history${qs ? `?${qs}` : ""}`);
+      setHistoryEvents(r.events ?? []);
+    } finally {
+      setHistoryLoading(false);
+    }
   }
 
   function copyMergeTag(tag: string) {
@@ -697,22 +734,17 @@ export function AdminEmail() {
           </div>
 
           {/* 4 metric cards */}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              { label: "Active templates", value: String(publishedCount || "—"), sub: `${draftCount} drafts` },
-              { label: "Delivery rate",    value: "—",    sub: "No sends yet" },
-              { label: "Inbox messages",   value: "—",    sub: "Inbox sync not configured" },
-              { label: "Automations",      value: "—",    sub: "No active automations" },
-            ].map((m) => (
-              <Card key={m.label}>
-                <CardContent className="p-4">
-                  <div className="text-[12px] text-muted-foreground">{m.label}</div>
-                  <div className="my-1 text-3xl font-bold">{m.value}</div>
-                  <div className="text-[11px] text-muted-foreground">{m.sub}</div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+          <StatCards
+            pageKey="email"
+            className="mb-0"
+            gridClassName="sm:grid-cols-2 lg:grid-cols-4"
+            items={[
+              { label: "Active templates", value: String(publishedCount || "—"), hint: `${draftCount} drafts` },
+              { label: "Delivery rate", value: "—", hint: "No sends yet" },
+              { label: "Inbox messages", value: "—", hint: "Inbox sync not configured" },
+              { label: "Automations", value: "—", hint: "No active automations" },
+            ]}
+          />
 
           {/* Email health */}
           <div className="grid gap-3 lg:grid-cols-3">
@@ -822,49 +854,45 @@ export function AdminEmail() {
             <div><h2 className="text-lg font-bold">Email Templates</h2><p className="text-sm text-muted-foreground">Saved templates for campaigns and automations.</p></div>
             <Button onClick={newTemplate} className="gap-1.5"><Plus className="h-4 w-4" />New Template</Button>
           </div>
-          {loadingTemplates ? (
-            <div className="py-12 text-center text-muted-foreground text-sm"><Zap className="mx-auto mb-2 h-5 w-5 animate-pulse" />Loading templates…</div>
-          ) : templates.length === 0 ? (
-            <Card><CardContent className="py-16 text-center">
-              <Mail className="mx-auto mb-3 h-8 w-8 text-muted-foreground/40" />
-              <div className="font-medium">No email templates yet</div>
-              <div className="mb-4 text-sm text-muted-foreground">Create your first template to get started.</div>
-              <Button onClick={newTemplate}><Plus className="mr-2 h-4 w-4" />New Template</Button>
-            </CardContent></Card>
-          ) : (
-            <div className="overflow-hidden rounded-xl border bg-card">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    {["Template Name", "Subject", "Category", "Status", "Updated", "Actions"].map((h) => (
-                      <th key={h} className="px-4 py-2.5 text-left">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {templates.map((tmpl) => (
-                    <tr key={tmpl.id} className="hover:bg-muted/20">
-                      <td className="max-w-[200px] px-4 py-2.5 font-medium truncate">{tmpl.title}</td>
-                      <td className="max-w-[200px] px-4 py-2.5 text-muted-foreground truncate">{tmpl.subject ?? "—"}</td>
-                      <td className="px-4 py-2.5 text-muted-foreground">{(tmpl.categories ?? [])[0] ?? "—"}</td>
-                      <td className="px-4 py-2.5">
-                        <Badge variant="outline" className="text-[11px] capitalize">{tmpl.status}</Badge>
-                      </td>
-                      <td className="px-4 py-2.5 text-muted-foreground text-[12px]">
-                        {tmpl.updated_at ? new Date(tmpl.updated_at).toLocaleDateString() : "—"}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <div className="flex items-center gap-1">
-                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openTemplate(tmpl)}><Edit2 className="h-3.5 w-3.5" /></Button>
-                          <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-red-500" onClick={() => deleteTemplate(tmpl.id)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <ContentCollection
+            items={templates}
+            loading={loadingTemplates}
+            onRetry={() => void refreshTemplates()}
+            storageKey="admin-email-templates"
+            urlPrefix="etpl_"
+            noun={["template", "templates"]}
+            defaultView="table"
+            showSubject
+            onEdit={openTemplate}
+            setStatus={setTemplateStatuses}
+            remove={removeTemplates}
+            extraActions={[
+              {
+                label: "Use to send",
+                icon: Send,
+                single: true,
+                run: (rows) => {
+                  setSendTemplateId(rows[0].id);
+                  if (!sendSubject) setSendSubject(rows[0].subject ?? "");
+                  setTab("send");
+                },
+              },
+            ]}
+            previewActions={(tmpl, close) => (
+              <>
+                <Button variant="outline" size="sm" onClick={() => { close(); setSendTemplateId(tmpl.id); if (!sendSubject) setSendSubject(tmpl.subject ?? ""); setTab("send"); }}><Send className="h-4 w-4" />Use to send</Button>
+                <Button size="sm" onClick={() => { close(); openTemplate(tmpl); }}><Edit2 className="h-4 w-4" />Edit</Button>
+              </>
+            )}
+            empty={
+              <span className="flex flex-col items-center gap-2">
+                <Mail className="h-8 w-8 text-muted-foreground/40" />
+                <span className="font-medium text-foreground">No email templates yet</span>
+                <span>Create your first template to get started.</span>
+                <Button size="sm" onClick={newTemplate}><Plus className="mr-1 h-4 w-4" />New Template</Button>
+              </span>
+            }
+          />
         </div>
       )}
 
@@ -1108,63 +1136,14 @@ export function AdminEmail() {
           )}
 
           {/* Automations list */}
-          {autoLoading ? (
-            <div className="py-8 text-center text-sm text-muted-foreground"><Zap className="mx-auto mb-2 h-5 w-5 animate-pulse" />Loading…</div>
-          ) : (
-            <div className="overflow-hidden rounded-xl border bg-card">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b bg-muted/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    <th className="px-4 py-2.5 text-left">Name</th>
-                    <th className="px-4 py-2.5 text-left">Trigger</th>
-                    <th className="px-4 py-2.5 text-left">Action</th>
-                    <th className="px-4 py-2.5 text-left">Delay</th>
-                    <th className="px-4 py-2.5 text-left">Runs</th>
-                    <th className="px-4 py-2.5 text-left">Status</th>
-                    <th className="px-4 py-2.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {automations.map((a) => (
-                    <tr key={a.id} className="hover:bg-muted/20">
-                      <td className="max-w-[180px] px-4 py-2.5">
-                        <div className="truncate font-medium">{a.name}</div>
-                        {a.description && <div className="truncate text-[11px] text-muted-foreground">{a.description}</div>}
-                      </td>
-                      <td className="px-4 py-2.5 text-[12px]">{TRIGGER_TYPES.find((t) => t.value === a.trigger_type)?.label ?? a.trigger_type}</td>
-                      <td className="px-4 py-2.5 text-[12px]">{ACTION_TYPES.find((t) => t.value === a.action_type)?.label ?? a.action_type}</td>
-                      <td className="px-4 py-2.5 text-[12px] text-muted-foreground">{a.delay_minutes === 0 ? "Immediate" : `${a.delay_minutes}m`}</td>
-                      <td className="px-4 py-2.5 text-[12px] text-muted-foreground">{a.run_count}</td>
-                      <td className="px-4 py-2.5">
-                        <button
-                          onClick={async () => {
-                            await adminPost("/api/admin/communications/automations", { id: a.id, enabled: !a.enabled }, "PATCH");
-                            setAutomations((prev) => prev.map((x) => x.id === a.id ? { ...x, enabled: !x.enabled } : x));
-                          }}
-                          className="flex items-center gap-1 text-[12px]"
-                        >
-                          {a.enabled
-                            ? <><ToggleRight className="h-4 w-4 text-green-600" /><span className="text-green-700">On</span></>
-                            : <><ToggleLeft className="h-4 w-4 text-muted-foreground" /><span className="text-muted-foreground">Off</span></>}
-                        </button>
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setAutoForm(a)}><Edit2 className="h-3 w-3" /></Button>
-                          <Button variant="ghost" size="icon" className="h-6 w-6 text-red-500" onClick={async () => {
-                            if (!confirm("Delete this automation?")) return;
-                            await adminPost("/api/admin/communications/automations", { id: a.id }, "DELETE");
-                            setAutomations((prev) => prev.filter((x) => x.id !== a.id));
-                          }}><Trash2 className="h-3 w-3" /></Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {automations.length === 0 && <tr><td colSpan={7} className="py-10 text-center text-muted-foreground text-sm">No automations yet. Click "New Automation" to get started.</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <AutomationsCollection
+            items={automations}
+            loading={autoLoading}
+            onRetry={() => void refreshAutomations()}
+            onEdit={(a) => setAutoForm(a)}
+            setEnabled={setAutomationsEnabled}
+            remove={removeAutomations}
+          />
 
           {/* Trigger reference card */}
           <div className="rounded-xl border bg-muted/20 p-4">
@@ -1192,64 +1171,23 @@ export function AdminEmail() {
               <h2 className="text-lg font-bold">Inbox</h2>
               <p className="text-sm text-muted-foreground">Incoming email replies synced from your connected inbox.</p>
             </div>
-            <Button variant="outline" size="sm" className="gap-1.5" onClick={() => {
-              setInboxLoading(true);
-              adminGet<{ messages: InboxMessage[] }>("/api/admin/communications/inbox")
-                .then((r) => { setInboxMessages(r.messages ?? []); setInboxLoading(false); });
-            }}><RefreshCw className="h-3.5 w-3.5" />Refresh</Button>
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={() => void refreshInbox()}><RefreshCw className="h-3.5 w-3.5" />Refresh</Button>
           </div>
 
-          {inboxLoading ? (
-            <div className="py-8 text-center text-sm text-muted-foreground"><Zap className="mx-auto mb-2 h-5 w-5 animate-pulse" />Loading inbox…</div>
-          ) : inboxMessages.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center space-y-3">
-                <Mail className="mx-auto h-10 w-10 text-muted-foreground/30" />
-                <div className="font-medium">Inbox is empty</div>
-                <div className="text-sm text-muted-foreground max-w-sm mx-auto">To sync incoming emails here, configure IMAP/email forwarding from your provider (e.g. Hostinger) and set up a webhook to POST to <code className="font-mono text-xs bg-muted px-1 rounded">/api/email/webhook</code>.</div>
+          <EmailInboxCollection
+            items={inboxMessages}
+            loading={inboxLoading}
+            onRetry={() => void refreshInbox()}
+            setRead={setInboxRead}
+            empty={
+              <span className="flex flex-col items-center gap-3">
+                <Mail className="h-10 w-10 text-muted-foreground/30" />
+                <span className="font-medium text-foreground">Inbox is empty</span>
+                <span className="mx-auto max-w-sm">To sync incoming emails here, configure IMAP/email forwarding from your provider (e.g. Hostinger) and set up a webhook to POST to <code className="rounded bg-muted px-1 font-mono text-xs">/api/email/webhook</code>.</span>
                 <Button variant="outline" size="sm" asChild><Link href="/admin/settings">Configure in Settings</Link></Button>
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="flex gap-4 overflow-hidden rounded-xl border bg-card">
-              {/* Message list */}
-              <div className="w-64 shrink-0 divide-y border-r overflow-y-auto max-h-[500px]">
-                {inboxMessages.map((m) => (
-                  <button key={m.id} onClick={() => {
-                    setSelectedInbox(m);
-                    if (!m.is_read) {
-                      adminPost("/api/admin/communications/inbox", { id: m.id, is_read: true }, "PATCH");
-                      setInboxMessages((prev) => prev.map((x) => x.id === m.id ? { ...x, is_read: true } : x));
-                    }
-                  }} className={cn("w-full px-3 py-2.5 text-left hover:bg-muted/40 transition-colors", selectedInbox?.id === m.id && "bg-muted/60", !m.is_read && "font-semibold")}>
-                    <div className="flex items-center gap-1.5 mb-0.5">
-                      {!m.is_read && <span className="h-2 w-2 rounded-full bg-primary shrink-0" />}
-                      <span className="truncate text-[12px]">{m.from_name ?? m.from_email}</span>
-                    </div>
-                    <div className="truncate text-[11px] text-muted-foreground">{m.subject}</div>
-                    <div className="text-[10px] text-muted-foreground">{new Date(m.received_at).toLocaleDateString()}</div>
-                  </button>
-                ))}
-              </div>
-              {/* Message detail */}
-              <div className="flex-1 p-4 overflow-y-auto max-h-[500px]">
-                {selectedInbox ? (
-                  <>
-                    <div className="mb-3 border-b pb-3">
-                      <div className="text-lg font-semibold">{selectedInbox.subject}</div>
-                      <div className="text-sm text-muted-foreground">From: {selectedInbox.from_name ?? selectedInbox.from_email} &lt;{selectedInbox.from_email}&gt;</div>
-                      <div className="text-[12px] text-muted-foreground">{new Date(selectedInbox.received_at).toLocaleString()}</div>
-                    </div>
-                    {selectedInbox.body_html
-                      ? <div className="prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: selectedInbox.body_html }} />
-                      : <pre className="text-sm whitespace-pre-wrap">{selectedInbox.body_text}</pre>}
-                  </>
-                ) : (
-                  <div className="flex h-full items-center justify-center text-muted-foreground text-sm">Select a message to read it.</div>
-                )}
-              </div>
-            </div>
-          )}
+              </span>
+            }
+          />
         </div>
       )}
 
@@ -1261,109 +1199,15 @@ export function AdminEmail() {
               <h2 className="text-lg font-bold">Form Submissions</h2>
               <p className="text-sm text-muted-foreground">Contact form submissions from <code className="font-mono text-xs bg-muted px-1 rounded">controlp.io/contact</code>. All submissions are automatically stored here.</p>
             </div>
-            <Button variant="outline" size="sm" className="gap-1.5" onClick={() => {
-              setSubLoading(true);
-              adminGet<{ submissions: Submission[] }>("/api/admin/communications/submissions")
-                .then((r) => { setSubmissions(r.submissions ?? []); setSubLoading(false); });
-            }}><RefreshCw className="h-3.5 w-3.5" />Refresh</Button>
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={() => void refreshSubmissions()}><RefreshCw className="h-3.5 w-3.5" />Refresh</Button>
           </div>
 
-          {/* Stats row */}
-          <div className="flex gap-2 flex-wrap">
-            {(["all","new","read","replied","archived"] as const).map((s) => (
-              <button key={s} onClick={() => setSubFilter(s)} className={cn("rounded-full border px-3 py-1 text-[12px] font-medium capitalize transition-all", subFilter === s ? "border-primary/60 bg-primary/10 text-foreground" : "border-transparent bg-muted text-muted-foreground hover:border-border")}>
-                {s === "all"
-                  ? `All (${submissions.length})`
-                  : `${s} (${submissions.filter((x) => x.status === s).length})`}
-              </button>
-            ))}
-            <div className="ml-auto">
-              <Input placeholder="Search by name or email…" value={subSearch} onChange={(e) => setSubSearch(e.target.value)} className="h-7 w-48 text-xs" />
-            </div>
-          </div>
-
-          {subLoading ? (
-            <div className="py-8 text-center text-sm text-muted-foreground"><Zap className="mx-auto mb-2 h-5 w-5 animate-pulse" />Loading…</div>
-          ) : (
-            <div className="space-y-2">
-              {submissions
-                .filter((s) => subFilter === "all" || s.status === subFilter)
-                .filter((s) => !subSearch || `${s.first_name} ${s.last_name ?? ""} ${s.email}`.toLowerCase().includes(subSearch.toLowerCase()))
-                .map((s) => (
-                  <div key={s.id} className={cn("rounded-xl border bg-card overflow-hidden", expandedSub === s.id && "border-primary/40")}>
-                    {/* Header row */}
-                    <button onClick={() => {
-                      setExpandedSub(expandedSub === s.id ? null : s.id);
-                      if (s.status === "new") {
-                        adminPost("/api/admin/communications/submissions", { id: s.id, status: "read" }, "PATCH");
-                        setSubmissions((prev) => prev.map((x) => x.id === s.id ? { ...x, status: "read" } : x));
-                      }
-                    }} className="flex w-full items-center gap-3 px-4 py-3 hover:bg-muted/30 text-left">
-                      <div className={cn("shrink-0 flex h-8 w-8 items-center justify-center rounded-full text-[12px] font-bold",
-                        s.status === "new" ? "bg-blue-500 text-white" : "bg-muted text-muted-foreground")}>
-                        {(s.first_name[0] ?? "?").toUpperCase()}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-sm">{[s.first_name, s.last_name].filter(Boolean).join(" ")}</span>
-                          {s.company && <span className="text-[12px] text-muted-foreground">— {s.company}</span>}
-                          {s.status === "new" && <span className="h-2 w-2 rounded-full bg-blue-500" />}
-                        </div>
-                        <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
-                          <span>{s.email}</span>
-                          {s.phone && <span>· {s.phone}</span>}
-                          {s.subject && <span>· {s.subject}</span>}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium capitalize", STATUS_SUBMISSION[s.status])}>{s.status}</span>
-                        <span className="text-[11px] text-muted-foreground">{new Date(s.created_at).toLocaleDateString()}</span>
-                        <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", expandedSub === s.id && "rotate-180")} />
-                      </div>
-                    </button>
-
-                    {/* Expanded content */}
-                    {expandedSub === s.id && (
-                      <div className="border-t px-4 py-4 space-y-3">
-                        <p className="text-sm leading-relaxed whitespace-pre-wrap">{s.message}</p>
-                        {s.notes && (
-                          <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 px-3 py-2 text-sm">
-                            <span className="font-semibold text-amber-700">Note: </span>{s.notes}
-                          </div>
-                        )}
-                        <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-                          <a href={`mailto:${s.email}`} className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-muted transition-colors">
-                            <Mail className="h-3.5 w-3.5" />Reply via email
-                          </a>
-                          {(["read","replied","archived"] as const).map((status) => (
-                            status !== s.status && (
-                              <Button key={status} variant="outline" size="sm" className="h-7 text-[12px] capitalize" onClick={async () => {
-                                await adminPost("/api/admin/communications/submissions", { id: s.id, status }, "PATCH");
-                                setSubmissions((prev) => prev.map((x) => x.id === s.id ? { ...x, status } : x));
-                              }}>{status === "replied" ? "Mark replied" : status === "archived" ? "Archive" : "Mark read"}</Button>
-                            )
-                          ))}
-                          <Button variant="outline" size="sm" className="h-7 text-[12px]" asChild>
-                            <Link href={`/admin/pipeline?from_submission=${s.id}`}>Add to Pipeline</Link>
-                          </Button>
-                          <Button variant="ghost" size="sm" className="h-7 gap-1 text-[12px] text-primary ml-auto" asChild>
-                            <Link href="/admin/agent" target="_blank"><Bot className="h-3.5 w-3.5" />Draft reply with AI</Link>
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
-
-              {submissions.filter((s) => subFilter === "all" || s.status === subFilter).length === 0 && (
-                <Card><CardContent className="py-12 text-center">
-                  <FileText className="mx-auto mb-3 h-8 w-8 text-muted-foreground/30" />
-                  <div className="font-medium">No submissions yet</div>
-                  <div className="text-sm text-muted-foreground">Submissions from <code className="font-mono text-xs">/contact</code> appear here automatically.</div>
-                </CardContent></Card>
-              )}
-            </div>
-          )}
+          <SubmissionsCollection
+            items={submissions}
+            loading={subLoading}
+            onRetry={() => void refreshSubmissions()}
+            setStatus={setSubmissionStatuses}
+          />
         </div>
       )}
 
@@ -1375,17 +1219,12 @@ export function AdminEmail() {
               <h2 className="text-lg font-bold">History</h2>
               <p className="text-sm text-muted-foreground">Unified timeline of all email, SMS, call, and form activity — searchable by contact email.</p>
             </div>
-            <Button variant="outline" size="sm" className="gap-1.5" onClick={() => {
-              setHistoryLoading(true);
-              const qs = [historySearch && `email=${encodeURIComponent(historySearch)}`, historyType !== "all" && `type=${historyType}`].filter(Boolean).join("&");
-              adminGet<{ events: HistoryEvent[] }>(`/api/admin/communications/history${qs ? `?${qs}` : ""}`)
-                .then((r) => { setHistoryEvents(r.events ?? []); setHistoryLoading(false); });
-            }}><RefreshCw className="h-3.5 w-3.5" />Refresh</Button>
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={() => void refreshHistory()}><RefreshCw className="h-3.5 w-3.5" />Refresh</Button>
           </div>
 
-          {/* Filters */}
+          {/* Server-side filters (Refresh to apply); the list below also filters what's loaded */}
           <div className="flex flex-wrap items-center gap-2">
-            <Input placeholder="Filter by email address…" value={historySearch} onChange={(e) => setHistorySearch(e.target.value)} className="h-8 w-52 text-sm" />
+            <Input placeholder="Filter by email address…" value={historySearch} onChange={(e) => setHistorySearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void refreshHistory(); }} className="h-8 w-52 text-sm" />
             <Select value={historyType} onValueChange={setHistoryType}>
               <SelectTrigger className="h-8 w-40 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -1397,52 +1236,17 @@ export function AdminEmail() {
                 <SelectItem value="message">Messages</SelectItem>
               </SelectContent>
             </Select>
+            {(historySearch || historyType !== "all") && (
+              <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => { setHistorySearch(""); setHistoryType("all"); void refreshHistory({ email: "", type: "all" }); }}>Clear</Button>
+            )}
           </div>
 
-          {historyLoading ? (
-            <div className="py-8 text-center text-sm text-muted-foreground"><Zap className="mx-auto mb-2 h-5 w-5 animate-pulse" />Loading history…</div>
-          ) : historyEvents.length === 0 ? (
-            <Card><CardContent className="py-12 text-center">
-              <Clock className="mx-auto mb-3 h-8 w-8 text-muted-foreground/30" />
-              <div className="font-medium">No history yet</div>
-              <div className="text-sm text-muted-foreground">Email, SMS, call, and form activity will appear here.</div>
-            </CardContent></Card>
-          ) : (
-            <div className="relative space-y-0">
-              {/* Timeline line */}
-              <div className="absolute left-[19px] top-0 bottom-0 w-px bg-border" />
-              {historyEvents.map((ev) => {
-                const meta = HISTORY_TYPE_META[ev.type] ?? HISTORY_TYPE_META.message;
-                const Icon = meta.icon;
-                return (
-                  <div key={ev.id} className="relative flex gap-4 pb-4 pl-12">
-                    <div className={cn("absolute left-0 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 border-background", meta.color)}>
-                      <Icon className="h-4 w-4" />
-                    </div>
-                    <div className="flex-1 rounded-xl border bg-card p-3 hover:border-primary/30 transition-colors">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="font-medium text-sm truncate">{ev.title}</div>
-                          {ev.description && <div className="text-[12px] text-muted-foreground">{ev.description}</div>}
-                          {ev.contact_email && (
-                            <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                              <Mail className="h-3 w-3" />
-                              <button className="hover:underline hover:text-primary" onClick={() => setHistorySearch(ev.contact_email!)}>{ev.contact_name ?? ev.contact_email}</button>
-                            </div>
-                          )}
-                        </div>
-                        <div className="shrink-0 text-right">
-                          <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium", meta.color)}>{meta.label}</span>
-                          <div className="mt-1 text-[11px] text-muted-foreground">{new Date(ev.timestamp).toLocaleString()}</div>
-                          {ev.status && <div className="text-[11px] text-muted-foreground capitalize">{ev.status}</div>}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          <HistoryCollection
+            items={historyEvents}
+            loading={historyLoading}
+            onRetry={() => void refreshHistory()}
+            onContact={(email) => { setHistorySearch(email); void refreshHistory({ email }); }}
+          />
         </div>
       )}
 
