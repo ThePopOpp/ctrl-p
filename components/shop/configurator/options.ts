@@ -235,6 +235,30 @@ export function isDoubleSided(spec: string | null | undefined): boolean {
 
 export const artworkSides = (spec: string | null | undefined): ArtworkSide[] => (isDoubleSided(spec) ? ["front", "back"] : ["front"]);
 
+// ─── Apparel (category "custom-merch") ─────────────────────────────────────
+
+export type SpecLabels = { size: string; stock: string; colorspec: string; options: string };
+
+const SIGN_LABELS: SpecLabels = { size: "Size", stock: "Stock", colorspec: "Color Spec", options: "Finishing Options" };
+
+export const isApparel = (category: string | null | undefined) => category === "custom-merch";
+
+/**
+ * Field names for the spec pickers. Apparel price lines reuse the same columns
+ * as signs (size → stock → color spec), but a shirt's "stock" is the garment
+ * and its "color spec" is the print method; a hat's are the style and decoration.
+ */
+export function specLabels(category: string | null | undefined, name = ""): SpecLabels {
+  if (!isApparel(category)) return SIGN_LABELS;
+  const hat = /\b(hats?|caps?|beanies?)\b/i.test(name);
+  return { size: "Size", stock: hat ? "Hat Style" : "Garment", colorspec: hat ? "Decoration" : "Print Method", options: "Extras" };
+}
+
+/** Apparel with a paid back print/decoration chosen needs back artwork too. */
+export function wantsBackArtwork(category: string | null | undefined, chosen: Pick<PriceAddon, "key" | "group" | "label" | "price">[]): boolean {
+  return isApparel(category) && chosen.some((a) => a.key !== NONE_KEY && !!a.price && /\bback\b/i.test(`${a.group} ${a.label}`));
+}
+
 /** "4/0 (4 color front)" → "4/0"; "4/0 with White Mask" → "4/0 + white". */
 export const colorspecShort = (cs: string) => cs.split(" (")[0].replace(/ with White Mask.*$/i, " + white");
 

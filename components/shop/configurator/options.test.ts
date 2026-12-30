@@ -18,6 +18,8 @@ import {
   parseSizeInches,
   pickTurnaround,
   pricePerUnit,
+  specLabels,
+  wantsBackArtwork,
   printGuides,
   quantityRows,
   selectedAddons,
@@ -229,5 +231,22 @@ describe("cartLineId", () => {
   });
   it("separates different artwork", () => {
     expect(cartLineId("p", { qty: 1 }, "x", false, ["f1"])).not.toBe(cartLineId("p", { qty: 1 }, "x", false, ["f2"]));
+  });
+});
+
+describe("apparel labels and artwork", () => {
+  it("keeps sign labels for sign products", () => {
+    expect(specLabels("signs", "Yard Signs")).toEqual({ size: "Size", stock: "Stock", colorspec: "Color Spec", options: "Finishing Options" });
+  });
+  it("names garment and print method for shirts, style and decoration for hats", () => {
+    expect(specLabels("custom-merch", "Custom T-Shirts")).toMatchObject({ stock: "Garment", colorspec: "Print Method", options: "Extras" });
+    expect(specLabels("custom-merch", "Custom Hats")).toMatchObject({ stock: "Hat Style", colorspec: "Decoration" });
+  });
+  it("asks for back artwork only when a paid back option is chosen on apparel", () => {
+    const back = { key: "back-print-x", group: "Back Print", label: "Full color back print", price: 9 };
+    const none = { key: NONE_KEY, group: "Back Print", label: "None", price: 0 };
+    expect(wantsBackArtwork("custom-merch", [back])).toBe(true);
+    expect(wantsBackArtwork("custom-merch", [none])).toBe(false);
+    expect(wantsBackArtwork("signs", [back])).toBe(false);
   });
 });

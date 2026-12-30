@@ -38,9 +38,11 @@ import {
   runSizes,
   selectedAddons,
   shippingChoices,
+  specLabels,
   specOptions,
   turnaroundOptions,
   uniq,
+  wantsBackArtwork,
   type ArtworkSide,
   type ShippingChoice,
   type SpecSelection,
@@ -164,6 +166,7 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
   const method = matrix.method;
   const isMatrix = method !== "flat" && matrix.lines.length > 0;
   const spec = specOptions(matrix, sel);
+  const labels = specLabels(product.category, product.name);
   const bounds = method === "sq_in" ? customBounds(spec.lines) : null;
 
   // Custom size: start at a common size this material can print.
@@ -241,7 +244,9 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
   const shipDate = addBusinessDays(new Date(), businessDays(turnaround?.label, 4));
 
   const doubleSided = isMatrix ? isDoubleSided(spec.resolved.colorspec) : hasSidesOption && /double/i.test(legacy.sides);
-  const sides = isMatrix ? artworkSides(spec.resolved.colorspec) : doubleSided ? (["front", "back"] as ArtworkSide[]) : (["front"] as ArtworkSide[]);
+  const sides = isMatrix
+    ? wantsBackArtwork(product.category, chosen) ? (["front", "back"] as ArtworkSide[]) : artworkSides(spec.resolved.colorspec)
+    : doubleSided ? (["front", "back"] as ArtworkSide[]) : (["front"] as ArtworkSide[]);
   const printSize = isMatrix
     ? method === "sq_in" ? (wIn > 0 && hIn > 0 ? { w: wIn, h: hIn } : null) : parseSizeInches(spec.resolved.size)
     : parseSizeInches(legacySize);
@@ -316,8 +321,8 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
     ...(isMatrix
       ? [
           ...(method === "sq_in" ? [{ label: "Size", value: `${wIn}″ × ${hIn}″` }] : spec.resolved.size ? [{ label: "Size", value: spec.resolved.size }] : []),
-          ...(spec.resolved.stock ? [{ label: "Stock", value: spec.resolved.stock }] : []),
-          ...(spec.resolved.colorspec ? [{ label: "Color spec", value: colorspecLabel(spec.resolved.colorspec) }] : []),
+          ...(spec.resolved.stock ? [{ label: labels.stock, value: spec.resolved.stock }] : []),
+          ...(spec.resolved.colorspec ? [{ label: labels.colorspec, value: colorspecLabel(spec.resolved.colorspec) }] : []),
           ...groups.map((g, i) => ({ label: g.group, value: `${chosen[i].label}${chosen[i].price ? ` (${addonPriceLabel(chosen[i])})` : ""}` })),
         ]
       : [
@@ -479,7 +484,7 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
           <StepSection title="Product Specifications">
             <div className="grid gap-3 sm:grid-cols-2">
               {isMatrix && method !== "sq_in" && spec.sizes.length > 0 && (
-                <Field label="Size" className="sm:col-span-2">
+                <Field label={labels.size} className="sm:col-span-2">
                   <Select value={spec.resolved.size ?? ""} onValueChange={(v) => setSel((s) => ({ ...s, size: v }))}>
                     <SelectTrigger className={triggerCls} aria-label="Size"><SelectValue placeholder="Choose a size" /></SelectTrigger>
                     <SelectContent className="max-h-80">
@@ -489,9 +494,9 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
                 </Field>
               )}
               {isMatrix && spec.stocks.length > 0 && (
-                <Field label="Stock">
+                <Field label={labels.stock}>
                   <Select value={spec.resolved.stock ?? ""} onValueChange={(v) => setSel((s) => ({ ...s, stock: v }))}>
-                    <SelectTrigger className={triggerCls} aria-label="Stock"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className={triggerCls} aria-label={labels.stock}><SelectValue /></SelectTrigger>
                     <SelectContent className="max-h-80">
                       {spec.stocks.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
                     </SelectContent>
@@ -499,9 +504,9 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
                 </Field>
               )}
               {isMatrix && spec.colorspecs.length > 0 && (
-                <Field label="Color Spec">
+                <Field label={labels.colorspec}>
                   <Select value={spec.resolved.colorspec ?? ""} onValueChange={(v) => setSel((s) => ({ ...s, colorspec: v }))}>
-                    <SelectTrigger className={triggerCls} aria-label="Color spec"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className={triggerCls} aria-label={labels.colorspec}><SelectValue /></SelectTrigger>
                     <SelectContent className="max-h-80">
                       {spec.colorspecs.map((c) => <SelectItem key={c} value={c}>{colorspecLabel(c)}</SelectItem>)}
                     </SelectContent>
@@ -634,7 +639,7 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
           </StepSection>
 
           {groups.length > 0 && (
-            <StepSection title="Finishing Options">
+            <StepSection title={labels.options}>
               <div className="grid gap-3 sm:grid-cols-2">
                 {groups.map((g, i) => (
                   <Field key={`${g.group}-${i}`} label={g.group}>
