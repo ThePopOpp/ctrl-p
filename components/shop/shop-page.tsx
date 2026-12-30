@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { activeSale } from "@/lib/pricing/product-price";
+import { isQuoteOnly } from "@/lib/products/quote-only";
 import { categoryLabel, resolveCategoryFilter, shopTabs, subCategories } from "@/components/shop/shop-categories";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +32,7 @@ type Product = {
   sale_pct?: number | string | null;
   sale_starts_at?: string | null;
   sale_ends_at?: string | null;
+  attributes?: unknown;
 };
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -71,11 +73,14 @@ function displayPrice(product: Product) {
 
 /** Products whose card price is a starting price (options are chosen on the product page). */
 function needsOptions(product: Product) {
-  return isConfigurable(product) || product.category === "print";
+  return isConfigurable(product) || product.category === "print" || isQuoteOnly(product.attributes);
 }
 
 /** "From $4.99" for configurable products, "$4.99" otherwise. */
 function PriceTag({ product, price, size = "lg" }: { product: Product; price: number; size?: "lg" | "sm" }) {
+  if (isQuoteOnly(product.attributes)) {
+    return <span className={cn("whitespace-nowrap font-semibold", size === "lg" ? "text-sm" : "text-xs")}>Custom quote</span>;
+  }
   return (
     <span className="whitespace-nowrap">
       {needsOptions(product) && <span className="mr-1 text-xs font-medium text-muted-foreground">From</span>}
@@ -240,7 +245,7 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
                 )}
               </div>
               <Button size="sm" onClick={handleAdd} disabled={isOutOfStock} className={cn("relative z-10 shrink-0 transition-all", added && "bg-emerald-600 text-white")}>
-                {added ? "Added!" : isOutOfStock ? "Out of stock" : chooseOptions ? "Choose options" : <><Plus className="mr-1 h-3.5 w-3.5" />Add</>}
+                {added ? "Added!" : isOutOfStock ? "Out of stock" : chooseOptions ? (isQuoteOnly(product.attributes) ? "Get a quote" : "Choose options") : <><Plus className="mr-1 h-3.5 w-3.5" />Add</>}
               </Button>
             </div>
           </div>
@@ -298,7 +303,7 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
             disabled={isOutOfStock}
             className={cn("relative z-10 shrink-0 transition-all", added && "bg-emerald-600 text-white")}
           >
-            {added ? "Added!" : isOutOfStock ? "Out of stock" : chooseOptions ? "Choose options" : <><Plus className="mr-1 h-3.5 w-3.5" />Add to cart</>}
+            {added ? "Added!" : isOutOfStock ? "Out of stock" : chooseOptions ? (isQuoteOnly(product.attributes) ? "Get a quote" : "Choose options") : <><Plus className="mr-1 h-3.5 w-3.5" />Add to cart</>}
           </Button>
         </div>
       </CardContent>
@@ -426,7 +431,7 @@ function ShopContent() {
   }, [params]);
 
   useEffect(() => {
-    fetch("/api/products?limit=100")
+    fetch("/api/products?limit=500")
       .then((r) => r.json())
       .then((data) => setProducts(data.products ?? []))
       .catch(() => setError("Could not load products."))

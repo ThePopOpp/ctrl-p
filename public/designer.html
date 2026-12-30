@@ -5656,6 +5656,10 @@ function pxCleanSizeQty(raw, sizes) {
   }
   return Object.keys(out).length ? out : null;
 }
+function pxLinearFeet(edges, width, height) {
+  const e = edges || { w: 2, h: 2 };
+  return ((e.w ?? 0) * width + (e.h ?? 0) * height) / 12;
+}
 function quoteProductPrice(matrix, config) {
   const qty = Math.floor(Number(config.qty));
   if (!Number.isFinite(qty) || qty < 1) return { ok: false, error: 'Quantity must be at least 1.' };
@@ -5670,7 +5674,7 @@ function quoteProductPrice(matrix, config) {
     if (line.method === 'sq_in') {
       const w = Number(config.width), h = Number(config.height);
       sqFt = (w * h) / 144;
-      const unit = pxApplyRounding((line.rate_sq_in ?? 0) * w * h, matrix.rounding_rule);
+      const unit = Math.max(pxApplyRounding((line.rate_sq_in ?? 0) * w * h, matrix.rounding_rule), line.min_each ?? 0);
       base = pxCents(unit * qty);
     } else if (line.method === 'run_size') {
       base = line.run_total ?? 0;
@@ -5696,7 +5700,10 @@ function quoteProductPrice(matrix, config) {
   for (const key of config.addons || []) {
     const addon = line?.addons.find(a => a.key === key);
     if (!addon) return { ok: false, error: "One of the selected options isn't available." };
-    const amount = addon.unit === 'order' ? addon.price : addon.unit === 'sq_ft' ? addon.price * (sqFt ?? 0) * qty : addon.price * qty;
+    const amount = addon.unit === 'order' ? addon.price
+      : addon.unit === 'sq_ft' ? addon.price * (sqFt ?? 0) * qty
+      : addon.unit === 'lin_ft' ? (sqFt === null ? 0 : addon.price * pxLinearFeet(addon.edges, Number(config.width), Number(config.height)) * qty)
+      : addon.price * qty;
     addons.push({ key, label: `${addon.group}: ${addon.label}`, amount: pxCents(amount) });
   }
   const addonTotal = addons.reduce((s, a) => s + a.amount, 0);
@@ -5705,6 +5712,7 @@ function quoteProductPrice(matrix, config) {
     const t = line?.turnaround.find(x => x.key === config.turnaround);
     if (!t) return { ok: false, error: "That turnaround isn't available." };
     if (t.max_qty && qty > t.max_qty) return { ok: false, error: `${t.label} is only available up to ${t.max_qty} pieces.` };
+    if (t.max_sq_ft && sqFt !== null && sqFt > t.max_sq_ft) return { ok: false, error: `${t.label} is only available up to ${t.max_sq_ft} sq ft per piece.` };
     turnaround = { key: t.key, label: t.label, amount: pxCents((base + addonTotal) * (t.surcharge_pct / 100)) };
   }
   let total = pxCents(base + addonTotal + (turnaround?.amount ?? 0));
@@ -5812,6 +5820,13 @@ function genSetSizeQty(size, value) {
   });
 }
 // The price line for add-ons and turnaround: per-size orders below the minimum still show the first tier's options.
+// Turnarounds with a size cap (B2Sign same day ≤ 100 sq ft) only show when the piece fits.
+function genTurnaroundFitsSize(t) {
+  if (!t.max_sq_ft) return true;
+  const c = genConfig(false);
+  const w = Number(c.width), h = Number(c.height);
+  return !(w > 0 && h > 0) || (w * h) / 144 <= t.max_sq_ft;
+}
 function genLineConfig() {
   const c = genConfig(false);
   return genGarmentSizes() ? { ...c, qty: Math.max(c.qty || 0, genMinQty()) } : c;
@@ -5971,7 +5986,7 @@ function genEnsureValid() {
       Object.keys(gen.addons || {}).forEach(group => {
         if (!picked.addons.some(a => a.group === group && a.key === gen.addons[group])) delete gen.addons[group];
       });
-      const tas = (picked.turnaround || []).filter(t => !t.max_qty || gen.qty <= t.max_qty);
+      const tas = (picked.turnaround || []).filter(t => (!t.max_qty || gen.qty <= t.max_qty) && genTurnaroundFitsSize(t));
       if (gen.turnaround && !tas.some(t => t.key === gen.turnaround)) gen.turnaround = null;
       if (!gen.turnaround && tas.length) {
         const std = tas.find(t => !Number(t.surcharge_pct)) || tas.slice().sort((a, b) => a.surcharge_pct - b.surcharge_pct)[0];
@@ -6101,7 +6116,7 @@ function genOptions() {
   if (picked && typeof picked === 'object') {
     out.line = picked;
     designerUniq(picked.addons.map(a => a.group)).forEach(group => out.groups.push({ group, options: picked.addons.filter(a => a.group === group) }));
-    out.turnarounds = (picked.turnaround || []).filter(t => !t.max_qty || gen.qty <= t.max_qty);
+    out.turnarounds = (picked.turnaround || []).filter(t => (!t.max_qty || gen.qty <= t.max_qty) && genTurnaroundFitsSize(t));
   }
   return out;
 }
@@ -6421,7 +6436,7 @@ function renderGeneric() {
   if (o.groups.length) {
     parts.push(sec(labels.apparel ? 'Extras' : 'Options', o.groups.map((grp, gi) => `
       <div style="${lbl}margin-top:${gi ? 10 : 0}px;">${escapeHtml(grp.group)}</div>
-      ${list([choice(!gen.addons[grp.group], `genSetAddon(${gi}, -1)`, 'None'), ...grp.options.map((a, ai) => choice(gen.addons[grp.group] === a.key, `genSetAddon(${gi}, ${ai})`, a.label, '', `+${designerMoney(a.price)}${a.unit === 'each' ? ' ea' : a.unit === 'sq_ft' ? '/ft²' : ''}`))])}`).join('')));
+      ${list([choice(!gen.addons[grp.group], `genSetAddon(${gi}, -1)`, 'None'), ...grp.options.map((a, ai) => choice(gen.addons[grp.group] === a.key, `genSetAddon(${gi}, ${ai})`, a.label, '', `+${designerMoney(a.price)}${a.unit === 'each' ? ' ea' : a.unit === 'sq_ft' ? '/ft²' : a.unit === 'lin_ft' ? '/ft' : ''}`))])}`).join('')));
   }
   if (o.turnarounds.length) {
     parts.push(sec('Turnaround', list(o.turnarounds.map((t, i) => choice(t.key === gen.turnaround, `genSetOption('turnaround', ${i})`, t.label, t.max_qty ? `Up to ${t.max_qty} pieces` : '', Number(t.surcharge_pct) ? `+${t.surcharge_pct}%` : 'Included')))));

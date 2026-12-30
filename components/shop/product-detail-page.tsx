@@ -12,6 +12,8 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ProductConfigurator, type PackOption } from "@/components/shop/configurator/product-configurator";
+import { QuoteRequestForm } from "@/components/shop/quote-request-form";
+import { isQuoteOnly } from "@/lib/products/quote-only";
 import { garmentColors } from "@/lib/products/garment-colors";
 import { readPrintAreas, readPrintConstraints } from "@/components/shop/configurator/options";
 import { addonGroups, colorspecLabel, parseSizeInches, printGuides, uniq } from "@/components/shop/configurator/options";
@@ -335,6 +337,9 @@ function ProductDetailContent({ slug, reviews }: { slug: string; reviews: Review
               {product.tagline && <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{product.tagline}</p>}
             </div>
 
+            {isQuoteOnly(product.attributes) ? (
+              <QuoteRequestForm product={{ name: product.name, sku: product.sku, slug: product.slug }} />
+            ) : (
             <ProductConfigurator
               product={{
                 id: product.id, sku: product.sku, slug: product.slug, name: product.name, category: product.category,
@@ -347,6 +352,7 @@ function ProductDetailContent({ slug, reviews }: { slug: string; reviews: Review
               matrix={m}
               packs={packs}
             />
+            )}
 
             <div className="grid grid-cols-3 gap-2 pb-4 pt-2 text-center text-[11px] text-muted-foreground">
               {[

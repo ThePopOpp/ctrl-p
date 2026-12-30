@@ -10,14 +10,15 @@
 export type Department = { key: string; label: string; categories: string[] };
 
 export const DEPARTMENTS: Department[] = [
-  { key: "signage", label: "Signs", categories: ["signage", "rigid-signs", "yard-signs", "real-estate", "a-frames", "magnets"] },
+  { key: "signage", label: "Signs", categories: ["signage", "rigid-signs", "yard-signs", "real-estate", "a-frames", "magnets", "dry-erase", "reflective-signs", "channel-letters"] },
   { key: "banners", label: "Banners", categories: ["banners"] },
-  { key: "displays", label: "Displays & Stands", categories: ["displays", "banner-stands", "tents", "table-covers"] },
+  { key: "displays", label: "Displays & Stands", categories: ["displays", "banner-stands", "trade-show-booths", "tents", "table-covers"] },
   { key: "flags", label: "Flags", categories: ["flags"] },
-  { key: "graphics", label: "Window, Wall & Floor", categories: ["window-graphics", "wall-graphics", "floor-graphics"] },
+  { key: "graphics", label: "Window, Wall & Floor", categories: ["window-graphics", "wall-graphics", "floor-graphics", "vehicle-graphics"] },
   { key: "wall-art", label: "Wall Art & Posters", categories: ["wall-art", "canvas", "posters", "custom-art"] },
   { key: "print", label: "Business Cards", categories: ["print"] },
-  { key: "custom-merch", label: "Apparel & Merch", categories: ["custom-merch"] },
+  { key: "custom-merch", label: "Apparel & Merch", categories: ["custom-merch", "transfers"] },
+  { key: "hardware", label: "Hardware & Supplies", categories: ["hardware", "supplies"] },
 ];
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -26,6 +27,9 @@ const CATEGORY_LABELS: Record<string, string> = {
   "rigid-signs": "Rigid Signs", "banner-stands": "Banner Stands", "window-graphics": "Window Graphics",
   "floor-graphics": "Floor Graphics", "wall-graphics": "Wall Graphics", posters: "Posters", canvas: "Canvas",
   magnets: "Magnets", tents: "Event Tents", "table-covers": "Table Covers", "real-estate": "Real Estate", "a-frames": "A-Frames",
+  "dry-erase": "Dry Erase", "reflective-signs": "Reflective Signs", "channel-letters": "Channel Letters & Metal Signs",
+  "trade-show-booths": "Trade Show Booths", "vehicle-graphics": "Vehicle Graphics", transfers: "DTF & UV DTF Transfers",
+  hardware: "Hardware & Replacement Parts", supplies: "Shop Supplies",
 };
 
 /** "rigid-signs" → "Rigid Signs" (known labels first, then title case). */

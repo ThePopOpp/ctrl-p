@@ -340,7 +340,7 @@ function Calculator({ form, live }: { form: TabProps["form"]; live: LivePricing 
           {line.addons.map((a) => (
             <label key={a.key} className="flex items-center gap-1.5 text-xs">
               <input type="checkbox" checked={addons.includes(a.key)} onChange={(e) => setAddons((list) => (e.target.checked ? [...list, a.key] : list.filter((k) => k !== a.key)))} />
-              {a.group}: {a.label} <span className="text-muted-foreground">({usd(a.price)} {a.unit === "sq_ft" ? "/sq ft" : a.unit === "order" ? "/order" : "ea"})</span>
+              {a.group}: {a.label} <span className="text-muted-foreground">({usd(a.price)} {a.unit === "sq_ft" ? "/sq ft" : a.unit === "lin_ft" ? "/linear ft" : a.unit === "order" ? "/order" : "ea"})</span>
             </label>
           ))}
         </fieldset>

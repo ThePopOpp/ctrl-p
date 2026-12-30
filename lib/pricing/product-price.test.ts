@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildRetailMatrix, cleanSizeQty, costMatrix, fromPrice, garmentSizes, quoteProductPrice, type PricingProduct, type VendorPriceRow } from "./product-price";
+import { addonLinearFeet, buildRetailMatrix, cleanSizeQty, costMatrix, fromPrice, garmentSizes, quoteProductPrice, type PricingProduct, type VendorPriceRow } from "./product-price";
 
 const product = (over: Partial<PricingProduct> = {}): PricingProduct => ({
   id: "p1",
@@ -79,6 +79,66 @@ describe("sq_in pricing", () => {
   it("rejects unknown add-ons", () => {
     const q = quoteProductPrice(buildRetailMatrix(rows, product()), { qty: 1, width: 24, height: 36, addons: ["nope"] });
     expect(q.ok).toBe(false);
+  });
+});
+
+// Modeled on the B2Sign 13oz banner (sampled 2026-12-30): $0.79/sq ft, $8 minimum per piece,
+// webbing $0.825 per perimeter ft, reinforced corners $22 a pair, same day +100% (only up to
+// 100 sq ft a piece). "rope-top" is a made-up top-edge-only option to exercise edges {w:1}.
+describe("vendor minimums, edge add-ons and size-capped turnarounds", () => {
+  const banner = row({
+    stock: "13oz Matte Vinyl", colorspec: "4/0", width_min: 6, width_max: 1800, height_min: 6, height_max: 600,
+    qty_from: 1, qty_to: null, rate_sq_in: 0.79 / 144, min_each: 8,
+    turnaround: [
+      { key: "next-day", label: "Next Day", surcharge_pct: 0 },
+      { key: "same-day", label: "Same Day", surcharge_pct: 100, max_sq_ft: 100 },
+    ],
+    addons: [
+      { key: "webbing", group: "Webbing", label: "1\" webbing", price: 0.825, unit: "lin_ft", edges: { w: 2, h: 2 } },
+      { key: "rope-top", group: "Rope", label: "3/16\" top", price: 4.95, unit: "lin_ft", edges: { w: 1 } },
+      { key: "corners-top", group: "Corners", label: "Reinforce top", price: 22, unit: "each" },
+    ],
+  });
+  const cost = costMatrix([banner], product({ rounding_rule: "none" }));
+
+  it("charges the per-piece minimum on small pieces and area above it", () => {
+    const small = quoteProductPrice(cost, { qty: 3, width: 24, height: 36 });
+    expect(small.ok && small.breakdown.base).toBe(24); // 6 sq ft × 0.79 = 4.74 → $8 each
+    const big = quoteProductPrice(cost, { qty: 1, width: 48, height: 96 });
+    expect(big.ok && big.unit).toBeCloseTo(25.28, 2);
+  });
+
+  it("matches sampled B2Sign totals for edge add-ons", () => {
+    const at = (addons: string[], w: number, h: number) => {
+      const q = quoteProductPrice(cost, { qty: 1, width: w, height: h, addons });
+      return q.ok ? q.total : null;
+    };
+    expect(at(["webbing"], 36, 72)).toBeCloseTo(29.07, 2);
+    expect(at(["webbing"], 60, 120)).toBeCloseTo(64.25, 2);
+    expect(at(["rope-top"], 36, 72)).toBeCloseTo(29.07, 2);
+    expect(at(["rope-top"], 60, 120)).toBeCloseTo(64.25, 2);
+    expect(at(["corners-top"], 36, 72)).toBeCloseTo(36.22, 2);
+  });
+
+  it("measures edges from width and height", () => {
+    expect(addonLinearFeet({ w: 2, h: 2 }, 36, 72)).toBe(18);
+    expect(addonLinearFeet({ w: 1 }, 60, 120)).toBe(5);
+    expect(addonLinearFeet(null, 12, 12)).toBe(4); // perimeter by default
+  });
+
+  it("offers size-capped turnarounds only when the piece fits", () => {
+    const ok = quoteProductPrice(cost, { qty: 1, width: 36, height: 72, turnaround: "same-day" });
+    expect(ok.ok && ok.total).toBeCloseTo(28.44, 2);
+    const tooBig = quoteProductPrice(cost, { qty: 1, width: 120, height: 144, turnaround: "same-day" });
+    expect(tooBig.ok).toBe(false);
+  });
+
+  it("marks the minimum up and rounds it like any price", () => {
+    const retail = buildRetailMatrix([banner], product({ markup_pct: 50, rounding_rule: "charm_99" }));
+    expect(retail.lines[0].min_each).toBe(12.99); // 8 × 1.5 = 12 → rounds up to .99
+    const q = quoteProductPrice(retail, { qty: 1, width: 12, height: 12 });
+    expect(q.ok && q.unit).toBe(12.99);
+    expect(fromPrice(retail)).toBe(12.99);
   });
 });
 

@@ -98,6 +98,34 @@ describe("designer.html pricing port matches lib/pricing/product-price.ts", () =
     }
   });
 
+  it("vendor minimums, linear-foot add-ons and size-capped turnarounds", () => {
+    for (const rounding_rule of ["charm_99", "none"] as const) {
+      const m = buildRetailMatrix(
+        [
+          row({
+            id: "b1", width_max: 1800, height_max: 600, qty_from: 1, qty_to: 1, rate_sq_in: 0.79 / 144, min_each: 8,
+            turnaround: [{ key: "next", label: "Next Day", surcharge_pct: 0 }, { key: "same", label: "Same Day", surcharge_pct: 100, max_sq_ft: 100 }],
+            addons: [
+              { key: "web", group: "Webbing", label: "1in webbing", price: 0.825, unit: "lin_ft", edges: { w: 2, h: 2 } },
+              { key: "rope", group: "Rope", label: "Top", price: 4.95, unit: "lin_ft", edges: { w: 1 } },
+              { key: "pocket", group: "Pole pocket", label: "3in top", price: 0.087, unit: "sq_ft" },
+              { key: "corners", group: "Corners", label: "Top", price: 22, unit: "each" },
+            ],
+          }),
+          row({ id: "b2", width_max: 1800, height_max: 600, qty_from: 2, qty_to: null, rate_sq_in: 0.79 / 144, min_each: 5.25, turnaround: [], addons: [] }),
+        ],
+        product({ rounding_rule, markup_pct: 50 }),
+      );
+      same(m, [
+        { qty: 1, width: 12, height: 12 },
+        { qty: 1, width: 36, height: 72, addons: ["web", "rope", "pocket", "corners"] },
+        { qty: 1, width: 60, height: 120, addons: ["web"], turnaround: "same" },
+        { qty: 1, width: 144, height: 120, turnaround: "same" },
+        { qty: 4, width: 24, height: 36 },
+      ]);
+    }
+  });
+
   it("fixed and run_size", () => {
     const fixed = buildRetailMatrix(
       [

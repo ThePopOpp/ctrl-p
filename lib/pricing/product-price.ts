@@ -22,9 +22,20 @@ export type PriceAddon = {
   group: string;
   label: string;
   price: number;
-  /** each: per piece; sq_ft: per square foot per piece; order: once per line. */
-  unit: "each" | "sq_ft" | "order";
+  /**
+   * each: per piece; sq_ft: per square foot per piece; order: once per line;
+   * lin_ft: per linear foot of the edges in `edges`, per piece (rope, webbing, hems).
+   */
+  unit: "each" | "sq_ft" | "order" | "lin_ft";
+  /** lin_ft only: how many width-long and height-long edges it runs along (perimeter = {w:2,h:2}). */
+  edges?: { w?: number; h?: number } | null;
 };
+
+/** Linear feet an edge add-on covers on one w×h (inches) piece. */
+export function addonLinearFeet(edges: PriceAddon["edges"], width: number, height: number): number {
+  const e = edges ?? { w: 2, h: 2 };
+  return ((e.w ?? 0) * width + (e.h ?? 0) * height) / 12;
+}
 
 /** A turnaround choice. surcharge_pct applies to the base + add-ons subtotal. */
 export type PriceTurnaround = {
@@ -33,6 +44,8 @@ export type PriceTurnaround = {
   surcharge_pct: number;
   /** Only available up to this quantity (inclusive), when set. */
   max_qty?: number | null;
+  /** Only available up to this size per piece (custom-size products), when set. */
+  max_sq_ft?: number | null;
 };
 
 /** One row of product_vendor_prices (wholesale cost). */
@@ -52,6 +65,8 @@ export type VendorPriceRow = {
   qty_from: number | null;
   qty_to: number | null;
   rate_sq_in: number | string | null;
+  /** sq_in: the least one piece costs, whatever its size (vendor minimums). */
+  min_each?: number | string | null;
   price_each: number | string | null;
   run_qty: number | null;
   run_total: number | string | null;
@@ -93,6 +108,8 @@ export type RetailLine = {
   qty_to: number | null;
   /** sq_in: retail rate per square inch, unrounded (the unit price is rounded). */
   rate_sq_in: number | null;
+  /** sq_in: retail minimum per piece, rounded (null = none). */
+  min_each?: number | null;
   /** fixed: retail price per piece, rounded. */
   price_each: number | null;
   /** run_size: package quantity and retail package total, rounded. */
@@ -235,6 +252,7 @@ export function buildRetailMatrix(rows: VendorPriceRow[], product: PricingProduc
     const each = num(r.price_each);
     const run = num(r.run_total);
     const rate = num(r.rate_sq_in);
+    const minEach = num(r.min_each);
     return {
       id: r.id,
       method: r.pricing_method,
@@ -250,12 +268,18 @@ export function buildRetailMatrix(rows: VendorPriceRow[], product: PricingProduc
       qty_from: r.qty_from ?? 1,
       qty_to: r.qty_to,
       rate_sq_in: rate === null ? null : rate * factor,
+      min_each: minEach === null || minEach <= 0 ? null : applyRounding(minEach * factor, rule),
       price_each: each === null ? null : applyRounding(each * factor, rule),
       run_qty: r.run_qty,
       run_total: run === null ? null : applyRounding(run * factor, rule),
       max_qty: r.max_qty,
       turnaround: (r.turnaround ?? []).map((t) => ({ ...t })),
-      addons: (r.addons ?? []).map((a) => ({ ...a, price: cents(a.price * factor) })),
+      // Rates (per sq ft / per linear ft) keep 4 decimals: $0.825/ft webbing would
+      // drift by cents per foot if rounded here. Per-piece prices round to cents.
+      addons: (r.addons ?? []).map((a) => ({
+        ...a,
+        price: a.unit === "sq_ft" || a.unit === "lin_ft" ? Math.round(a.price * factor * 10000) / 10000 : cents(a.price * factor),
+      })),
     };
   });
 
@@ -342,7 +366,7 @@ export function quoteProductPrice(matrix: RetailMatrix, config: PriceConfig): Pr
       const w = Number(config.width);
       const h = Number(config.height);
       sqFt = (w * h) / 144;
-      const unit = applyRounding((line.rate_sq_in ?? 0) * w * h, matrix.rounding_rule);
+      const unit = Math.max(applyRounding((line.rate_sq_in ?? 0) * w * h, matrix.rounding_rule), line.min_each ?? 0);
       base = cents(unit * qty);
     } else if (line.method === "run_size") {
       base = line.run_total ?? 0;
@@ -370,7 +394,15 @@ export function quoteProductPrice(matrix: RetailMatrix, config: PriceConfig): Pr
     const addon = line?.addons.find((a) => a.key === key);
     if (!addon) return { ok: false, error: "One of the selected options isn't available." };
     const amount =
-      addon.unit === "order" ? addon.price : addon.unit === "sq_ft" ? addon.price * (sqFt ?? 0) * qty : addon.price * qty;
+      addon.unit === "order"
+        ? addon.price
+        : addon.unit === "sq_ft"
+          ? addon.price * (sqFt ?? 0) * qty
+          : addon.unit === "lin_ft"
+            ? sqFt === null
+              ? 0
+              : addon.price * addonLinearFeet(addon.edges, Number(config.width), Number(config.height)) * qty
+            : addon.price * qty;
     addons.push({ key, label: `${addon.group}: ${addon.label}`, amount: cents(amount) });
   }
   const addonTotal = addons.reduce((s, a) => s + a.amount, 0);
@@ -380,6 +412,7 @@ export function quoteProductPrice(matrix: RetailMatrix, config: PriceConfig): Pr
     const t = line?.turnaround.find((x) => x.key === config.turnaround);
     if (!t) return { ok: false, error: "That turnaround isn't available." };
     if (t.max_qty && qty > t.max_qty) return { ok: false, error: `${t.label} is only available up to ${t.max_qty} pieces.` };
+    if (t.max_sq_ft && sqFt !== null && sqFt > t.max_sq_ft) return { ok: false, error: `${t.label} is only available up to ${t.max_sq_ft} sq ft per piece.` };
     turnaround = { key: t.key, label: t.label, amount: cents((base + addonTotal) * (t.surcharge_pct / 100)) };
   }
 
@@ -428,7 +461,7 @@ export function fromPrice(matrix: RetailMatrix): number | null {
     if (l.method === "sq_in" && l.rate_sq_in !== null && l.qty_from === minFrom) {
       const w = clampTo(FROM_PRICE_REF_SIZE.width, l.width_min, l.width_max);
       const h = clampTo(FROM_PRICE_REF_SIZE.height, l.height_min, l.height_max);
-      unit = applyRounding(l.rate_sq_in * w * h, matrix.rounding_rule);
+      unit = Math.max(applyRounding(l.rate_sq_in * w * h, matrix.rounding_rule), l.min_each ?? 0);
     } else if (l.method === "fixed" && l.qty_from === minFrom) {
       unit = l.price_each;
     } else if (l.method === "run_size" && l.run_total !== null && l.run_qty) {

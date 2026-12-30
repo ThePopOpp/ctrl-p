@@ -57,3 +57,7 @@ supabase/.temp
 
 # Turbo
 .turbo/
+
+# Vendor reseller costs (B2Sign): kept local, never in this public repo
+data/b2sign/
+data/b2sign-product-map.json

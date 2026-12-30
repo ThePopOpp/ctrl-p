@@ -233,7 +233,7 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
   const line = isMatrix ? activeLine(method, spec.lines, sizeMode ? Math.max(qty, limits.min) : qty, wIn, hIn) : undefined;
   const groups = addonGroups(line);
   const chosen = selectedAddons(groups, addonSel);
-  const turnarounds = turnaroundOptions(line, qty);
+  const turnarounds = turnaroundOptions(line, qty, method === "sq_in" && wIn > 0 && hIn > 0 ? (wIn * hIn) / 144 : null);
   const turnaround = pickTurnaround(turnarounds, turnaroundKey);
 
   // Legacy flat products

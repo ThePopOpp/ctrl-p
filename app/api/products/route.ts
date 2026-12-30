@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   const slug = url.searchParams.get("slug");
   const category = url.searchParams.get("category");
   const featured = url.searchParams.get("featured");
-  const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 50)));
+  const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") || 50)));
 
   let query = db
     .from("products")

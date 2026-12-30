@@ -7,6 +7,7 @@ import { sendOrderConfirmation } from "@/lib/email/order-emails";
 import { cleanSizeQty, garmentSizes, quoteProductPrice, type PriceConfig, type PricingProduct } from "@/lib/pricing/product-price";
 import { colorsForStyle, garmentColors } from "@/lib/products/garment-colors";
 import { loadPricing, PRICING_PRODUCT_COLUMNS } from "@/lib/products/pricing-server";
+import { isQuoteOnly } from "@/lib/products/quote-only";
 import { billedSqft, computeInstall, pricingRulesFromRows } from "@/lib/wall-studio/pricing";
 import type { InstallFactors, WsCategory } from "@/lib/wall-studio/types";
 
@@ -214,6 +215,10 @@ export async function POST(request: Request) {
         return jsonError(`${product?.name ?? label} is no longer available. Please remove it from your cart and try again.`, 400);
       }
       if (product.stock_status === "out_of_stock") return jsonError(`${product.name} is out of stock.`, 409);
+      // Quote-only products (channel letters, …) have no online price: they are quoted by hand.
+      if (isQuoteOnly((product as { attributes?: unknown }).attributes)) {
+        return jsonError(`${product.name} is priced by quote. Please remove it from your cart and request a quote on its product page.`, 400);
+      }
 
       const quantity = Math.max(1, Math.round(Number(item.quantity || 1)));
       const matrices = pricing.get(product.id);

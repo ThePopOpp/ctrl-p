@@ -10,7 +10,7 @@ export const PRICING_PRODUCT_COLUMNS =
   "id, pricing_method, markup_pct, rounding_rule, base_price, sale_price, sale_pct, sale_starts_at, sale_ends_at";
 
 const VENDOR_PRICE_COLUMNS =
-  "id, product_id, stock, colorspec, other_specs, pricing_method, fixed_size_label, width_min, width_max, height_min, height_max, size_step, qty_from, qty_to, rate_sq_in, price_each, run_qty, run_total, max_qty, turnaround, addons, sort_order";
+  "id, product_id, stock, colorspec, other_specs, pricing_method, fixed_size_label, width_min, width_max, height_min, height_max, size_step, qty_from, qty_to, rate_sq_in, min_each, price_each, run_qty, run_total, max_qty, turnaround, addons, sort_order";
 
 /** Vendor cost rows for many products at once, grouped by product id. */
 export async function loadVendorRows(db: SupabaseClient, productIds: string[]): Promise<Map<string, VendorPriceRow[]>> {

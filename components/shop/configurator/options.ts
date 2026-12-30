@@ -152,15 +152,15 @@ export function addonKeysForPricing(chosen: PriceAddon[]): string[] {
 /** "+$84.00 ea", "+$3.65/sq ft", "+$5.00"; "" for free options. */
 export function addonPriceLabel(a: Pick<PriceAddon, "price" | "unit">): string {
   if (!a.price) return "";
-  const unit = a.unit === "sq_ft" ? "/sq ft" : a.unit === "each" ? " ea" : "";
+  const unit = a.unit === "sq_ft" ? "/sq ft" : a.unit === "lin_ft" ? "/ft" : a.unit === "each" ? " ea" : "";
   return `+${formatMoney(a.price)}${unit}`;
 }
 
 // ─── Turnaround ────────────────────────────────────────────────────────────
 
-/** Turnarounds offered at this quantity (max_qty respected). */
-export function turnaroundOptions(line: RetailLine | undefined, qty: number): PriceTurnaround[] {
-  return (line?.turnaround ?? []).filter((t) => !t.max_qty || qty <= t.max_qty);
+/** Turnarounds offered at this quantity and piece size (max_qty / max_sq_ft respected). */
+export function turnaroundOptions(line: RetailLine | undefined, qty: number, sqFt: number | null = null): PriceTurnaround[] {
+  return (line?.turnaround ?? []).filter((t) => (!t.max_qty || qty <= t.max_qty) && (!t.max_sq_ft || sqFt === null || sqFt <= t.max_sq_ft));
 }
 
 /** The chosen turnaround, or the first one without a surcharge. */
