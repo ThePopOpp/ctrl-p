@@ -59,7 +59,7 @@ export async function bulkAction(id: string, action: BulkAction): Promise<BulkRe
 }
 
 export type PhotoUse = "featured" | "gallery" | "mockup_base";
-export const generatePhoto = (id: string, body: { scene?: string; use_as?: PhotoUse }) =>
+export const generatePhoto = (id: string, body: { scene?: string; custom_scene?: string; showcase?: boolean; use_as?: PhotoUse }) =>
   apiRequest<{ image_url: string }>(`/api/admin/products/${encodeURIComponent(id)}/generate-photo`, { method: "POST", body });
 
 export async function accessToken(): Promise<string> {

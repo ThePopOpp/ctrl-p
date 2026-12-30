@@ -17,11 +17,13 @@ import {
   Radio,
   Settings,
   ShoppingBag,
+  SwatchBook,
   Tag,
   TrendingUp,
   Truck,
   UserCog,
   Users,
+  WandSparkles,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -58,6 +60,8 @@ export const adminNavGroups: readonly {
       ["Artwork", FileText, "/admin/artwork"],
       ["Shipping", Truck, "/admin/shipments"],
       ["Marketing", Megaphone, "/admin/marketing"],
+      ["Brand Kits", SwatchBook, "/admin/design/brands"],
+      ["Design Styles", WandSparkles, "/admin/design/styles"],
       ["Reviews", MessageSquareQuote, "/admin/reviews"],
       ["Blog Posts", BookOpen, "/admin/blog"],
     ],

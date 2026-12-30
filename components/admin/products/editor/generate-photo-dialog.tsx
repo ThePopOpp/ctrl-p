@@ -24,6 +24,7 @@ export function GeneratePhotoDialog({ open, onOpenChange, productId, onGenerated
   onGenerated: (url: string, use: PhotoUse) => void;
 }) {
   const [scene, setScene] = useState("");
+  const [showcase, setShowcase] = useState(true);
   const [use, setUse] = useState<PhotoUse>("gallery");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -35,7 +36,7 @@ export function GeneratePhotoDialog({ open, onOpenChange, productId, onGenerated
     setError("");
     setResult(null);
     try {
-      const response = await generatePhoto(productId, { scene: scene.trim() || undefined, use_as: use });
+      const response = await generatePhoto(productId, { custom_scene: scene.trim() || undefined, showcase, use_as: use });
       if (!response.image_url) throw new Error("No image came back. Try again.");
       setResult(response.image_url);
       onGenerated(response.image_url, use);
@@ -59,6 +60,13 @@ export function GeneratePhotoDialog({ open, onOpenChange, productId, onGenerated
           <label className="block">
             <span className="mb-1.5 block text-xs font-medium text-muted-foreground">Scene (optional)</span>
             <Textarea rows={3} value={scene} onChange={(e) => setScene(e.target.value)} placeholder="e.g. hanging on a chain-link fence at a youth soccer game, late afternoon light" disabled={busy} />
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5" checked={showcase} onChange={(e) => setShowcase(e.target.checked)} disabled={busy} />
+            <span>
+              <span className="font-medium">Print the showcase brand</span>
+              <span className="block text-xs text-muted-foreground">Uses the brand, style and headline from the Showcase card. Turn off to keep the current photo&apos;s artwork.</span>
+            </span>
           </label>
           <fieldset>
             <legend className="mb-1.5 text-xs font-medium text-muted-foreground">Use it as</legend>

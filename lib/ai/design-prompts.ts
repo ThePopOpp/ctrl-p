@@ -155,6 +155,56 @@ export function artworkPrompt(c: DesignContext): string {
   ].filter(Boolean).join("\n");
 }
 
+/** A design style the customer picked in the designer's Styles tool (design_styles row, filled with their details). */
+export type StyledDesign = {
+  name: string;
+  /** The style recipe filled with the customer's details (fillRecipe), plus any font direction. */
+  recipe: string;
+  /** The exact words allowed in the artwork (quotedText of the recipe); empty for artwork-only styles. */
+  words: string[];
+  artworkOnly: boolean;
+  /** Image 1 is the customer's own logo. */
+  hasLogo: boolean;
+};
+
+/**
+ * Artwork in a chosen design style: the style recipe drives the look, the
+ * customer's details are the only words, and their logo (image 1) is placed
+ * as-is. Examples, if any, follow the logo.
+ */
+export function styledArtworkPrompt(c: DesignContext, s: StyledDesign): string {
+  const images: string[] = [];
+  let n = 1;
+  if (s.hasLogo) {
+    images.push(`Image ${n} is the customer's own logo: place it in the design and reproduce it faithfully, without redrawing or restyling it.`);
+    n += 1;
+  }
+  if (c.exampleCount > 0) {
+    const range = c.exampleCount === 1 ? `Image ${n} is an example` : `Images ${n}–${n + c.exampleCount - 1} are examples`;
+    images.push(`${range} the customer likes: borrow their mood where it fits the style, but make an original design; never copy someone else's logo or trademark.`);
+  }
+  const notes = stripSizes(c.request.trim());
+  const words = s.artworkOnly
+    ? "The artwork has no readable words, letters or numbers."
+    : s.words.length
+      ? `The only readable words are: ${s.words.map((w) => `"${w}"`).join(", ")}. Spell them exactly as written; add no other text, phone numbers, web addresses or brand names.`
+      : "Do not add any text, phone numbers, web addresses or brand names.";
+  return [
+    `Design print-ready artwork for a ${c.productName}${c.material ? ` (${c.material})` : ""}.`,
+    shapeLine(c),
+    productLines(c, { stripSizes: true }),
+    `Design style "${s.name}": ${stripSizes(s.recipe)}`,
+    notes ? `The customer's notes: """${notes}"""` : "",
+    images.join(" "),
+    words,
+    isEmblem(c)
+      ? "Output only the flat 2D graphic itself, centered on a plain white background: no mockup, no photo of the product, no perspective, no frame, drop shadow, hands, model or scene around it."
+      : "Output only the flat 2D artwork itself. The design's background must fill the whole image edge to edge: no white margin, no mockup, no photo of a product, no perspective, no frame, drop shadow, hands, wall or scene around it.",
+    "Never draw rulers, dimension lines, size labels, measurements, crop marks or captions.",
+    "Keep important text and logos well inside the edges (a safe margin of about 5%), with bold, legible typography sized for the product's viewing distance.",
+  ].filter(Boolean).join("\n");
+}
+
 /**
  * Edit a generated artwork: image 1 is the previous version, the customer says
  * what to change, and everything else stays as it was.

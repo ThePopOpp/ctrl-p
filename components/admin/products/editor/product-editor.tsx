@@ -339,7 +339,7 @@ export function ProductEditor({ id, onName }: { id: string; onName?: (name: stri
             </TabsList>
           </div>
           <TabsContent value="overview"><OverviewTab {...tabProps} categories={data.categories} productTypes={data.product_types} /></TabsContent>
-          <TabsContent value="media"><MediaTab {...tabProps} onGenerate={() => setPhotoOpen(true)} canGenerate={!isNew} /></TabsContent>
+          <TabsContent value="media"><MediaTab {...tabProps} onGenerate={() => setPhotoOpen(true)} canGenerate={!isNew} productId={isNew ? null : id} /></TabsContent>
           <TabsContent value="pricing"><PricingTab {...tabProps} vendorPrices={vendorPrices} history={data.history} onVendorPrices={onVendorPrices} /></TabsContent>
           <TabsContent value="options"><OptionsTab {...tabProps} /></TabsContent>
           <TabsContent value="content"><ContentTab {...tabProps} /></TabsContent>

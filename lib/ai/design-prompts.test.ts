@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { artworkPrompt, isAiDesignStyle, layoutPrompt, parseLayout, productKind, refinePrompt, stripSizes, type DesignContext } from "./design-prompts";
+import { artworkPrompt, isAiDesignStyle, layoutPrompt, parseLayout, productKind, refinePrompt, stripSizes, styledArtworkPrompt, type DesignContext } from "./design-prompts";
 
 const ctx = (over: Partial<DesignContext> = {}): DesignContext => ({
   productName: "A-Frame Signs",
@@ -124,5 +124,25 @@ describe("refinePrompt", () => {
     const p = refinePrompt(ctx({ request: "", exampleCount: 2 }), "use these colors");
     expect(p).toContain("Images 2–3 are examples");
     expect(p).not.toMatch(/original request/);
+  });
+});
+
+describe("styledArtworkPrompt", () => {
+  const sign: DesignContext = { productName: "Aluminum Sign", widthIn: 24, heightIn: 18, category: "rigid-signs", request: "add a gold border, 24x18", exampleCount: 1, hasCurrentDesign: false };
+  it("uses the style, the customer's words and their logo first", () => {
+    const p = styledArtworkPrompt(sign, { name: "Luxury Estate", recipe: 'An upscale aluminum sign: "Just Listed", "Desert Rose Realty".', words: ["Just Listed", "Desert Rose Realty"], artworkOnly: false, hasLogo: true });
+    expect(p).toContain('Design style "Luxury Estate"');
+    expect(p).toContain("Image 1 is the customer's own logo");
+    expect(p).toContain("Image 2 is an example");
+    expect(p).toContain('The only readable words are: "Just Listed", "Desert Rose Realty".');
+    expect(p).toContain("add a gold border");
+    expect(p).not.toMatch(/\d+\s*(?:"|″|in\b)|24x18/);
+  });
+  it("artwork-only styles have no words; apparel is a standalone graphic", () => {
+    const art = styledArtworkPrompt({ ...sign, productName: "Canvas Print", category: "canvas", request: "", exampleCount: 0 }, { name: "Desert Dusk", recipe: "A desert landscape.", words: [], artworkOnly: true, hasLogo: false });
+    expect(art).toMatch(/no readable words/);
+    expect(art).not.toMatch(/Image 1/);
+    const shirt = styledArtworkPrompt({ ...sign, productName: "Custom T-Shirts", category: "custom-merch", request: "" }, { name: "Gym Forge", recipe: 'A t-shirt graphic: "FORGED".', words: ["FORGED"], artworkOnly: false, hasLogo: false });
+    expect(shirt).toMatch(/centered on a plain white background/);
   });
 });

@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { uploadProductImage } from "./api";
 import { RawNotice, Section, TextInput } from "./fields";
 import { galleryItem, type GalleryItem } from "./model";
+import { ShowcaseCard } from "./showcase-card";
 import type { TabProps } from "./types";
 
 function useUploader(sku: string) {
@@ -170,7 +171,7 @@ function Gallery({ items, onChange, featuredUrl, onFeature, sku }: { items: Gall
   );
 }
 
-export function MediaTab({ form, set, openTab, onGenerate, canGenerate }: TabProps & { onGenerate: () => void; canGenerate: boolean }) {
+export function MediaTab({ form, set, openTab, onGenerate, canGenerate, productId }: TabProps & { onGenerate: () => void; canGenerate: boolean; productId: string | null }) {
   const sku = form.sku || form.slug || "product";
   const gallery = form.gallery;
   return (
@@ -188,6 +189,8 @@ export function MediaTab({ form, set, openTab, onGenerate, canGenerate }: TabPro
           <ImageField label="Featured image" value={form.image_url} onChange={(url) => set("image_url", url)} sku={sku} />
         </div>
       </Section>
+
+      <ShowcaseCard productId={productId} productName={form.name} category={form.category} onGenerate={onGenerate} />
 
       <Section title="Gallery" description="More photos, shown under the featured image.">
         {gallery.mode === "raw" ? (

@@ -26,6 +26,10 @@
 //         text lists the only words allowed in the image (default: none);
 //         size replaces the size line (null drops it).
 //         With --only, draft/inactive products can be targeted too.
+//   ... --showcase        print each product's showcase brand + style as the sample
+//         artwork (product_showcase rows from scripts/plan-showcase.mjs or admin),
+//         with the brand's logo attached; replaces the featured image and records
+//         product_showcase.image_url. Products without a showcase row are skipped.
 //
 // Env: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY,
 // GEMINI_IMAGE_MODEL (optional). Needs Node >= 22.18 (imports the .ts helpers
@@ -36,7 +40,9 @@ import os from "node:os";
 import path from "node:path";
 
 import { fetchImageAsInline, GeminiImageError, generateImage, geminiConfigured, geminiImageModel } from "../lib/ai/gemini-image.ts";
+import { productKind } from "../lib/ai/design-prompts.ts";
 import { materialDescription, sizeDescription } from "../lib/ai/mockup-prompts.ts";
+import { productLabel, showcaseArt } from "../lib/design/showcase.ts";
 
 // ─── Args / env ──────────────────────────────────────────────────────────────
 
@@ -53,6 +59,7 @@ const DELAY_MS = Number(arg("delay")) >= 0 && arg("delay") !== undefined ? Numbe
 const OUT_DIR = path.resolve(typeof arg("out") === "string" ? arg("out") : process.env.PRODUCT_PHOTOS_OUT || path.join(os.tmpdir(), "ctrl-p-product-photos"));
 const ART = typeof arg("art") === "string" ? JSON.parse(fs.readFileSync(arg("art"), "utf8")) : {};
 const artFor = (sku) => ART[String(sku).toLowerCase()] ?? null;
+const SHOWCASE = arg("showcase") === true;
 const ASPECT = "4:3"; // product cards render aspect-[4/3] (components/products/product-card.tsx)
 
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
@@ -197,6 +204,9 @@ function buildPrompt(p) {
     art.refs?.length
       ? art.refsNote ?? "The attached images are style references only: match their look, finish and mood, but create a new original photo."
       : null,
+    art.logoUrl
+      ? "The attached image is the business's real logo: reproduce it faithfully in the printed artwork (same shape, letters and colors), sized like a real logo, not distorted."
+      : null,
     art.design
       ? art.design
       : p.hasReference
@@ -233,12 +243,44 @@ for (const r of vendorRows) {
   byProduct.set(r.product_id, e);
 }
 
+// --showcase: brand + style art direction from product_showcase (see lib/design/showcase.ts).
+const showcaseByProduct = new Map();
+if (SHOWCASE) {
+  const [rows, brands, styles] = await Promise.all([
+    sb("product_showcase?select=product_id,brand_kit_id,style_id,headline,subline"),
+    sb("brand_kits?select=*"),
+    sb("design_styles?select=*"),
+  ]);
+  const brandById = new Map(brands.map((b) => [b.id, b]));
+  const styleById = new Map(styles.map((s) => [s.id, s]));
+  for (const r of rows) {
+    const style = styleById.get(r.style_id);
+    if (!style) continue;
+    showcaseByProduct.set(r.product_id, { row: r, brand: brandById.get(r.brand_kit_id) ?? null, style });
+  }
+}
+function showcaseArtFor(p) {
+  const sc = showcaseByProduct.get(p.id);
+  if (!sc) return null;
+  const kind = productKind({ category: p.category, productName: p.name });
+  const art = showcaseArt({ brand: sc.brand, style: sc.style, productLabel: productLabel(p.name), kind, headline: sc.row.headline, sub: sc.row.subline });
+  const logoUrl = sc.brand && !sc.style.artwork_only ? sc.brand.logo_url ?? sc.brand.logo_dark_url ?? null : null;
+  return {
+    design: art.design,
+    text: art.text.length ? art.text.map((t) => `"${t}"`).join(", ") : undefined,
+    logoUrl,
+    showcase: `${sc.brand?.slug ?? "artwork"} · ${sc.style.slug}`,
+  };
+}
+
 const hasImage = (p) => typeof p.image_url === "string" && p.image_url.trim() !== "";
-let targets = products.filter((p) => FORCE || artFor(p.sku) || !hasImage(p));
+let targets = SHOWCASE
+  ? products.filter((p) => showcaseByProduct.has(p.id))
+  : products.filter((p) => FORCE || artFor(p.sku) || !hasImage(p));
 if (ONLY) targets = targets.filter((p) => ONLY.has(String(p.sku).toLowerCase()));
 // No featured image but real photos already in the gallery: staff should pick one
 // rather than replace it with an AI photo. Generated only when named in --only or with --force.
-const galleryOnly = targets.filter((p) => !FORCE && !ONLY && !hasImage(p) && galleryUrls(p.photo_gallery).length > 0);
+const galleryOnly = SHOWCASE ? [] : targets.filter((p) => !FORCE && !ONLY && !hasImage(p) && galleryUrls(p.photo_gallery).length > 0);
 targets = targets.filter((p) => !galleryOnly.includes(p));
 targets = targets.slice(0, LIMIT);
 
@@ -248,7 +290,7 @@ for (const p of targets) {
   p.vendorNames = v ? [...v.names] : [];
   p.colorspecs = v ? [...v.colors] : [];
   // Like the route, an existing image is the reference: image_url, else the first gallery photo.
-  p.art = artFor(p.sku);
+  p.art = artFor(p.sku) ?? (SHOWCASE ? showcaseArtFor(p) : null);
   // With art direction the old photo is not a reference (it would carry its old artwork over).
   p.referenceUrl = p.art ? null : hasImage(p) ? p.image_url : galleryUrls(p.photo_gallery)[0] ?? null;
   p.hasReference = !!p.referenceUrl;
@@ -264,6 +306,7 @@ for (const p of targets) {
   console.log(`── ${p.sku} · ${p.name} · ${p.category ?? "-"} · vendor ${p.vendor ?? "-"}${hasImage(p) ? " · HAS IMAGE (will replace)" : ""}`);
   console.log(`   stock: ${p.stocks.join(" | ") || firstMaterial(p.materials) || "-"}${p.vendorNames.length ? `   4over: ${p.vendorNames.join(" | ")}` : ""}`);
   if (p.referenceUrl) console.log(`   reference: ${p.referenceUrl}`);
+  if (p.art?.showcase) console.log(`   showcase: ${p.art.showcase}${p.art.logoUrl ? ` · logo ${p.art.logoUrl}` : ""}`);
   if (!APPLY) console.log(p.prompt.split("\n").map((l) => `   > ${l}`).join("\n"));
 }
 
@@ -299,6 +342,10 @@ for (const [i, p] of targets.entries()) {
       mimeType: /\.png$/i.test(file) ? "image/png" : /\.webp$/i.test(file) ? "image/webp" : "image/jpeg",
       data: fs.readFileSync(file).toString("base64"),
     }));
+    if (p.art?.logoUrl) {
+      const logo = await fetchImageAsInline(p.art.logoUrl);
+      if (logo) artRefs.push(logo);
+    }
     const prompt = reference ? p.prompt : p.hasReference ? buildPrompt({ ...p, hasReference: false }) : p.prompt;
     try {
       const row = await sb("ai_mockups?select=id", {
@@ -351,6 +398,10 @@ for (const [i, p] of targets.entries()) {
     const replaced = hasImage(fresh ?? {});
     if (!replaced || FORCE || p.art) update.image_url = imageUrl;
     await sb(`products?id=eq.${p.id}`, { method: "PATCH", prefer: "return=minimal", body: update });
+    if (p.art?.showcase) {
+      await sb(`product_showcase?product_id=eq.${p.id}`, { method: "PATCH", prefer: "return=minimal", body: { image_url: imageUrl, generated_at: new Date().toISOString() } })
+        .catch((e) => console.warn(`${label}: (product_showcase update failed: ${e.message})`));
+    }
 
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
     console.log(`${label}: OK ${secs}s ${(buffer.length / 1024).toFixed(0)} KB ${image.mimeType}${update.image_url ? "" : " (gallery only: image_url was set meanwhile)"}\n    ${imageUrl}`);

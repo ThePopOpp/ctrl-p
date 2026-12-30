@@ -155,10 +155,18 @@ export function customerMockupPrompt(input: CustomerMockupInput): string {
   return lines.filter(Boolean).join("\n");
 }
 
-export type ProductPhotoInput = { product: MockupProductInfo; scene: MockupScene; hasReference?: boolean };
+export type ProductPhotoInput = {
+  product: MockupProductInfo;
+  scene: MockupScene;
+  /** Staff-typed setting; replaces the preset scene. */
+  customScene?: string | null;
+  hasReference?: boolean;
+  /** Branded sample artwork (lib/design/showcase.ts showcaseArt); replaces the generic sample design. */
+  showcase?: { design: string; hasLogo?: boolean } | null;
+};
 
 /** Prompt for a catalog photo of the product (no customer artwork). */
-export function productPhotoPrompt({ product, scene, hasReference }: ProductPhotoInput): string {
+export function productPhotoPrompt({ product, scene, customScene, hasReference, showcase }: ProductPhotoInput): string {
   const size = sizeDescription(product.widthIn, product.heightIn);
   const lines = [
     `Create a photorealistic e-commerce product photograph of ${product.name}${product.category ? ` (${product.category})` : ""}, as sold by a professional print and sign shop.`,
@@ -166,8 +174,14 @@ export function productPhotoPrompt({ product, scene, hasReference }: ProductPhot
     `Material: ${materialDescription(product)}.`,
     product.details ? `Specification: ${product.details}.` : null,
     `How it is shown: ${displayDescription(product)}.`,
-    `Scene: ${SCENE_SETTINGS[scene]}.`,
-    hasReference
+    `Scene: ${customScene?.trim() ? customScene.trim().replace(/\.$/, "") : SCENE_SETTINGS[scene]}.`,
+    showcase
+      ? [
+          showcase.design,
+          showcase.hasLogo ? "The attached image is the business's real logo: reproduce it faithfully in the artwork (same shape, letters and colors), sized like a real logo, not distorted." : null,
+          "The sample artwork is a professional, finished design that fits the product's shape and is printed crisply on its printable face.",
+        ].filter(Boolean).join("\n")
+      : hasReference
       ? "The attached image is a reference photo of this exact product. Keep its shape, construction, hardware and any printed artwork exactly the same (same text, logos and colors); only improve the photography and setting."
       : "Print a tasteful, generic sample design on the product: simple abstract shapes and color blocks only, with no readable words, no letters, no numbers and no logos.",
     ...PHOTO_RULES,

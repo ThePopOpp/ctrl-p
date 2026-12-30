@@ -116,3 +116,20 @@ describe("gemini helpers", () => {
     expect(nearestAspectRatio(0, 5)).toBe("4:3");
   });
 });
+
+describe("productPhotoPrompt: custom scene and showcase", () => {
+  it("uses staff's own scene words instead of the preset", () => {
+    const p = productPhotoPrompt({ product: { name: "Yard Signs" }, scene: "studio_white", customScene: "on a desert lawn at golden hour." });
+    expect(p).toContain("Scene: on a desert lawn at golden hour.");
+    expect(p).not.toMatch(/seamless white/i);
+  });
+  it("prints the showcase design and mentions the attached logo", () => {
+    const design = 'The printed artwork on the product is a sample design for the real business "Redial": a sign "Every call".';
+    const withLogo = productPhotoPrompt({ product: { name: "Yard Signs" }, scene: "outdoor_street", showcase: { design, hasLogo: true } });
+    expect(withLogo).toContain(design);
+    expect(withLogo).toMatch(/attached image is the business's real logo/);
+    expect(withLogo).not.toMatch(/generic sample design/i);
+    const noLogo = productPhotoPrompt({ product: { name: "Yard Signs" }, scene: "outdoor_street", showcase: { design } });
+    expect(noLogo).not.toMatch(/real logo/);
+  });
+});

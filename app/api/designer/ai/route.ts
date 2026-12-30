@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/admin/server-auth";
 import { GeminiImageError, generateImage, geminiConfigured, geminiImageModel, nearestAspectRatio, parseDataUrl, type InlineImage } from "@/lib/ai/gemini-image";
 import { generateText } from "@/lib/ai/gemini-text";
-import { artworkPrompt, isAiDesignStyle, LAYOUT_SYSTEM, layoutPrompt, parseLayout, refinePrompt, TRANSCRIBE_SYSTEM, type DesignContext } from "@/lib/ai/design-prompts";
+import { artworkPrompt, isAiDesignStyle, LAYOUT_SYSTEM, layoutPrompt, parseLayout, refinePrompt, styledArtworkPrompt, TRANSCRIBE_SYSTEM, type DesignContext } from "@/lib/ai/design-prompts";
+import { customerVars, fillRecipe, productLabel, quotedText, readCustomerFields, type DesignStyle } from "@/lib/design/showcase";
 import { aiTextLimiter } from "@/lib/designer/ai-rate-limit";
 import { normalizeSurfaces } from "@/lib/designer/designer-products";
 import { mockupQuota, verifyMockupUser } from "@/lib/designer/mockup-auth";
@@ -18,6 +19,9 @@ import { mockupQuota, verifyMockupUser } from "@/lib/designer/mockup-auth";
 //               (kind 'ai_design'). Counts against the daily mockup allowance.
 //   refine:     a previous artwork (base_id, the user's own ai_design row) +
 //               what to change → a new version, saved and counted the same way.
+//   artwork + style_slug: the designer's Styles tool. The design_styles recipe
+//               filled with the customer's style_fields (business, headline,
+//               phone…) drives the look; their logo (data URL) is image 1.
 // Transcribe and layout calls are rate-limited per user (lib/designer/ai-rate-limit).
 
 export const runtime = "nodejs";
@@ -47,6 +51,12 @@ type Body = {
   base_id?: string | null;
   /** refine: what to change. */
   instruction?: string | null;
+  /** artwork: a design_styles slug from the Styles tool. */
+  style_slug?: string | null;
+  /** artwork + style_slug: the customer's details (business, headline, sub, phone, website, colors). */
+  style_fields?: unknown;
+  /** artwork + style_slug: the customer's own logo (image data URL). */
+  logo?: string | null;
 };
 
 const bytesOf = (m: InlineImage) => Math.floor((m.data.length * 3) / 4);
@@ -113,10 +123,29 @@ export async function POST(request: Request) {
   const images = readImages(body);
   if (typeof images === "string") return jsonError(images);
   const instruction = typeof body.instruction === "string" ? body.instruction.trim().slice(0, 600) : "";
+
+  // Styles tool: the chosen design style, the customer's details and logo.
+  let style: DesignStyle | null = null;
+  let logo: InlineImage | null = null;
+  const fields = readCustomerFields(body.style_fields);
+  if (mode === "artwork" && body.style_slug) {
+    if (typeof body.style_slug !== "string" || !/^[a-z0-9-]{1,80}$/.test(body.style_slug)) return jsonError("That style doesn't exist.");
+    const found = await db.from("design_styles").select("slug, name, prompt_recipe, kinds, artwork_only, active").eq("slug", body.style_slug).maybeSingle();
+    if (found.error) return jsonError(found.error.message, 500);
+    if (!found.data || !found.data.active) return jsonError("That style isn't available any more. Pick another one.", 404);
+    style = found.data as DesignStyle;
+    if (typeof body.logo === "string" && body.logo) {
+      logo = parseDataUrl(body.logo);
+      if (!logo || !IMAGE_MIME.test(logo.mimeType)) return jsonError("Your logo must be a PNG, JPEG or WebP image.");
+      if (bytesOf(logo) > MAX_IMAGE_BYTES) return jsonError("Your logo is larger than 6 MB.");
+    }
+    if (!style.artwork_only && !fields.business && !fields.headline && !requestText) return jsonError("Add your business name or a headline.");
+  }
+
   if (mode === "refine") {
     if (!instruction) return jsonError("Say what you'd like to change.");
     if (!body.base_id || !UUID.test(String(body.base_id))) return jsonError("Choose the design to adjust.");
-  } else if (!requestText && !images.examples.length) {
+  } else if (!style && !requestText && !images.examples.length) {
     return jsonError("Describe your design, record a voice note, or attach an example.");
   }
 
@@ -161,11 +190,15 @@ export async function POST(request: Request) {
     category,
     details: typeof body.summary === "string" ? body.summary.trim().slice(0, 300) || null : null,
     style: isAiDesignStyle(body.style) ? body.style : null,
-    request: requestText || (mode === "refine" ? "" : "Make a design in the style of the attached examples."),
+    request: style ? requestText : requestText || (mode === "refine" ? "" : "Make a design in the style of the attached examples."),
     exampleCount: images.examples.length,
-    hasCurrentDesign: mode !== "refine" && !!images.current,
+    hasCurrentDesign: mode !== "refine" && !style && !!images.current,
   };
-  const media = base ? [base, ...images.examples] : [...(images.current ? [images.current] : []), ...images.examples];
+  const media = base
+    ? [base, ...images.examples]
+    : style
+      ? [...(logo ? [logo] : []), ...images.examples]
+      : [...(images.current ? [images.current] : []), ...images.examples];
 
   // ── Editable layout ──────────────────────────────────────────────────────
   if (mode === "layout") {
@@ -196,10 +229,15 @@ export async function POST(request: Request) {
     if (draft.data) draftId = draft.data.id;
   }
 
-  const prompt = mode === "refine" ? refinePrompt(ctx, instruction) : artworkPrompt(ctx);
+  let prompt: string;
+  if (mode === "refine") prompt = refinePrompt(ctx, instruction);
+  else if (style) {
+    const recipe = fillRecipe(style.prompt_recipe, customerVars(fields, productLabel(productName)));
+    prompt = styledArtworkPrompt(ctx, { name: style.name, recipe, words: style.artwork_only ? [] : quotedText(recipe), artworkOnly: !!style.artwork_only, hasLogo: !!logo });
+  } else prompt = artworkPrompt(ctx);
   const inserted = await db
     .from("ai_mockups")
-    .insert({ user_id: userId, product_id: productId, design_draft_id: draftId, kind: "ai_design", scene: mode === "refine" ? "ai_refine" : "ai_design", prompt, model: geminiImageModel(), status: "pending" })
+    .insert({ user_id: userId, product_id: productId, design_draft_id: draftId, kind: "ai_design", scene: mode === "refine" ? "ai_refine" : style ? `ai_style:${style.slug}` : "ai_design", prompt, model: geminiImageModel(), status: "pending" })
     .select("id")
     .single();
   if (inserted.error) return jsonError(inserted.error.message, 500);
@@ -231,5 +269,5 @@ export async function POST(request: Request) {
   await db.from("ai_mockups").update({ status: "succeeded", image_url: imageUrl, storage_path: storagePath, model: image.model, error: null }).eq("id", rowId);
 
   const after = await mockupQuota(actor).catch(() => quota);
-  return NextResponse.json({ image_url: imageUrl, id: rowId, ...quotaPayload(after) });
+  return NextResponse.json({ image_url: imageUrl, id: rowId, style: style ? { slug: style.slug, name: style.name } : null, ...quotaPayload(after) });
 }

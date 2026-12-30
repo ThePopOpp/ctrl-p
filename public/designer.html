@@ -431,6 +431,9 @@
     <button onclick="setTool('designs')" id="tool-designs" class="tool-btn">
       <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>Designs
     </button>
+    <button onclick="setTool('styles')" id="tool-styles" class="tool-btn" title="Pick a design style and Gemini designs your product in it">
+      <svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.8-1.7 1.7-1.7h2c3.1 0 5.6-2.5 5.6-5.6C22 6 17.5 2 12 2z"/></svg>Styles
+    </button>
     <button onclick="setTool('ai')" id="tool-ai" class="tool-btn" title="Describe, speak or show examples and Gemini designs it">
       <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/><path d="M5 16l.6 1.4L7 18l-1.4.6L5 20l-.6-1.4L3 18l1.4-.6L5 16z"/></svg>AI Design
     </button>
@@ -4444,7 +4447,7 @@ function setTool(tool) {
   document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
   const btn = document.getElementById('tool-' + tool);
   if (btn) btn.classList.add('active');
-  const map = { swap: renderSwap, image: renderImage, designs: renderDesigns, ai: renderAiDesign, text: renderText, shapes: renderShapes, icons: renderIcons, patterns: renderPatterns, layers: renderLayers, saved: renderSaved };
+  const map = { swap: renderSwap, image: renderImage, designs: renderDesigns, styles: renderStyles, ai: renderAiDesign, text: renderText, shapes: renderShapes, icons: renderIcons, patterns: renderPatterns, layers: renderLayers, saved: renderSaved };
   const _html = map[tool]?.() || '';
   if (window.innerWidth < 1024) {
     // Phones: the options open in a flyout when the customer taps a tool, not
@@ -6743,8 +6746,8 @@ const AI2_MAX_EXAMPLES = 4;
 const ai2 = { prompt: '', style: null, output: 'artwork', useCurrent: false, examples: [], busy: false, startedAt: 0, timer: null, status: '', error: null, versions: [], current: -1, stage: 'compose', adjustOpen: false, adjustText: '', before: null, past: null, pastLoading: false, listening: false, recognizer: null, recorder: null, recordStop: null, remaining: null, dailyLimit: null, unlimited: false };
 
 function ai2Render() {
-  if (currentTool !== 'ai') return;
-  const html = renderAiDesign();
+  if (currentTool !== 'ai' && currentTool !== 'styles') return;
+  const html = currentTool === 'styles' ? renderStyles() : renderAiDesign();
   if (window.innerWidth < 1024) { if (typeof openMobileFlyout === 'function') openMobileFlyout(html); }
   else { const panel = document.getElementById('tool-panel'); if (panel) panel.innerHTML = html; }
 }
@@ -6967,7 +6970,7 @@ function ai2Cur() { return ai2.current >= 0 ? ai2.versions[ai2.current] || null 
 function ai2PersistState() {
   return {
     prompt: ai2.prompt, style: ai2.style, output: ai2.output, stage: ai2.stage, current: ai2.current,
-    versions: ai2.versions.slice(-20).map(v => ({ id: v.id || null, kind: v.kind, url: v.url || null, layout: v.layout || null, prompt: v.prompt || '', instruction: v.instruction || '', at: v.at || null })),
+    versions: ai2.versions.slice(-20).map(v => ({ id: v.id || null, kind: v.kind, url: v.url || null, layout: v.layout || null, prompt: v.prompt || '', instruction: v.instruction || '', style: v.style || null, at: v.at || null })),
   };
 }
 
@@ -7083,6 +7086,9 @@ async function ai2BaseBody(kind) {
 /** New design from the request (also "Try another version": same request, new result). */
 async function ai2Generate() {
   if (ai2.busy) return;
+  // "Another version" of a Styles design: same style and details.
+  const shown = ai2.stage !== 'compose' ? ai2Cur() : null;
+  if (shown?.style?.slug) return styGenerate(shown.style);
   if (!getCustomerAccessToken()) { ai2SignIn(); return; }
   if (ai2.listening) ai2StopVoice();
   const ta = document.getElementById('ai2-prompt');
@@ -7174,6 +7180,7 @@ function ai2Keep() {
 
 function ai2StartOver() {
   if (ai2.busy) return;
+  const fromStyles = !!ai2Cur()?.style?.slug;
   if (!confirm('Remove the AI design from your canvas and write a new request?\n\nYour earlier versions stay in "Your AI designs" if you want one back.')) return;
   saveHistory();
   if (ai2.before) {
@@ -7190,6 +7197,7 @@ function ai2StartOver() {
   ai2.adjustOpen = false;
   ai2.adjustText = '';
   ai2.error = null;
+  if (fromStyles) { setTool('styles'); return; }
   ai2Render();
   setTimeout(() => document.getElementById('ai2-prompt')?.focus(), 50);
 }
@@ -7335,6 +7343,206 @@ function renderAiVersionsList(lbl) {
   if (mine.length) html += `${lbl('Your AI designs')}<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${mine.map(({ v, i }) => tile(v.kind === 'layout' ? v.thumb : v.url, `v${i + 1}`, `ai2Use(${i})`, v.kind !== 'layout' ? `<a href="${escapeHtml(v.url)}" target="_blank" rel="noopener" download class="mk-small" aria-label="Download">↓</a>` : '')).join('')}</div>`;
   if (past.length) html += `${lbl('Recent AI designs')}<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${past.map(r => tile(r.image_url, 'this', `ai2UsePast('${r.id}')`)).join('')}</div>`;
   return html;
+}
+
+// ── Styles: "Create a {product} in @{Style} with …" ─────────────────────────
+// Design styles from /api/designer/styles (admin: /admin/design/styles). The
+// customer picks a look, adds their details (and logo), and Gemini designs it
+// through /api/designer/ai (mode 'artwork' + style_slug). The result joins the
+// AI Design versions and opens the same Keep / Adjust / Start over card.
+const STY_FIELDS_KEY = 'dn-style-fields';
+const sty = { list: null, kind: null, forKey: '', loading: false, loadError: null, picked: null, pendingSlug: null, fields: { business: '', headline: '', sub: '', phone: '', website: '', colors: '' }, notes: '', logo: null };
+try { Object.assign(sty.fields, JSON.parse(localStorage.getItem(STY_FIELDS_KEY) || '{}')); sty.fields.headline = ''; sty.fields.sub = ''; } catch {}
+
+function styRender() { if (currentTool === 'styles') ai2Render(); }
+
+/** "Yard Signs" → "yard sign" (same rule as productLabel in lib/design/showcase.ts). */
+function styLabel(name) {
+  const base = String(name || 'product').replace(/\([^)]*\)/g, '').replace(/\s{2,}/g, ' ').trim().toLowerCase();
+  return base.replace(/(\w+)$/, (w) => (/(ss|us|is)$/.test(w) || !/s$/.test(w) ? w : w.replace(/ies$/, 'y').replace(/s$/, '')));
+}
+
+async function styLoad() {
+  const rec = typeof designerCurrentRecord === 'function' ? designerCurrentRecord() : null;
+  const key = `${rec?.id || currentProduct || ''}`;
+  if (sty.loading || (sty.list && sty.forKey === key)) return;
+  if (sty.loadError && sty.forKey === key) return; // no retry loop: the Retry button clears it
+  sty.loading = true;
+  sty.loadError = null;
+  try {
+    const qs = new URLSearchParams({ name: rec?.name || '', category: rec?.category || '' });
+    const res = await fetch(`/api/designer/styles?${qs}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Styles could not be loaded.');
+    sty.list = Array.isArray(data.styles) ? data.styles : [];
+    sty.kind = data.kind || null;
+    sty.forKey = key;
+    if (sty.pendingSlug) { const s = sty.list.find(x => x.slug === sty.pendingSlug); if (s) sty.picked = s.slug; sty.pendingSlug = null; }
+    if (sty.picked && !sty.list.some(x => x.slug === sty.picked)) sty.picked = null;
+  } catch (error) {
+    sty.loadError = error?.message || 'Styles could not be loaded.';
+    sty.forKey = key;
+    sty.list = null;
+  }
+  sty.loading = false;
+  styRender();
+}
+
+function styPick(slug) { sty.picked = slug; ai2.error = null; styRender(); }
+function styBack() { sty.picked = null; ai2.error = null; styRender(); }
+function stySet(key, value) { sty.fields[key] = value; }
+
+async function styAddLogo(file) {
+  if (!file || !/^image\//.test(file.type)) { dnToast('Choose a PNG, JPG or WebP logo.', 'info'); return; }
+  try {
+    sty.logo = { name: file.name || 'Logo', dataUrl: await ai2ShrinkImage(await blobToDataUrl(file), 1024) };
+  } catch (error) { dnToast(error?.message || "That logo couldn't be added.", 'error'); }
+  styRender();
+}
+
+function stySignIn() {
+  stashPendingDesignerDraft();
+  const params = new URLSearchParams(window.location.search);
+  if (sty.picked) params.set('style', sty.picked);
+  const back = `${window.location.pathname}?${params.toString()}`;
+  if (typeof dnLeavingGracefully !== 'undefined') dnLeavingGracefully = true;
+  window.location.href = `/login?redirect=${encodeURIComponent(back)}`;
+}
+
+/** Read the form into a request: { slug, name, fields, notes }. */
+function styCollect() {
+  const s = (sty.list || []).find(x => x.slug === sty.picked);
+  if (!s) return null;
+  document.querySelectorAll('[data-sty-field]').forEach(el => { sty.fields[el.dataset.styField] = el.value; });
+  const notes = document.getElementById('sty-notes');
+  if (notes) sty.notes = notes.value;
+  const fields = {};
+  for (const [k, v] of Object.entries(sty.fields)) { const t = String(v || '').trim(); if (t) fields[k] = t; }
+  try { localStorage.setItem(STY_FIELDS_KEY, JSON.stringify({ business: fields.business || '', phone: fields.phone || '', website: fields.website || '', colors: fields.colors || '' })); } catch {}
+  return { slug: s.slug, name: s.name, artworkOnly: !!s.artwork_only, fields, notes: sty.notes.trim() };
+}
+
+/** Generate in a style. `again` (a version's saved request) makes another version from the result card. */
+async function styGenerate(again) {
+  if (ai2.busy) return;
+  if (!getCustomerAccessToken()) { stySignIn(); return; }
+  const req = again || styCollect();
+  if (!req) { ai2.error = 'Pick a style first.'; styRender(); return; }
+  if (!req.artworkOnly && !req.fields.business && !req.fields.headline && !req.notes) { ai2.error = 'Add your business name or a headline.'; ai2Render(); return; }
+  if (!currentProduct) { ai2.error = 'Choose a product first.'; ai2Render(); return; }
+  if (!ai2.before && ai2.stage === 'compose') ai2.before = snapshotDesign();
+  const caption = `${req.name} style${req.fields.headline || req.fields.business ? `: ${req.fields.headline || req.fields.business}` : ''}`;
+  const data = await ai2Request(async () => ({
+    mode: 'artwork',
+    prompt: req.notes,
+    ...(await ai2BaseBody('artwork')),
+    style: null,
+    examples: [],
+    style_slug: req.slug,
+    style_fields: req.fields,
+    logo: sty.logo?.dataUrl || null,
+  }), `Designing in ${req.name}…`);
+  if (data) {
+    ai2.versions.push({ id: data.id || null, kind: 'artwork', url: data.image_url, prompt: caption, style: req, at: new Date().toISOString() });
+    ai2.adjustOpen = false;
+    await ai2ApplyVersion(ai2.versions.length - 1);
+    if (currentTool !== 'ai') setTool('ai');
+    dnToast(`Version ${ai2.versions.length} is on your design. Keep it, adjust it, or start over.`, 'success');
+  }
+  ai2Render();
+}
+
+function renderStyles() {
+  ensureMockupDom();
+  setTimeout(styLoad, 0);
+  const productName = ai2ProductName();
+  const signedIn = !!getCustomerAccessToken();
+  const lbl = (t) => `<div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.06em;margin:12px 0 6px;">${t}</div>`;
+  const head = `
+    <div style="display:flex;align-items:center;gap:8px;">
+      <div style="font-size:14px;font-weight:700;color:#18181b;">Styles</div>
+      <span style="font-size:10px;font-weight:600;color:#6d28d9;background:#f5f3ff;border-radius:99px;padding:2px 7px;">Gemini</span>
+    </div>`;
+  const list = sty.list || [];
+  const picked = list.find(s => s.slug === sty.picked);
+
+  if (!picked) {
+    const tile = (s) => `
+      <button type="button" onclick="styPick('${escapeHtml(s.slug)}')" title="${escapeHtml(s.look || s.name)}" style="text-align:left;padding:0;border:1px solid #e4e4e7;border-radius:9px;overflow:hidden;background:white;cursor:pointer;display:flex;flex-direction:column;">
+        ${s.preview_url ? `<img src="${escapeHtml(s.preview_url)}" alt="" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:#f4f4f5;"/>`
+          : `<div style="width:100%;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;padding:8px;box-sizing:border-box;background:linear-gradient(135deg,#f4f4f5,#e4e4e7);font-size:11px;color:#52525b;text-align:center;">${escapeHtml(s.name)}</div>`}
+        <span style="padding:6px 7px 7px;"><span style="display:block;font-size:11.5px;font-weight:700;color:#18181b;line-height:1.25;">${escapeHtml(s.name)}</span><span style="display:block;font-size:10px;color:#71717a;margin-top:1px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${escapeHtml(s.uses || '')}</span></span>
+      </button>`;
+    const fits = list.filter(s => s.fits);
+    const rest = list.filter(s => !s.fits);
+    const grid = (items) => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${items.map(tile).join('')}</div>`;
+    return `
+    <div style="padding:12px;">
+      ${head}
+      <div style="font-size:11.5px;color:#71717a;margin-top:3px;line-height:1.45;">Pick a look, add your details, and Gemini designs your ${escapeHtml(productName)} in that style.</div>
+      ${sty.loading && !list.length ? `<div style="display:flex;align-items:center;gap:8px;font-size:12px;color:#71717a;margin-top:14px;"><span class="mk-spin"></span>Loading styles…</div>` : ''}
+      ${sty.loadError ? `<div role="alert" style="margin-top:10px;padding:8px 10px;border-radius:7px;background:#fef2f2;color:#b91c1c;font-size:11.5px;">${escapeHtml(sty.loadError)} <button type="button" onclick="sty.loadError=null;sty.list=null;styLoad();" class="mk-small">Retry</button></div>` : ''}
+      ${fits.length ? `${lbl(`Made for ${escapeHtml(productName)}`)}${grid(fits)}` : ''}
+      ${rest.length ? `${lbl(fits.length ? 'More styles' : 'Styles')}${grid(rest)}` : ''}
+    </div>`;
+  }
+
+  const want = new Set(picked.fields || []);
+  const textField = (key, label, placeholder, show = true) => show ? `
+    <label style="display:block;margin-top:8px;">
+      <span style="display:block;font-size:11px;font-weight:600;color:#3f3f46;margin-bottom:3px;">${label}</span>
+      <input data-sty-field="${key}" value="${escapeHtml(sty.fields[key] || '')}" oninput="stySet('${key}', this.value)" placeholder="${escapeHtml(placeholder)}" style="width:100%;box-sizing:border-box;border:1.5px solid #e4e4e7;border-radius:7px;padding:7px 9px;font-size:12.5px;outline:none;font-family:Inter,sans-serif;" onfocus="this.style.borderColor='#18181b'" onblur="this.style.borderColor='#e4e4e7'"/>
+    </label>` : '';
+  const contact = want.has('contact') || want.has('phone') || want.has('website');
+  const elapsed = ai2.busy ? Math.round((Date.now() - ai2.startedAt) / 1000) : 0;
+  const allowance = ai2.unlimited ? 'Unlimited (staff)' : ai2.remaining !== null && ai2.dailyLimit ? `${ai2.remaining} of ${ai2.dailyLimit} AI images left today` : 'Uses one of your daily AI images.';
+  return `
+  <div style="padding:12px;">
+    <button type="button" onclick="styBack()" style="border:none;background:none;padding:0;font-size:11.5px;color:#71717a;cursor:pointer;">← All styles</button>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:8px;padding:10px;border:1.5px solid #18181b;border-radius:10px;">
+      ${picked.preview_url ? `<img src="${escapeHtml(picked.preview_url)}" alt="" style="width:54px;height:54px;object-fit:cover;border-radius:6px;flex-shrink:0;"/>` : ''}
+      <div style="font-size:12.5px;color:#3f3f46;line-height:1.45;">Create a <b style="color:#18181b;">${escapeHtml(styLabel(productName))}</b> in <b style="color:#6d28d9;">@${escapeHtml(picked.name)}</b> with…</div>
+    </div>
+    ${picked.look ? `<div style="font-size:11px;color:#71717a;margin-top:6px;line-height:1.4;">${escapeHtml(picked.look)}</div>` : ''}
+
+    ${picked.artwork_only ? '' : `
+      ${lbl('Your details')}
+      ${textField('business', 'Business name', 'e.g. Desert Rose Realty')}
+      ${textField('headline', 'Headline', 'e.g. Just Listed')}
+      ${textField('sub', 'Second line (optional)', 'e.g. Luxury homes in Scottsdale', want.has('sub'))}
+      ${textField('phone', 'Phone (optional)', 'e.g. (480) 555-0100', contact)}
+      ${textField('website', 'Website (optional)', 'e.g. desertrose.com', contact)}
+      <div style="margin-top:10px;">
+        <span style="display:block;font-size:11px;font-weight:600;color:#3f3f46;margin-bottom:3px;">Your logo (optional)</span>
+        ${sty.logo ? `<div style="display:flex;align-items:center;gap:8px;"><img src="${sty.logo.dataUrl}" alt="Your logo" style="width:44px;height:44px;object-fit:contain;border:1px solid #e4e4e7;border-radius:6px;background:white;"/><span style="flex:1;font-size:11.5px;color:#52525b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(sty.logo.name)}</span><button type="button" onclick="sty.logo=null;styRender();" class="mk-small">Remove</button></div>`
+          : `<button type="button" onclick="document.getElementById('sty-logo').click()" class="mk-small" style="width:100%;">⬆ Upload logo</button>`}
+        <input id="sty-logo" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="styAddLogo(this.files[0]);this.value='';"/>
+      </div>`}
+    ${textField('colors', 'Colors (optional)', picked.artwork_only ? 'e.g. soft blues and sand' : 'e.g. navy and gold')}
+    <label style="display:block;margin-top:8px;">
+      <span style="display:block;font-size:11px;font-weight:600;color:#3f3f46;margin-bottom:3px;">Anything else? (optional)</span>
+      <textarea id="sty-notes" oninput="sty.notes=this.value" placeholder="${picked.artwork_only ? 'e.g. saguaros at sunset' : 'e.g. add a photo of a modern home'}" style="width:100%;box-sizing:border-box;height:58px;border:1.5px solid #e4e4e7;border-radius:7px;padding:7px 9px;font-size:12.5px;resize:vertical;outline:none;font-family:Inter,sans-serif;">${escapeHtml(sty.notes)}</textarea>
+    </label>
+
+    <div style="margin-top:12px;">
+      ${signedIn ? `<button type="button" onclick="styGenerate()" ${ai2.busy ? 'disabled' : ''} style="width:100%;padding:11px;border-radius:8px;border:none;background:${ai2.busy ? '#a1a1aa' : '#18181b'};color:white;font-size:13.5px;font-weight:700;cursor:${ai2.busy ? 'not-allowed' : 'pointer'};display:flex;align-items:center;justify-content:center;gap:8px;">
+          ${ai2.busy ? `<span class="mk-spin" style="border-color:#d4d4d8;border-top-color:white;"></span> ${escapeHtml(ai2.status || 'Designing…')} ${elapsed}s` : `✨ Create my ${escapeHtml(styLabel(productName))}`}</button>`
+        : `<button type="button" onclick="stySignIn()" style="width:100%;padding:11px;border-radius:8px;border:none;background:#18181b;color:white;font-size:13.5px;font-weight:700;cursor:pointer;">Sign in to create it</button>
+           <div style="font-size:11px;color:#71717a;margin-top:6px;text-align:center;">Free with an account. Your design is kept while you sign in.</div>`}
+      ${ai2.error ? `<div role="alert" style="margin-top:8px;padding:8px 10px;border-radius:7px;background:#fef2f2;color:#b91c1c;font-size:11.5px;line-height:1.4;">${escapeHtml(ai2.error)}</div>` : ''}
+      ${signedIn ? `<div style="font-size:10.5px;color:#a1a1aa;margin-top:6px;text-align:center;">${escapeHtml(allowance)} You can adjust the result or start over.</div>` : ''}
+    </div>
+  </div>`;
+}
+
+/** ?style=<slug> opens the Styles tool with that style picked. */
+function styBootFromUrl() {
+  const slug = new URLSearchParams(window.location.search).get('style');
+  if (!slug || !/^[a-z0-9-]{1,80}$/.test(slug)) return;
+  sty.pendingSlug = slug;
+  sty.forKey = '';
+  sty.list = null;
+  setTool('styles');
 }
 
 // "Photorealistic mockup": rasterize the current design to PNG in the browser,
@@ -7671,7 +7879,7 @@ var designerBooting = true;
 buildCanvas();
 setTool('swap');
 loadCustomerDesignDrafts();
-initDesignerCatalog().catch(error => console.error('Designer catalog failed to load.', error)).finally(() => { designerBooting = false; }); // loads /api/designer/products, then ?product= / ?draft= / a draft kept across sign-in
+initDesignerCatalog().catch(error => console.error('Designer catalog failed to load.', error)).finally(() => { designerBooting = false; styBootFromUrl(); }); // loads /api/designer/products, then ?product= / ?draft= / a draft kept across sign-in
 document.addEventListener('keydown', e => {
   const tag = (e.target && e.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
@@ -8259,6 +8467,9 @@ function dnToast(msg, type = 'info', duration = 3200) {
   </button>
   <button class="dn-mob-tool-row" onclick="showSpecs();closeMobToolsMenu()">
     <svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>Info / Specs
+  </button>
+  <button class="dn-mob-tool-row" onclick="closeMobToolsMenu();setTool('styles')">
+    <svg width="20" height="20" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.8-1.7 1.7-1.7h2c3.1 0 5.6-2.5 5.6-5.6C22 6 17.5 2 12 2z"/></svg>Design styles (Gemini)
   </button>
   <button class="dn-mob-tool-row" onclick="closeMobToolsMenu();setTool('ai')">
     <svg width="20" height="20" viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>AI Design (Gemini)

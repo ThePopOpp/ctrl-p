@@ -649,6 +649,122 @@
       "multipart": false
     },
     {
+      "path": "/api/admin/design",
+      "file": "app/api/admin/design/route.ts",
+      "domain": "design",
+      "description": "Design library for staff: every brand kit and design style (active or not), with how many products each one appears on as the showcase.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET: { brands, styles, usage: { brands: {id: count}, styles: {id: count} } }"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "brand_kits",
+        "design_styles",
+        "product_showcase"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/design/brands/[id]",
+      "file": "app/api/admin/design/brands/[id]/route.ts",
+      "domain": "design",
+      "description": "Update one brand kit. Body: only the fields to change (name, tagline, industry, description, palette, fonts, phone, website, address, accent_family, styles, kinds, samples, active, sort).",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "brand_kits",
+        "design_styles"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/design/brands/[id]/logo",
+      "file": "app/api/admin/design/brands/[id]/logo/route.ts",
+      "domain": "design",
+      "description": "Upload (or remove) a brand kit's logo. Body: { data_url: \"data:image/...;base64,...\" | null, variant?: \"light\" | \"dark\" }. \"light\" is the logo for light backgrounds (logo_url); \"dark\" is the version for dark backgrounds (logo_dark_url). SVGs are turned into PNG so the image model can read them.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "calls a paid AI model"
+        }
+      },
+      "body_fields": [
+        "data_url",
+        "variant"
+      ],
+      "query_params": [],
+      "tables": [
+        "brand_kits",
+        "templates"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/design/styles/[id]",
+      "file": "app/api/admin/design/styles/[id]/route.ts",
+      "domain": "design",
+      "description": "Update one design style. Body: only the fields to change (name, look, uses, palette, type_direction, prompt_recipe, kinds, fields, active, artwork_only, sort).",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "design_styles"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/design/styles/[id]/preview",
+      "file": "app/api/admin/design/styles/[id]/preview/route.ts",
+      "domain": "design",
+      "description": "Generate a style's preview tile with Gemini: the style's recipe filled with a real brand that uses it (or the brand in the body), as flat artwork. Saved to templates/styles/ and set as the style's preview_url. Body: { brand_kit_id?: uuid, kind?: product kind }.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "high",
+          "reason": "calls a paid AI model"
+        }
+      },
+      "body_fields": [
+        "brand_kit_id",
+        "kind"
+      ],
+      "query_params": [],
+      "tables": [
+        "brand_kits",
+        "design_styles",
+        "templates"
+      ],
+      "multipart": false
+    },
+    {
       "path": "/api/admin/designers",
       "file": "app/api/admin/designers/route.ts",
       "domain": "designers",
@@ -1840,7 +1956,7 @@
       "path": "/api/admin/products/[id]/generate-photo",
       "file": "app/api/admin/products/[id]/generate-photo/route.ts",
       "domain": "products",
-      "description": "Staff: generate a photorealistic product photo with Gemini and attach it to the product as its featured image, a gallery photo, or the designer's mockup base image. Body: { scene?, use_as?: \"featured\" | \"gallery\" | \"mockup_base\" }. Default: added to the gallery, and made featured when the product has no image.",
+      "description": "Staff: generate a photorealistic product photo with Gemini and attach it to the product as its featured image, a gallery photo, or the designer's mockup base image. Body: { scene?, custom_scene?, showcase?, use_as?: \"featured\" | \"gallery\" | \"mockup_base\" }. scene: a MOCKUP_SCENES key;",
       "params": [
         "id"
       ],
@@ -1851,13 +1967,16 @@
         }
       },
       "body_fields": [
+        "custom_scene",
         "scene",
+        "showcase",
         "use_as"
       ],
       "query_params": [],
       "tables": [
         "ai_mockups",
         "artwork",
+        "product_showcase",
         "products"
       ],
       "multipart": false
@@ -1934,6 +2053,34 @@
       "tables": [
         "product_price_history",
         "product_vendor_prices",
+        "products"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/products/[id]/showcase",
+      "file": "app/api/admin/products/[id]/showcase/route.ts",
+      "domain": "products",
+      "description": "A product's showcase: the client brand + design style printed on its sample photo. GET returns the row (or null) plus the brand and style choices; PUT saves { brand_kit_id, style_id, headline?, subline? } and marks it as chosen by staff, so scripts/plan-showcase.mjs keeps it.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "PUT": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "brand_kits",
+        "design_styles",
+        "product_showcase",
         "products"
       ],
       "multipart": false
@@ -2771,12 +2918,15 @@
         "design_draft_id",
         "examples",
         "instruction",
+        "logo",
         "material",
         "mode",
         "product_id",
         "prompt",
         "size",
         "style",
+        "style_fields",
+        "style_slug",
         "summary"
       ],
       "query_params": [],
@@ -2784,6 +2934,7 @@
         "ai_mockups",
         "artwork",
         "design_drafts",
+        "design_styles",
         "products"
       ],
       "multipart": false
@@ -2842,6 +2993,28 @@
       "query_params": [],
       "tables": [
         "products"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/designer/styles",
+      "file": "app/api/designer/styles/route.ts",
+      "domain": "designer",
+      "description": "Public: the active design styles for the designer's Styles tool (public/designer.html) and the /templates gallery. Pass ?category=&name= (the product's) to get its kind and each style's `fits` flag; fitting styles come first.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        }
+      },
+      "body_fields": [],
+      "query_params": [
+        "category",
+        "name"
+      ],
+      "tables": [
+        "design_styles"
       ],
       "multipart": false
     }
