@@ -67,7 +67,7 @@ function WindowIcon({ size = 72 }: { size?: number }) {
 const CATEGORY_ICONS: Record<string, (props: { size?: number }) => React.ReactElement> = {
   signs: SignsIcon, banners: BannerIcon, cards: CardsIcon, flags: SignsIcon, displays: DisplaysIcon, apparel: MerchIcon, windows: WindowIcon,
 };
-const WRAPS_TILE = { key: "wraps", title: "Vehicle Wraps", desc: "Tesla specialty · Free quote", href: "#vehicle-wraps", image: "https://kwyzxqlbwraiqftfjgjj.supabase.co/storage/v1/object/public/artwork/site/home/vehicle-wraps-1798650217194.jpg", count: 0 };
+const WRAPS_TILE = { key: "wraps", title: "Vehicle Wraps", desc: "Tesla specialty · Free quote", href: "#vehicle-wraps", image: "https://kwyzxqlbwraiqftfjgjj.supabase.co/storage/v1/object/public/artwork/site/home/vehicle-wraps-1798662359942.jpg", count: 0 };
 
 const BADGE_STYLES: Record<string, string> = {
   New: "bg-zinc-900 text-white",
