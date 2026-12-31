@@ -7,9 +7,16 @@ import { cx, h2, keyBtn, moneyCents, sectionY, wrap } from "@/components/home-v2
 import type { V2WallDesign } from "@/lib/home/home-v2";
 
 /**
- * The room photo is three layers (public/home-v2/wall-scene, made from
- * docs/products/Wall Wraps/Wall Wrap Scene): the empty room, the wall layer
- * (the chosen design), and the furniture cut out on a transparent PNG/WebP.
+ * The room photo is built from layers (public/home-v2/wall-scene, made from
+ * docs/products/Wall Wraps/Wall Wrap Scene), bottom to top:
+ *  1. room-bottom: the empty room (its own wall shading comes through the design);
+ *  2. the wall layer: the chosen design, multiplied onto the wall;
+ *  3. room-light: the window light from the owner's lighting render, kept to
+ *     the back wall, screened on so dark wraps still catch the light (the bare
+ *     photo already has it, so the "before" side skips this layer);
+ *  4. room-shadow: the owner's shadow pass (black + alpha): the furniture's
+ *     shadows on the wall and floor plus soft corner shading, on both sides;
+ *  5. room-top: the furniture cut out on a transparent WebP.
  * The back wall faces the camera square-on, so the wall layer is a plain
  * rectangle, measured from the photo (2720×1530 original): x 81 → right edge,
  * y 49 (ceiling line) → 1227 (top of the skirting board).
@@ -23,6 +30,9 @@ const photo = (name: string) => ({
 });
 const BOTTOM = photo("room-bottom");
 const TOP = photo("room-top");
+const LIGHT = photo("room-light");
+const SHADOW = photo("room-shadow");
+const LAYER_SIZES = "(min-width: 1320px) 1280px, 100vw";
 
 /** Pattern tiles keep a steady size on the wall: a 120px tile ≈ 1/12 of the wall's width. */
 const tilePct = (d: V2WallDesign) => ((d.tileWidth ?? 120) / 14).toFixed(2);
@@ -61,10 +71,18 @@ function Stage({ design }: { design: V2WallDesign | null }) {
   return (
     <div className="absolute left-1/2 top-1/2 aspect-[16/9] w-[max(100cqw,177.78cqh)] -translate-x-1/2 -translate-y-1/2 [isolation:isolate]">
       {/* eslint-disable-next-line @next/next/no-img-element -- pre-sized local WebP layers that must stay pixel-aligned */}
-      <img {...BOTTOM} sizes="(min-width: 1320px) 1280px, 100vw" alt="" className="absolute inset-0 h-full w-full" />
-      {design ? <div aria-hidden="true" className="absolute" style={wallStyle(design)} /> : null}
+      <img {...BOTTOM} sizes={LAYER_SIZES} alt="" className="absolute inset-0 h-full w-full" />
+      {design ? (
+        <>
+          <div aria-hidden="true" className="absolute" style={wallStyle(design)} />
+          {/* eslint-disable-next-line @next/next/no-img-element -- window-light layer, black where there is no extra light */}
+          <img {...LIGHT} sizes={LAYER_SIZES} alt="" className="pointer-events-none absolute inset-0 h-full w-full mix-blend-screen" />
+        </>
+      ) : null}
+      {/* eslint-disable-next-line @next/next/no-img-element -- shadow pass: black with alpha */}
+      <img {...SHADOW} sizes={LAYER_SIZES} alt="" className="pointer-events-none absolute inset-0 h-full w-full" />
       {/* eslint-disable-next-line @next/next/no-img-element -- furniture cut-out over the wall layer */}
-      <img {...TOP} sizes="(min-width: 1320px) 1280px, 100vw" alt="" className="pointer-events-none absolute inset-0 h-full w-full" />
+      <img {...TOP} sizes={LAYER_SIZES} alt="" className="pointer-events-none absolute inset-0 h-full w-full" />
     </div>
   );
 }

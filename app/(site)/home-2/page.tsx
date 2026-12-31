@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { Alfa_Slab_One, Anton, Inter, Pacifico } from "next/font/google";
 
 import { HomeV2Page } from "@/components/home-v2/home-v2-page";
 import { loadHomeV2 } from "@/lib/home/home-v2";
@@ -17,11 +17,15 @@ export const revalidate = 60;
 
 // The mockup is set in Inter (heavy weights for the headlines); scoped to this page.
 const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], display: "swap" });
+// Lettering for the T-shirt prints in the price builder.
+const alfa = Alfa_Slab_One({ subsets: ["latin"], weight: "400", variable: "--font-alfa", display: "swap", preload: false });
+const anton = Anton({ subsets: ["latin"], weight: "400", variable: "--font-anton", display: "swap", preload: false });
+const pacifico = Pacifico({ subsets: ["latin"], weight: "400", variable: "--font-pacifico", display: "swap", preload: false });
 
 export default async function Page() {
   const data = await loadHomeV2();
   return (
-    <div className={inter.className}>
+    <div className={`${inter.className} ${alfa.variable} ${anton.variable} ${pacifico.variable}`}>
       <HomeV2Page data={data} />
     </div>
   );

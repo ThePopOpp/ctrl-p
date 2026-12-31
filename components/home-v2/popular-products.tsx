@@ -25,7 +25,7 @@ export function PopularProducts({ products }: { products: V2Popular[] }) {
   return (
     <section className={cx(wrap, sectionY)}>
       <div className="mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-[18px]">
-        <h2 className={h2}>Popular products</h2>
+        <h2 className={h2}>Best sellers</h2>
         <div className="flex min-w-0 max-w-full items-center gap-3.5">
           {filters.length > 2 && (
             <div className={cx(snapRow, "gap-1.5 p-0")} role="group" aria-label="Filter products">

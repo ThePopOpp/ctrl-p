@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 
-import { BoardArt, GRAPHICS, GraphicThumb, TeeArt, type Graphic } from "@/components/home-v2/builder-art";
+import { BOARD_COLORS, BoardArt, GRAPHICS, GraphicThumb, LAYOUTS, SizeLabel, TeeArt, type Graphic, type Layout } from "@/components/home-v2/builder-art";
 import { chip, cx, h2, keyBtn, moneyCents, sectionY, wrap } from "@/components/home-v2/ui";
 import { designerLink } from "@/components/shop/configurator/options";
 import { quoteProductPrice, type PriceConfig, type RetailMatrix } from "@/lib/pricing/product-price";
@@ -13,27 +13,19 @@ type Kind = "tee" | "sign" | "banner";
 const PRODUCTS: Record<Kind, { tab: string; noun: string; qtys: number[]; message: string }> = {
   tee: { tab: "T-shirt", noun: "shirt", qtys: [1, 12, 24], message: "Desert Crew" },
   sign: { tab: "Yard sign", noun: "sign", qtys: [1, 10, 50], message: "Grand Opening" },
-  banner: { tab: "Vinyl banner", noun: "banner", qtys: [1, 5, 10], message: "Now Open" },
+  banner: { tab: "Vinyl banner", noun: "banner", qtys: [1, 2, 5], message: "Grand Opening" },
 };
 
-/** Board sizes, width × height in inches (inside the products' printable ranges). */
+/** Board sizes, width × height in inches; preview is the width the board takes in the preview. */
 const SIGN_SIZES = [
-  { label: "18 × 12 in", w: 18, h: 12, scale: 0.6 },
-  { label: "24 × 18 in", w: 24, h: 18, scale: 0.78 },
-  { label: "36 × 24 in", w: 36, h: 24, scale: 0.96 },
+  { label: "18 × 12 in", w: 18, h: 12, preview: "62%" },
+  { label: "24 × 18 in", w: 24, h: 18, preview: "80%" },
+  { label: "36 × 24 in", w: 36, h: 24, preview: "100%" },
 ];
 const BANNER_SIZES = [
-  { label: "2 × 4 ft", w: 48, h: 24, scale: 0.6 },
-  { label: "3 × 6 ft", w: 72, h: 36, scale: 0.78 },
-  { label: "4 × 8 ft", w: 96, h: 48, scale: 0.96 },
-];
-/** Preview-only board colors (the print is full color; these don't change the price). */
-const BOARD_COLORS = [
-  { name: "Lime", hex: "#a8ff00" },
-  { name: "Black", hex: "#18181b" },
-  { name: "White", hex: "#ffffff" },
-  { name: "Red", hex: "#c81e2b" },
-  { name: "Blue", hex: "#1746a2" },
+  { label: "4 × 2 ft", w: 48, h: 24, preview: "62%" },
+  { label: "6 × 3 ft", w: 72, h: 36, preview: "80%" },
+  { label: "8 × 4 ft", w: 96, h: 48, preview: "100%" },
 ];
 
 const prettyColor = (name: string) => name.replace(/([a-z])([A-Z])/g, "$1 $2");
@@ -53,6 +45,29 @@ function Label({ children, htmlFor }: { children: React.ReactNode; htmlFor?: str
   return htmlFor ? <label htmlFor={htmlFor} className={cls}>{children}</label> : <div className={cls}>{children}</div>;
 }
 
+const graphicBtn = (selected: boolean) =>
+  cx(
+    "rounded-[9px] border-2 bg-white p-[5px] pb-1.5 text-[13px] font-semibold leading-tight dark:bg-zinc-900",
+    selected ? "border-zinc-900 dark:border-white" : "border-zinc-300 hover:border-zinc-900 dark:border-zinc-700",
+  );
+
+function Swatch({ name, hex, selected, onPick }: { name: string; hex: string; selected: boolean; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      aria-label={name}
+      title={name}
+      onClick={onPick}
+      className={cx(
+        "h-11 w-11 rounded-[9px] border-2 border-zinc-900 dark:border-zinc-500",
+        selected && "shadow-[0_0_0_2px_#fff,0_0_0_5px_#18181b] dark:shadow-[0_0_0_2px_#09090b,0_0_0_5px_#fff]",
+      )}
+      style={{ background: hex }}
+    />
+  );
+}
+
 /**
  * "Build it here. Watch the price move." Pick a product, type a message, and
  * the price is quoted live from the product's real retail matrix with the same
@@ -61,10 +76,12 @@ function Label({ children, htmlFor }: { children: React.ReactNode; htmlFor?: str
 export function PriceBuilder({ builder }: { builder: V2Builder }) {
   const kinds = (["tee", "sign", "banner"] as Kind[]).filter((k) => builder[k]);
   const [kind, setKind] = useState<Kind>(kinds[0] ?? "tee");
-  const [qty, setQty] = useState<Record<Kind, number>>({ tee: 12, sign: 10, banner: 1 });
-  const [message, setMessage] = useState<Record<Kind, string>>({ tee: PRODUCTS.tee.message, sign: PRODUCTS.sign.message, banner: PRODUCTS.banner.message });
+  const [qty, setQty] = useState<Record<Kind, number>>({ tee: 12, sign: 10, banner: 2 });
+  // One message for every product. null = nothing typed yet, so each product shows its own sample.
+  const [typed, setTyped] = useState<string | null>(null);
+  const [layout, setLayout] = useState<Layout>("Bar");
   const [graphic, setGraphic] = useState<Graphic>("Varsity");
-  const teeColors = builder.tee?.colors.length ? builder.tee.colors : [{ name: "Black", hex: "#141414", hex2: null, styles: [] }];
+  const teeColors = builder.tee?.colors.length ? builder.tee.colors : [{ name: "Black", hex: "#141414", hex2: null, styles: [], image: null, images: {} }];
   const [teeColor, setTeeColor] = useState(() => teeColors.find((c) => /black/i.test(c.name)) ?? teeColors[0]);
   const teeBands = builder.tee?.matrix.sizes.length ? builder.tee.matrix.sizes : [];
   const [band, setBand] = useState(teeBands[0] ?? "");
@@ -88,6 +105,8 @@ export function PriceBuilder({ builder }: { builder: V2Builder }) {
   if (!kinds.length || !current || !result) return null;
 
   const product = PRODUCTS[kind];
+  const message = typed ?? product.message;
+  const board = (kind === "banner" ? BANNER_SIZES : SIGN_SIZES)[kind === "banner" ? bannerSize : signSize];
   const stock = current.matrix.stocks[0];
   const designHref = designerLink(current.slug, result.cfg);
   const msgId = "v2-builder-message";
@@ -116,19 +135,18 @@ export function PriceBuilder({ builder }: { builder: V2Builder }) {
             />
             <div className="relative w-full">
               {kind === "tee" ? (
-                <div className="mx-auto w-[72%] max-w-[380px]">
-                  <TeeArt color={teeColor.hex} graphic={graphic} text={message.tee} label={`${prettyColor(teeColor.name)} T-shirt with a ${graphic} print that says ${message.tee || "your text"}`} />
+                <div className="mx-auto w-[78%]">
+                  <SizeLabel>Print up to 12 × 14 in</SizeLabel>
+                  <TeeArt colors={teeColors} color={teeColor} stock={stock ?? null} graphic={graphic} text={message} />
                 </div>
-              ) : kind === "sign" ? (
-                <BoardArt kind="sign" text={message.sign} color={boardColor.hex} widthIn={SIGN_SIZES[signSize].w} heightIn={SIGN_SIZES[signSize].h} scale={SIGN_SIZES[signSize].scale} />
               ) : (
-                <BoardArt kind="banner" text={message.banner} color={boardColor.hex} widthIn={BANNER_SIZES[bannerSize].w} heightIn={BANNER_SIZES[bannerSize].h} scale={BANNER_SIZES[bannerSize].scale} />
+                <BoardArt kind={kind} text={message} color={boardColor} layout={layout} widthIn={board.w} heightIn={board.h} label={kind === "sign" ? board.label : `${board.w} × ${board.h} in`} previewWidth={board.preview} />
               )}
             </div>
           </div>
 
           {/* Controls */}
-          <div className="flex min-w-0 flex-col gap-5 p-[clamp(24px,3vw,38px)] lg:border-l lg:border-zinc-200 lg:dark:border-zinc-800">
+          <div className="flex min-w-0 flex-col gap-5 p-[clamp(24px,3vw,38px)]">
             <div className="flex flex-wrap gap-x-8 gap-y-5">
               <div>
                 <Label>Product</Label>
@@ -152,72 +170,32 @@ export function PriceBuilder({ builder }: { builder: V2Builder }) {
               </div>
             </div>
 
-            {kind === "tee" && (
-              <>
-                <div>
-                  <Label>Graphic</Label>
-                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                    {GRAPHICS.map((g) => (
-                      <button
-                        key={g}
-                        type="button"
-                        aria-pressed={g === graphic}
-                        onClick={() => setGraphic(g)}
-                        className={cx(
-                          "rounded-[9px] border-2 bg-white p-[5px] pb-1.5 text-[13px] font-semibold leading-tight dark:bg-zinc-900",
-                          g === graphic ? "border-zinc-900 dark:border-white" : "border-zinc-300 hover:border-zinc-900 dark:border-zinc-700",
-                        )}
-                      >
-                        <GraphicThumb graphic={g} />
+            <div>
+              <Label>Graphic</Label>
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                {kind === "tee"
+                  ? GRAPHICS.map((g) => (
+                      <button key={g} type="button" aria-pressed={g === graphic} onClick={() => setGraphic(g)} className={graphicBtn(g === graphic)}>
+                        <GraphicThumb graphic={g} color={teeColor} />
                         {g}
                       </button>
+                    ))
+                  : LAYOUTS.map((l) => (
+                      <button key={l} type="button" aria-pressed={l === layout} onClick={() => setLayout(l)} className={graphicBtn(l === layout)}>
+                        <GraphicThumb layout={l} color={boardColor} ratio={board.h / board.w} />
+                        {l}
+                      </button>
                     ))}
-                  </div>
-                </div>
-                <div>
-                  <Label>Color: {prettyColor(teeColor.name)}</Label>
-                  <div className="flex flex-wrap gap-2.5">
-                    {teeColors.map((c) => (
-                      <button
-                        key={c.name}
-                        type="button"
-                        aria-pressed={c.name === teeColor.name}
-                        aria-label={prettyColor(c.name)}
-                        title={prettyColor(c.name)}
-                        onClick={() => setTeeColor(c)}
-                        className={cx(
-                          "h-11 w-11 rounded-[9px] border-2 border-zinc-900 dark:border-zinc-500",
-                          c.name === teeColor.name && "shadow-[0_0_0_2px_#fff,0_0_0_5px_#18181b] dark:shadow-[0_0_0_2px_#09090b,0_0_0_5px_#fff]",
-                        )}
-                        style={{ background: c.hex }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </>
-            )}
-
-            {kind !== "tee" && (
-              <div>
-                <Label>Preview color: {boardColor.name}</Label>
-                <div className="flex flex-wrap gap-2.5">
-                  {BOARD_COLORS.map((c) => (
-                    <button
-                      key={c.name}
-                      type="button"
-                      aria-pressed={c.name === boardColor.name}
-                      aria-label={c.name}
-                      onClick={() => setBoardColor(c)}
-                      className={cx(
-                        "h-11 w-11 rounded-[9px] border-2 border-zinc-900 dark:border-zinc-500",
-                        c.name === boardColor.name && "shadow-[0_0_0_2px_#fff,0_0_0_5px_#18181b] dark:shadow-[0_0_0_2px_#09090b,0_0_0_5px_#fff]",
-                      )}
-                      style={{ background: c.hex }}
-                    />
-                  ))}
-                </div>
               </div>
-            )}
+            </div>
+            <div>
+              <Label>Color: {kind === "tee" ? prettyColor(teeColor.name) : boardColor.name}</Label>
+              <div className="flex flex-wrap gap-2.5">
+                {kind === "tee"
+                  ? teeColors.map((c) => <Swatch key={c.name} name={prettyColor(c.name)} hex={c.hex} selected={c.name === teeColor.name} onPick={() => setTeeColor(c)} />)
+                  : BOARD_COLORS.map((c) => <Swatch key={c.name} name={c.name} hex={c.bg} selected={c.name === boardColor.name} onPick={() => setBoardColor(c)} />)}
+              </div>
+            </div>
 
             <div className="flex flex-wrap gap-5">
               <div className="min-w-0 flex-[1_1_190px]">
@@ -226,8 +204,8 @@ export function PriceBuilder({ builder }: { builder: V2Builder }) {
                   id={msgId}
                   type="text"
                   maxLength={26}
-                  value={message[kind]}
-                  onChange={(e) => setMessage((m) => ({ ...m, [kind]: e.target.value }))}
+                  value={message}
+                  onChange={(e) => setTyped(e.target.value)}
                   className="h-[46px] w-full rounded-[9px] border-2 border-zinc-300 bg-white px-3.5 text-base outline-none focus:border-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:focus:border-zinc-300"
                 />
               </div>

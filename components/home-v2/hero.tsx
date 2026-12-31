@@ -17,7 +17,7 @@ export type HeroSlide = {
   cta: { label: string; href: string };
 };
 
-const SLIDE_MS = 4500;
+const SLIDE_MS = 5000;
 
 /** Big headline on the left, a crossfading product slideshow on the right. */
 export function HeroV2({ slides }: { slides: HeroSlide[] }) {
@@ -111,7 +111,7 @@ export function HeroV2({ slides }: { slides: HeroSlide[] }) {
                     key={s.key}
                     type="button"
                     aria-pressed={i === index}
-                    onClick={() => setIndex(i)}
+                    onClick={() => { setIndex(i); setPaused(true); }}
                     className={cx(
                       "min-h-[44px] rounded-[9px] border-2 border-zinc-900 px-[15px] text-sm font-semibold text-zinc-900 transition-colors",
                       i === index ? "bg-[#a8ff00] shadow-[3px_3px_0_#18181b]" : "bg-white hover:bg-zinc-50",

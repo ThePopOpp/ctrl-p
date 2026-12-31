@@ -79,10 +79,10 @@ export const HERO_SLUGS = ["yard-signs", "business-cards", "vinyl-banners", "cus
 /** "I'm getting ready for…" picks. Merchandising only: names/photos/prices are live. */
 export const OCCASIONS: { key: string; label: string; slugs: string[]; cta: { label: string; href: string } }[] = [
   { key: "grand-opening", label: "A grand opening", slugs: ["event-tents", "flags", "vinyl-banners"], cta: { label: "Shop displays & tents", href: "/shop?category=displays" } },
-  { key: "open-house", label: "An open house", slugs: ["yard-signs", "a-frame-signs", "real-estate-rider-signs"], cta: { label: "Shop signs", href: "/shop?category=signage" } },
-  { key: "trade-show", label: "A trade show", slugs: ["retractable-banner-stands", "tension-fabric-display", "table-runners"], cta: { label: "Shop displays", href: "/shop?category=displays" } },
-  { key: "new-crew", label: "A new crew", slugs: ["custom-t-shirts", "custom-hats", "business-cards"], cta: { label: "Shop apparel & merch", href: "/shop?category=custom-merch" } },
-  { key: "storefront", label: "A busy storefront", slugs: ["perforated-window-film", "a-frame-signs", "aluminum-composite-signs"], cta: { label: "Shop window graphics", href: "/shop?category=window-graphics" } },
+  { key: "open-house", label: "An open house", slugs: ["real-estate-post-signs", "yard-signs", "business-cards"], cta: { label: "Shop signs", href: "/shop?category=signage" } },
+  { key: "trade-show", label: "A trade show", slugs: ["step-repeat-banner", "freestanding-seg-displays", "tablecloths"], cta: { label: "Shop displays", href: "/shop?category=displays" } },
+  { key: "new-crew", label: "A new crew", slugs: ["car-door-magnets", "custom-t-shirts", "custom-hats"], cta: { label: "Shop apparel & merch", href: "/shop?category=custom-merch" } },
+  { key: "storefront", label: "A busy storefront", slugs: ["a-frame-signs", "perforated-window-film", "teardrop-flags"], cta: { label: "Shop window graphics", href: "/shop?category=window-graphics" } },
 ];
 
 const BUILDER_SLUGS = { tee: "custom-t-shirts", sign: "yard-signs", banner: "vinyl-banners" } as const;

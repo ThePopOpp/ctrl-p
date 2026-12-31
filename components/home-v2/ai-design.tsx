@@ -1,31 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { cx, ghostBtn, keyBtn, wrap } from "@/components/home-v2/ui";
-import type { V2Style } from "@/lib/home/home-v2";
 
-const CYCLE_MS = 5000;
+/** One sign, changed twice in plain words. Cut-outs with no background: they sit right on the dark band. */
+const STEPS = [
+  { text: "Model home yard sign for The Lanterns, black and gold.", image: "/home-v2/ai-sign-black.webp", alt: "Black and gold Model Home Open yard sign" },
+  { text: "Same sign, but on a white background.", image: "/home-v2/ai-sign-white.webp", alt: "The same yard sign on white" },
+  { text: "Center the logo and show it from an angle.", image: "/home-v2/ai-sign-angle.webp", alt: "White yard sign with a centered logo, seen from an angle" },
+];
 
-/**
- * "Say it. See it. Print it." The examples are the shop's real design styles
- * (/templates): each chip is a style's own description and the picture is its
- * preview. Cycles on its own until someone picks one.
- */
-export function AiDesign({ styles }: { styles: V2Style[] }) {
+/** "Say it. See it. Print it." Three prompts; picking one shows its result. */
+export function AiDesign() {
   const [index, setIndex] = useState(0);
-  const [auto, setAuto] = useState(true);
-
-  useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setAuto(false);
-  }, []);
-  useEffect(() => {
-    if (!auto || styles.length < 2) return;
-    const t = setTimeout(() => setIndex((i) => (i + 1) % styles.length), CYCLE_MS);
-    return () => clearTimeout(t);
-  }, [auto, index, styles.length]);
-
   return (
     <section className="bg-[#0c100d] text-white">
       <div className={cx(wrap, "grid items-center gap-[clamp(36px,5vw,80px)] py-[clamp(52px,5.6vw,80px)] lg:grid-cols-2")}>
@@ -38,57 +27,41 @@ export function AiDesign({ styles }: { styles: V2Style[] }) {
           <p className="mb-7 mt-5 max-w-[30em] text-lg text-zinc-300">
             No designer? Describe what you need and our AI design tool draws it, ready for print. Then ask for changes in plain words.
           </p>
-          {styles.length > 0 && (
-            <div className="flex flex-col gap-2.5" role="group" aria-label="Example styles">
-              {styles.map((s, i) => (
-                <button
-                  key={s.slug}
-                  type="button"
-                  aria-pressed={i === index}
-                  onClick={() => {
-                    setIndex(i);
-                    setAuto(false);
-                  }}
-                  className={cx(
-                    "min-h-[58px] rounded-xl border-2 px-[18px] py-3.5 text-left text-base font-medium leading-snug transition-colors",
-                    i === index ? "border-[#a8ff00] bg-[#a8ff00] text-zinc-900" : "border-zinc-700 bg-transparent text-white hover:border-zinc-400",
-                  )}
-                >
-                  “{s.look}.”
-                  <span className={cx("mt-0.5 block text-[13px] font-semibold", i === index ? "text-zinc-700" : "text-zinc-400")}>{s.name} style</span>
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="flex flex-col gap-2.5" role="group" aria-label="Example prompts">
+            {STEPS.map((s, i) => (
+              <button
+                key={s.image}
+                type="button"
+                aria-pressed={i === index}
+                onClick={() => setIndex(i)}
+                className={cx(
+                  "min-h-[58px] rounded-xl border-2 px-[18px] py-3.5 text-left text-base font-medium leading-snug transition-colors",
+                  i === index ? "border-[#a8ff00] bg-[#a8ff00] text-zinc-900" : "border-zinc-700 bg-transparent text-white hover:border-zinc-400",
+                )}
+              >
+                “{s.text}”
+              </button>
+            ))}
+          </div>
           <div className="mt-[30px] flex flex-wrap gap-x-4 gap-y-3.5">
             <a href="/designer.html?ai=1" className={keyBtn(true)}>Create my design</a>
             <Link href="/contact" className={ghostBtn(true)}>Hire a designer</Link>
           </div>
         </div>
-
-        {styles.length > 0 && (
-          <div className="relative aspect-[10/9] min-w-0 overflow-hidden rounded-2xl bg-zinc-900">
-            {styles.map((s, i) => (
-              // eslint-disable-next-line @next/next/no-img-element -- remote style previews
-              <img
-                key={s.slug}
-                src={s.image}
-                alt={`${s.name} style example`}
-                aria-hidden={i !== index}
-                loading="lazy"
-                className={cx("absolute inset-0 h-full w-full object-contain transition-opacity duration-700", i === index ? "opacity-100" : "opacity-0")}
-              />
-            ))}
-            {styles[index]?.href && (
-              <a
-                href={styles[index].href!}
-                className="absolute bottom-3.5 left-3.5 rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-zinc-900 hover:bg-[#a8ff00]"
-              >
-                Start with {styles[index].name}
-              </a>
-            )}
-          </div>
-        )}
+        {/* No panel, border or background here: the band itself is the backdrop. */}
+        <div className="relative aspect-[10/9] min-w-0">
+          {STEPS.map((s, i) => (
+            // eslint-disable-next-line @next/next/no-img-element -- local cut-outs
+            <img
+              key={s.image}
+              src={s.image}
+              alt={s.alt}
+              aria-hidden={i !== index}
+              loading="lazy"
+              className={cx("absolute inset-0 h-full w-full object-contain transition-opacity duration-700", i === index ? "opacity-100" : "opacity-0")}
+            />
+          ))}
+        </div>
       </div>
     </section>
   );
