@@ -1,224 +1,177 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Download, MessageSquare, Package, RotateCcw } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronRight, ExternalLink, FileText, Package, Search } from "lucide-react";
 
+import {
+  ORDER_DATE_FILTERS,
+  ORDER_STATUS_FILTERS,
+  filterOrders,
+  orderProgress,
+  orderRef,
+  type OrderDateFilter,
+  type OrderStatusFilter,
+} from "@/lib/customer-dashboard/orders";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ReorderButton } from "@/components/dashboard/customer-reorder";
 import {
   CustomerShell,
   EmptyState,
+  PageHeader,
   StatusBadge,
   amount,
   fmtDate,
-  human,
-  useCustomerSession,
+  useCustomerPage,
 } from "@/components/dashboard/customer-shell";
 
 export function CustomerOrders() {
-  const { data, state, errorMessage, theme, setTheme, messages, setMessages, bookings, getToken, signOut } = useCustomerSession();
+  const { data, getToken, shellProps } = useCustomerPage("Orders");
   const [query, setQuery] = useState("");
-  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
-  const notifRef = useRef<HTMLDivElement>(null);
-  const [notifOpen, setNotifOpen] = useState(false);
+  const [status, setStatus] = useState<OrderStatusFilter>("all");
+  const [date, setDate] = useState<OrderDateFilter>("all");
 
-  async function openNotifications() {
-    setNotifOpen((o) => !o);
-    const unread = messages.filter((m) => !m.read_at && m.direction === "outbound");
-    if (!unread.length) return;
-    setMessages((prev) => prev.map((m) => (!m.read_at && m.direction === "outbound" ? { ...m, read_at: new Date().toISOString() } : m)));
-    const token = await getToken();
-    if (!token) return;
-    await fetch("/api/dashboard/customer/notifications/read", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify({ ids: unread.map((m) => m.id) }),
-    }).catch(() => null);
-  }
+  // Deep links: /dashboard/customer/orders?status=active
+  useEffect(() => {
+    const s = new URLSearchParams(window.location.search).get("status");
+    if (s && ORDER_STATUS_FILTERS.some((f) => f.value === s)) setStatus(s as OrderStatusFilter);
+  }, []);
 
   const orders = data?.orders ?? [];
   const orderItems = data?.orderItems ?? [];
   const payments = data?.payments ?? [];
-  const shipments = data?.shipments ?? [];
-
-  const upcomingBookings = bookings.filter((b) => new Date(b.start_time) >= new Date());
-  const unreadMessages = messages.filter((m) => !m.read_at && m.direction === "outbound");
 
   const itemsByOrder = useMemo(() => {
     const map = new Map<string, typeof orderItems>();
-    for (const item of orderItems) {
-      const list = map.get(item.order_id) ?? [];
-      list.push(item);
-      map.set(item.order_id, list);
-    }
+    for (const item of orderItems) map.set(item.order_id, [...(map.get(item.order_id) ?? []), item]);
     return map;
   }, [orderItems]);
 
-  const visibleOrders = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return orders.filter((o) =>
-      !needle || [o.order_number, o.status, o.production_status, o.payment_status].some((v) => String(v || "").toLowerCase().includes(needle))
-    );
-  }, [orders, query]);
+  const visible = useMemo(
+    () => filterOrders(orders, {
+      status,
+      date,
+      query,
+      extraText: (o) => (itemsByOrder.get(o.id) ?? []).map((i) => `${i.products?.name ?? ""} ${i.products?.category ?? ""}`).join(" "),
+    }),
+    [orders, status, date, query, itemsByOrder],
+  );
 
-  function openComposeForOrder(orderId: string, subject: string, body?: string) {
-    const params = new URLSearchParams({ orderId, subject });
-    if (body) params.set("body", body);
-    window.location.href = `/dashboard/customer/messages?${params.toString()}`;
-  }
+  const filtered = status !== "all" || date !== "all" || query.trim() !== "";
 
   return (
-    <CustomerShell
-      profile={data?.profile}
-      unreadCount={unreadMessages.length}
-      upcomingBookingsCount={upcomingBookings.length}
-      theme={theme}
-      onThemeChange={() => setTheme(theme === "dark" ? "light" : "dark")}
-      onSignOut={signOut}
-      activePage="Orders"
-      state={state}
-      errorMessage={errorMessage}
-      messages={messages}
-      onOpenNotifications={openNotifications}
-      notifOpen={notifOpen}
-      notifRef={notifRef}
-      onCloseNotif={() => setNotifOpen(false)}
-      searchQuery={query}
-      onSearchChange={setQuery}
-      searchPlaceholder="Search orders, status..."
-    >
+    <CustomerShell {...shellProps} searchQuery={query} onSearchChange={setQuery} searchPlaceholder="Search orders, products, status...">
       {data && (
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <CardTitle className="text-base">Orders</CardTitle>
-                <CardDescription>Click any row to see line items and details.</CardDescription>
-              </div>
-              <Button variant="outline" size="sm" asChild>
-                <a href="/dashboard/customer">← Overview</a>
-              </Button>
+        <>
+          <PageHeader
+            title="Orders"
+            description="Track production, approve proofs, download invoices, and reorder past jobs."
+            actions={<Button variant="outline" asChild><a href="/shop">Start a new order</a></Button>}
+          />
+
+          <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative md:hidden">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input className="pl-9" placeholder="Search orders..." value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search orders" />
             </div>
-          </CardHeader>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-6 pl-4" />
-                  <TableHead>Order</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Payment</TableHead>
-                  <TableHead className="hidden md:table-cell">Production</TableHead>
-                  <TableHead className="hidden sm:table-cell">Due</TableHead>
-                  <TableHead className="pr-4 text-right">Total</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visibleOrders.map((order) => {
-                  const isExpanded = expandedOrderId === order.id;
-                  const items = itemsByOrder.get(order.id) ?? [];
-                  return (
-                    <>
-                      <TableRow
-                        key={order.id}
-                        className="cursor-pointer hover:bg-accent/40"
-                        onClick={() => setExpandedOrderId(isExpanded ? null : order.id)}
-                      >
-                        <TableCell className="pl-4 text-muted-foreground">
-                          {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                        </TableCell>
-                        <TableCell className="font-mono text-xs font-medium">#{order.order_number || order.id.slice(0, 8)}</TableCell>
-                        <TableCell><StatusBadge value={order.status} /></TableCell>
-                        <TableCell><StatusBadge value={order.payment_status} /></TableCell>
-                        <TableCell className="hidden md:table-cell text-sm text-muted-foreground">{human(order.production_status)}</TableCell>
-                        <TableCell className="hidden sm:table-cell text-sm text-muted-foreground">{fmtDate(order.due_at)}</TableCell>
-                        <TableCell className="pr-4 text-right font-semibold">{amount(order.total)}</TableCell>
-                      </TableRow>
-                      {isExpanded && (
-                        <TableRow key={`${order.id}-detail`} className="bg-muted/30 hover:bg-muted/30">
-                          <TableCell colSpan={7} className="px-4 pb-4 pt-2">
-                            {items.length > 0 && (
-                              <div className="mb-3">
-                                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Items</div>
-                                <div className="space-y-1.5">
-                                  {items.map((item) => (
-                                    <div key={item.id} className="flex items-center justify-between gap-3 rounded-md border bg-background/60 px-3 py-2 text-sm">
-                                      <div className="flex items-center gap-2">
-                                        <Package className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                                        <span className="font-medium">{item.products?.name || "Item"}</span>
-                                        {item.products?.category && <span className="text-xs text-muted-foreground">· {item.products.category}</span>}
-                                      </div>
-                                      <div className="flex items-center gap-4">
-                                        <span className="text-muted-foreground">×{item.quantity ?? 1}</span>
-                                        <span>{amount(item.line_total ?? (Number(item.unit_price || 0) * Number(item.quantity || 1)))}</span>
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                            <div className="grid gap-3 sm:grid-cols-2">
-                              <div>
-                                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Order details</div>
-                                <div className="space-y-1 text-sm">
-                                  <div className="flex justify-between"><span className="text-muted-foreground">Placed</span><span>{fmtDate(order.created_at)}</span></div>
-                                  <div className="flex justify-between"><span className="text-muted-foreground">Est. completion</span><span>{fmtDate(order.due_at)}</span></div>
-                                  <div className="flex justify-between"><span className="text-muted-foreground">Production</span><span>{human(order.production_status)}</span></div>
-                                  <div className="flex justify-between">
-                                    <span className="text-muted-foreground">Shipping</span>
-                                    <span>{shipments.find((s) => s.order_id === order.id) ? human(shipments.find((s) => s.order_id === order.id)!.status || "pending") : "Not shipped"}</span>
-                                  </div>
-                                  {Number((order as unknown as Record<string, unknown>).discount_amount || 0) > 0 && (
-                                    <>
-                                      <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{amount((order as unknown as Record<string, unknown>).subtotal as number | string | null | undefined)}</span></div>
-                                      <div className="flex justify-between text-emerald-600 dark:text-emerald-400"><span>Discount</span><span>-{amount((order as unknown as Record<string, unknown>).discount_amount as number | string | null | undefined)}</span></div>
-                                    </>
-                                  )}
-                                </div>
-                              </div>
-                              {order.customer_notes && (
-                                <div>
-                                  <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Notes</div>
-                                  <div className="rounded-md border bg-background/60 px-3 py-2 text-sm text-muted-foreground">{order.customer_notes}</div>
-                                </div>
-                              )}
-                            </div>
-                            <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
-                              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => openComposeForOrder(order.id, `Question about order #${order.order_number || order.id.slice(0, 8)}`)}>
-                                <MessageSquare className="h-3.5 w-3.5" />Message support
-                              </Button>
-                              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => openComposeForOrder(order.id, `Reorder request — #${order.order_number || order.id.slice(0, 8)}`, `Hi, I'd like to reorder #${order.order_number || order.id.slice(0, 8)}. Please confirm availability and pricing.`)}>
-                                <RotateCcw className="h-3.5 w-3.5" />Request reorder
-                              </Button>
-                              {(() => {
-                                const pmt = payments.find((p) => p.order_id === order.id && p.payment_link_url);
-                                return pmt ? (
-                                  <Button size="sm" variant="outline" className="gap-1.5" asChild>
-                                    <a href={pmt.payment_link_url!} target="_blank" rel="noreferrer"><Download className="h-3.5 w-3.5" />Receipt</a>
-                                  </Button>
-                                ) : null;
-                              })()}
-                            </div>
-                          </TableCell>
-                        </TableRow>
+            <Select value={status} onValueChange={(v) => setStatus(v as OrderStatusFilter)}>
+              <SelectTrigger className="sm:w-48" aria-label="Filter by status"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {ORDER_STATUS_FILTERS.map((f) => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={date} onValueChange={(v) => setDate(v as OrderDateFilter)}>
+              <SelectTrigger className="sm:w-44" aria-label="Filter by date"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {ORDER_DATE_FILTERS.map((f) => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <div className="text-xs text-muted-foreground sm:ml-auto">
+              {visible.length} of {orders.length} order{orders.length === 1 ? "" : "s"}
+              {filtered && (
+                <button type="button" className="ml-2 text-primary hover:underline" onClick={() => { setStatus("all"); setDate("all"); setQuery(""); }}>Clear filters</button>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {visible.map((order) => {
+              const items = itemsByOrder.get(order.id) ?? [];
+              const progress = orderProgress(order);
+              const due = payments.find((p) => p.order_id === order.id && p.payment_link_url && !["paid", "refunded", "canceled", "failed"].includes(String(p.status)));
+              const href = `/dashboard/customer/orders/${order.id}`;
+              const isQuote = progress.state === "quote";
+              return (
+                <Card key={order.id} className="transition-colors hover:border-primary/30">
+                  <CardContent className="p-4">
+                    <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                      <a href={href} className="min-w-0 flex-1 group">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-semibold group-hover:text-primary">{orderRef(order)}</span>
+                          <StatusBadge value={order.status} />
+                          {order.payment_status && order.payment_status !== "unpaid" && <StatusBadge value={order.payment_status} />}
+                        </div>
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          Placed {fmtDate(order.created_at)}
+                          {order.due_at && <> · Est. ready {fmtDate(order.due_at)}</>}
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {items.slice(0, 3).map((item) => (
+                            <span key={item.id} className="inline-flex items-center gap-1 rounded-md border bg-background/60 px-2 py-0.5 text-xs">
+                              <Package className="h-3 w-3 text-muted-foreground" />
+                              {item.products?.name || "Item"} <span className="text-muted-foreground">×{item.quantity ?? 1}</span>
+                            </span>
+                          ))}
+                          {items.length > 3 && <span className="text-xs text-muted-foreground">+{items.length - 3} more</span>}
+                        </div>
+                      </a>
+                      <div className="flex shrink-0 items-center gap-3 md:flex-col md:items-end">
+                        <div className="text-lg font-semibold">{amount(order.total)}</div>
+                        <a href={href} className="inline-flex items-center text-xs text-primary hover:underline md:order-last">
+                          Details <ChevronRight className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </div>
+
+                    {progress.state !== "cancelled" && (
+                      <div className="mt-3">
+                        <div className="mb-1 flex justify-between text-[11px] text-muted-foreground">
+                          <span>{progress.label}</span>
+                          <span>{progress.percent}%</span>
+                        </div>
+                        <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100} aria-label={`${orderRef(order)} progress`}>
+                          <div className={cn("h-full rounded-full", progress.state === "done" ? "bg-emerald-500" : "bg-primary")} style={{ width: `${progress.percent}%` }} />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
+                      {due && (
+                        <Button size="sm" asChild>
+                          <a href={due.payment_link_url!} target="_blank" rel="noreferrer">Pay {amount(due.balance_due ?? due.amount)} <ExternalLink className="h-3 w-3" /></a>
+                        </Button>
                       )}
-                    </>
-                  );
-                })}
-                {!visibleOrders.length && (
-                  <TableRow>
-                    <TableCell colSpan={7} className="p-6 text-center text-muted-foreground">
-                      {query ? "No orders match your search." : "No orders yet."}
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+                      {isQuote ? (
+                        <Button size="sm" variant="outline" asChild>
+                          <a href={`/api/quotes/${order.id}/document`} target="_blank" rel="noreferrer"><FileText className="h-3.5 w-3.5" />View quote</a>
+                        </Button>
+                      ) : (
+                        <ReorderButton orderId={order.id} orderRef={orderRef(order)} getToken={getToken} />
+                      )}
+                      <Button size="sm" variant="ghost" asChild><a href={href}>Track order</a></Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+            {!visible.length && (
+              <EmptyState text={orders.length ? "No orders match these filters." : "You haven't placed any orders yet. Browse the shop or start a design to get going."} />
+            )}
+          </div>
+        </>
       )}
     </CustomerShell>
   );

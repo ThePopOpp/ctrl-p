@@ -209,7 +209,7 @@ export function CustomerArtworkPage() {
                 <div className="space-y-2">
                   {proofs.map((proof) => {
                     const approved = !!proof.customer_approved_at || proof.status === "approved";
-                    const revisionRequested = proof.status === "revision_requested";
+                    const revisionRequested = proof.status === "needs_changes" || proof.status === "revision_requested";
                     const busy = proofBusy.has(proof.id);
                     const isRevising = proofRevisionId === proof.id;
                     return (

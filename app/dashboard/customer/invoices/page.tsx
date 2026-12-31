@@ -1,5 +1,6 @@
-import { CustomerInvoices } from "@/components/dashboard/customer-invoices";
+import { redirect } from "next/navigation";
 
+// Invoices moved into Payments; keep old links working.
 export default function Page() {
-  return <CustomerInvoices />;
+  redirect("/dashboard/customer/payments");
 }

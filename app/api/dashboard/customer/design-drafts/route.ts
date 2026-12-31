@@ -189,6 +189,17 @@ export async function DELETE(request: Request) {
   const id = url.searchParams.get("id");
   if (!id) return jsonError("Design draft id is required.");
 
+  // A design on an order is the artwork the customer paid for: keep it.
+  const existing = await verified.adminClient
+    .from("design_drafts")
+    .select("status")
+    .eq("id", id)
+    .eq("user_id", verified.actorId)
+    .maybeSingle();
+  if (existing.data && ["ordered", "in_production"].includes(String(existing.data.status))) {
+    return jsonError("This design is on an order and can't be deleted.", 409);
+  }
+
   const result = await verified.adminClient
     .from("design_drafts")
     .delete()

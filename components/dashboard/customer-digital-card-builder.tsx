@@ -19,6 +19,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { customerNavItems as sharedCustomerNavItems } from "@/components/dashboard/customer-shell";
 
 type DigitalCardLink = {
   id?: string;
@@ -120,18 +121,8 @@ type CardData = {
 
 const linkTypes = ["website", "social", "phone", "email", "sms", "map", "booking", "payment", "download", "video", "review", "custom"];
 const sectionTypes = ["profile_logo", "profile_photo", "profile_name", "profile_bio", "profile_header", "quick_actions", "links", "lead_capture", "video", "qr_code", "nfc", "gallery", "scratch_card", "punch_card", "loyalty_card", "custom"];
-const customerNavItems = [
-  { label: "Overview", icon: Home, href: "/dashboard/customer" },
-  { label: "Profile", icon: UserCircle, href: "/dashboard/customer/profile" },
-  { label: "Orders", icon: Box, href: "/dashboard/customer#orders" },
-  { label: "Invoices", icon: CreditCard, href: "/dashboard/customer#invoices" },
-  { label: "Artwork", icon: FileCheck2, href: "/dashboard/customer#artwork" },
-  { label: "My Products", icon: IdCard, href: "/dashboard/customer/manage-products" },
-  { label: "Analytics", icon: BarChart3, href: "/dashboard/customer/analytics" },
-  { label: "Messages", icon: MessageSquare, href: "/dashboard/customer#messages" },
-  { label: "Shipping", icon: Truck, href: "/dashboard/customer#shipping" },
-  { label: "Settings", icon: Settings, href: "/dashboard/customer/settings" },
-];
+// Shared with every customer dashboard page (components/dashboard/customer-shell.tsx).
+const customerNavItems = sharedCustomerNavItems;
 const previewModes = [
   { value: "mobile", label: "Mobile", width: 340, icon: Smartphone },
   { value: "tablet", label: "Tablet", width: 620, icon: Tablet },
@@ -986,7 +977,7 @@ export function CustomerDigitalCardBuilder({ cardId }: { cardId?: string }) {
           <img src="/logos/logo-light-lime.svg" alt="ControlP.io" className="h-auto w-[125px] dark:hidden" />
           <img src="/logos/logo-darkgreen-lime.svg" alt="ControlP.io" className="hidden h-auto w-[125px] dark:block" />
         </a>
-        <nav className="space-y-1">
+        <nav className="max-h-[calc(100vh-190px)] space-y-1 overflow-y-auto">
           {customerNavItems.map(({ label, icon: Icon, href }) => (
             <Nav key={label} href={href} icon={<Icon className="h-4 w-4" />} label={label} active={label === "My Products"} />
           ))}

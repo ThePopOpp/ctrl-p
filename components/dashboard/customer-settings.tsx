@@ -1,18 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import {
-  Bell, Box, BarChart3, CalendarClock, CreditCard, ExternalLink, FileCheck2,
-  Mail, MessageSquare, Package, ShieldCheck, Truck, UserCircle,
-} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Bell, KeyRound, Loader2, LogOut, Monitor, ShieldCheck, Trash2 } from "lucide-react";
 
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
-import { useCustomerSession, CustomerShell } from "@/components/dashboard/customer-shell";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
+import { Textarea } from "@/components/ui/textarea";
+import { CustomerShell, PageHeader, customerFetch, fmtDate, useCustomerPage } from "@/components/dashboard/customer-shell";
 
 type NotifPrefs = {
   email_orders: boolean;
@@ -36,401 +34,346 @@ const NOTIF_DEFAULTS: NotifPrefs = {
   sms_urgent: false,
 };
 
-function loadPrefs(): NotifPrefs {
+const LOCAL_KEY = "controlp_notif_prefs";
+
+const EMAIL_OPTIONS: { key: keyof NotifPrefs; label: string; description: string }[] = [
+  { key: "email_orders", label: "Order updates", description: "Status changes and production milestones" },
+  { key: "email_proofs", label: "Proofs", description: "When a proof is ready for your review" },
+  { key: "email_invoices", label: "Invoices & receipts", description: "Payment due reminders and confirmations" },
+  { key: "email_shipping", label: "Shipping", description: "Tracking and delivery notices" },
+  { key: "email_marketing", label: "News & offers", description: "New products, promotions and tips" },
+];
+
+const SMS_OPTIONS: { key: keyof NotifPrefs; label: string; description: string }[] = [
+  { key: "sms_orders", label: "Order updates", description: "Status changes by text" },
+  { key: "sms_proofs", label: "Proof alerts", description: "Text when a proof is ready" },
+  { key: "sms_urgent", label: "Urgent only", description: "Only when we need you to act" },
+];
+
+function readLocal(): NotifPrefs {
   try {
-    const raw = window.localStorage.getItem("controlp_notif_prefs");
+    const raw = window.localStorage.getItem(LOCAL_KEY);
     return raw ? { ...NOTIF_DEFAULTS, ...JSON.parse(raw) } : { ...NOTIF_DEFAULTS };
   } catch {
     return { ...NOTIF_DEFAULTS };
   }
 }
 
-function savePrefs(prefs: NotifPrefs) {
-  window.localStorage.setItem("controlp_notif_prefs", JSON.stringify(prefs));
-}
-
 export function CustomerSettings() {
-  const { data, state, errorMessage, theme, setTheme, messages, setMessages, bookings, signOut } = useCustomerSession();
+  const { data, theme, setTheme, getToken, signOut, shellProps } = useCustomerPage("Settings");
   const profile = data?.profile ?? null;
-  const unreadCount = messages.filter((m) => !m.read_at && m.direction === "outbound").length;
-  const upcomingBookingsCount = bookings.filter((b) => new Date(b.start_time) >= new Date()).length;
 
-  const [notifPrefs, setNotifPrefs] = useState<NotifPrefs>(NOTIF_DEFAULTS);
-  const [notifSaved, setNotifSaved] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
-  const [deactivateConfirm, setDeactivateConfirm] = useState(false);
-  const [toast, setToast] = useState("");
-  const [notifOpen, setNotifOpen] = useState(false);
-  const notifRef = useRef<HTMLDivElement | null>(null);
+  const [prefs, setPrefs] = useState<NotifPrefs>(NOTIF_DEFAULTS);
+  const [prefsStored, setPrefsStored] = useState<boolean | null>(null);
+  const [prefsDirty, setPrefsDirty] = useState(false);
+  const [prefsSaving, setPrefsSaving] = useState(false);
+  const [deletionRequestedAt, setDeletionRequestedAt] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+
+  function flash(text: string, tone: "ok" | "error" = "ok") {
+    setToast({ tone, text });
+    window.setTimeout(() => setToast(null), 4500);
+  }
 
   useEffect(() => {
-    setNotifPrefs(loadPrefs());
-  }, []);
-
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
-        setNotifOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, []);
-
-  function openNotifications() {
-    setMessages((prev) =>
-      prev.map((m) => (m.direction === "outbound" && !m.read_at ? { ...m, read_at: new Date().toISOString() } : m)),
-    );
-    setNotifOpen((prev) => !prev);
-  }
-
-  function handleThemeChange() {
-    const next = theme === "dark" ? "light" : "dark";
-    setTheme(next);
-    showToast("Appearance preference saved.");
-  }
-
-  function toggleNotif(key: keyof NotifPrefs) {
-    setNotifPrefs((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
-      savePrefs(next);
-      return next;
-    });
-    setNotifSaved(false);
-  }
-
-  function saveNotifications() {
-    savePrefs(notifPrefs);
-    setNotifSaved(true);
-    showToast("Notification preferences saved.");
-  }
-
-  async function sendPasswordReset() {
-    if (!profile?.email) return;
-    const db = getSupabaseBrowserClient();
-    if (!db) return;
-    const { error } = await db.auth.resetPasswordForEmail(profile.email, {
-      redirectTo: `${window.location.origin}/dashboard/customer/settings`,
-    });
-    if (error) {
-      showToast(error.message);
-    } else {
-      setResetSent(true);
-      showToast("Password reset email sent to " + profile.email);
-    }
-  }
-
-  async function requestDeactivation() {
-    if (!profile?.email) return;
-    try {
-      const db = getSupabaseBrowserClient();
-      const session = db ? (await db.auth.getSession()).data.session : null;
-      if (!session?.access_token) return;
-      await fetch("/api/dashboard/customer/messages/send", {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${session.access_token}` },
-        body: JSON.stringify({
-          subject: "Account deactivation request",
-          body: `I would like to request deactivation of my account (${profile.email}). Please confirm when this has been processed.`,
-        }),
+    if (!data) return;
+    customerFetch<{ stored: boolean; preferences: Partial<NotifPrefs> | null; deletion_requested_at: string | null }>(getToken, "/api/dashboard/customer/preferences")
+      .then((res) => {
+        setPrefsStored(res.stored);
+        setPrefs(res.stored && res.preferences ? { ...NOTIF_DEFAULTS, ...res.preferences } : readLocal());
+        setDeletionRequestedAt(res.deletion_requested_at);
+      })
+      .catch(() => {
+        setPrefsStored(false);
+        setPrefs(readLocal());
       });
-      setDeactivateConfirm(false);
-      showToast("Deactivation request sent to support. We'll confirm within 1-2 business days.");
-    } catch {
-      showToast("Could not send request. Please email support directly.");
-    }
+  }, [data, getToken]);
+
+  function toggle(key: keyof NotifPrefs) {
+    setPrefs((p) => ({ ...p, [key]: !p[key] }));
+    setPrefsDirty(true);
   }
 
-  function showToast(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast(""), 4000);
+  async function savePrefs() {
+    setPrefsSaving(true);
+    try {
+      window.localStorage.setItem(LOCAL_KEY, JSON.stringify(prefs));
+      const res = await customerFetch<{ stored: boolean }>(getToken, "/api/dashboard/customer/preferences", { method: "PUT", body: JSON.stringify({ preferences: prefs }) });
+      setPrefsStored(res.stored);
+      setPrefsDirty(false);
+      flash(res.stored ? "Notification preferences saved." : "Saved on this device.");
+    } catch (e) {
+      flash(e instanceof Error ? e.message : "Could not save your preferences.", "error");
+    } finally {
+      setPrefsSaving(false);
+    }
   }
 
   return (
-    <CustomerShell
-      profile={profile}
-      unreadCount={unreadCount}
-      upcomingBookingsCount={upcomingBookingsCount}
-      theme={theme}
-      onThemeChange={handleThemeChange}
-      onSignOut={signOut}
-      activePage="Settings"
-      state={state}
-      errorMessage={errorMessage}
-      messages={messages}
-      onOpenNotifications={openNotifications}
-      notifOpen={notifOpen}
-      notifRef={notifRef}
-      onCloseNotif={() => setNotifOpen(false)}
-    >
+    <CustomerShell {...shellProps}>
       {toast && (
-        <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl border bg-card px-5 py-3 text-sm shadow-xl">
-          {toast}
+        <div role="status" className={cn("fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl border bg-card px-5 py-3 text-sm shadow-xl", toast.tone === "error" && "border-red-500/40 text-red-700 dark:text-red-300")}>
+          {toast.text}
         </div>
       )}
+      {data && profile && (
+        <>
+          <PageHeader title="Settings" description="Notifications, security and account options." actions={<Button variant="outline" asChild><a href="/dashboard/customer/profile">Edit profile</a></Button>} />
 
-      <div className="space-y-5">
-        <section className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-          <div>
-            <h1 className="text-[25px] font-semibold tracking-tight">Settings</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Manage your account preferences, notifications, and security settings.</p>
-          </div>
-        </section>
-
-        {/* Profile + Appearance side-by-side */}
-        <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
-          <Card>
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <CardTitle className="flex items-center gap-2 text-base"><UserCircle className="h-4 w-4 text-primary" />Profile & Identity</CardTitle>
-                  <CardDescription>Your name, contact details, and profile photo used across orders, invoices, and proofs.</CardDescription>
-                </div>
-                <Button size="sm" asChild><a href="/dashboard/customer/profile">Edit profile</a></Button>
-              </div>
-            </CardHeader>
-            <CardContent>
-              {profile ? (
-                <div className="flex items-center gap-4">
-                  {profile.profile_photo_url
-                    ? <img className="h-14 w-14 shrink-0 rounded-2xl border object-cover" src={profile.profile_photo_url} alt="" />
-                    : <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-primary text-lg font-bold text-primary-foreground">{(profile.full_name || profile.email || "C").slice(0, 1).toUpperCase()}</div>
-                  }
-                  <div className="min-w-0 space-y-1">
-                    <div className="font-semibold">{profile.full_name || "Name not set"}</div>
-                    <div className="text-sm text-muted-foreground">{profile.company || "No company"}</div>
-                    <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
-                      <span className="flex items-center gap-1"><Mail className="h-3 w-3" />{profile.email || "No email"}</span>
-                      <span className="flex items-center gap-1"><Package className="h-3 w-3" />{profile.phone || "No phone"}</span>
-                    </div>
+          <div className="space-y-4">
+            {/* Notifications */}
+            <Card>
+              <CardHeader className="pb-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <CardTitle className="flex items-center gap-2 text-base"><Bell className="h-4 w-4 text-primary" />Notifications</CardTitle>
+                    <CardDescription>
+                      Choose what we send you. Messages about an order you need to act on (like a failed payment) are always sent.
+                      {prefsStored === false && " These choices are saved on this device for now."}
+                    </CardDescription>
                   </div>
+                  <Button size="sm" onClick={savePrefs} disabled={!prefsDirty || prefsSaving}>
+                    {prefsSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{prefsDirty ? "Save" : "Saved"}
+                  </Button>
                 </div>
-              ) : (
-                <div className="text-sm text-muted-foreground">Loading profile...</div>
-              )}
-            </CardContent>
-          </Card>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                {prefsStored === null ? (
+                  <div className="h-24 animate-pulse rounded-lg bg-muted/60" />
+                ) : (
+                  <>
+                    <PrefGroup title="Email" options={EMAIL_OPTIONS} prefs={prefs} onToggle={toggle} />
+                    <PrefGroup title="Text messages" options={SMS_OPTIONS} prefs={prefs} onToggle={toggle} disabled={!profile.phone} />
+                    {!profile.phone && (
+                      <p className="text-xs text-amber-600 dark:text-amber-400">
+                        Add a phone number to your <a href="/dashboard/customer/profile" className="underline">profile</a> to get text updates.
+                      </p>
+                    )}
+                  </>
+                )}
+              </CardContent>
+            </Card>
 
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Appearance</CardTitle>
-              <CardDescription>Controls how the dashboard looks on this device.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <label className="space-y-1 text-sm font-medium">
-                <span className="text-muted-foreground">Theme</span>
-                <Select value={theme} onValueChange={(v) => { setTheme(v as "light" | "dark"); showToast("Appearance preference saved."); }}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+            <SecurityCard email={profile.email} onSignOut={signOut} flash={flash} />
+
+            {/* Appearance */}
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base"><Monitor className="h-4 w-4 text-primary" />Appearance</CardTitle>
+                <CardDescription>How the dashboard looks on this device.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Select value={theme} onValueChange={(v) => setTheme(v as "light" | "dark")}>
+                  <SelectTrigger className="w-40" aria-label="Theme"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="dark">Dark</SelectItem>
                     <SelectItem value="light">Light</SelectItem>
                   </SelectContent>
                 </Select>
-              </label>
-            </CardContent>
-          </Card>
-        </div>
+              </CardContent>
+            </Card>
 
-        {/* Notification preferences */}
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <CardTitle className="flex items-center gap-2 text-base"><Bell className="h-4 w-4 text-primary" />Notification Preferences</CardTitle>
-                <CardDescription>Choose which updates you receive by email and SMS. Preferences are saved to this device and sent to the support team.</CardDescription>
-              </div>
-              <Button size="sm" variant={notifSaved ? "outline" : "default"} onClick={saveNotifications}>
-                {notifSaved ? "Saved" : "Save"}
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div>
-              <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Email notifications</div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {([
-                  { key: "email_orders" as const, label: "Order updates", description: "Status changes, production milestones" },
-                  { key: "email_proofs" as const, label: "Proof approvals", description: "New proofs ready for review" },
-                  { key: "email_invoices" as const, label: "Invoice reminders", description: "Payment due and confirmation" },
-                  { key: "email_shipping" as const, label: "Shipping updates", description: "Tracking and delivery notices" },
-                  { key: "email_marketing" as const, label: "Marketing & promotions", description: "New products, offers, news" },
-                ] as { key: keyof NotifPrefs; label: string; description: string }[]).map(({ key, label, description }) => (
-                  <button
-                    key={key}
-                    onClick={() => toggleNotif(key)}
-                    className={cn(
-                      "flex items-start gap-3 rounded-lg border p-3 text-left transition-colors hover:bg-accent/40",
-                      notifPrefs[key] ? "border-primary/30 bg-primary/5" : "bg-background/35",
-                    )}
-                  >
-                    <div className={cn("mt-0.5 h-4 w-4 shrink-0 rounded border-2 transition-colors", notifPrefs[key] ? "border-primary bg-primary" : "border-muted-foreground/50 bg-transparent")} />
-                    <div>
-                      <div className="text-sm font-medium">{label}</div>
-                      <div className="text-xs text-muted-foreground">{description}</div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div>
-              <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">SMS notifications</div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {([
-                  { key: "sms_orders" as const, label: "Order updates", description: "Status changes via text" },
-                  { key: "sms_proofs" as const, label: "Proof ready alerts", description: "Text when proofs are sent" },
-                  { key: "sms_urgent" as const, label: "Urgent notices only", description: "Action required messages" },
-                ] as { key: keyof NotifPrefs; label: string; description: string }[]).map(({ key, label, description }) => (
-                  <button
-                    key={key}
-                    onClick={() => toggleNotif(key)}
-                    className={cn(
-                      "flex items-start gap-3 rounded-lg border p-3 text-left transition-colors hover:bg-accent/40",
-                      notifPrefs[key] ? "border-primary/30 bg-primary/5" : "bg-background/35",
-                    )}
-                  >
-                    <div className={cn("mt-0.5 h-4 w-4 shrink-0 rounded border-2 transition-colors", notifPrefs[key] ? "border-primary bg-primary" : "border-muted-foreground/50 bg-transparent")} />
-                    <div>
-                      <div className="text-sm font-medium">{label}</div>
-                      <div className="text-xs text-muted-foreground">{description}</div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-              {!profile?.phone && (
-                <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
-                  Add a phone number to your <a href="/dashboard/customer/profile" className="underline">profile</a> to enable SMS notifications.
-                </p>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Security */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base"><ShieldCheck className="h-4 w-4 text-primary" />Security</CardTitle>
-            <CardDescription>Manage your password and account access.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex items-center justify-between gap-3 rounded-lg border bg-background/35 p-3">
-              <div>
-                <div className="text-sm font-medium">Password</div>
-                <div className="text-xs text-muted-foreground">{resetSent ? "Reset email sent — check your inbox." : "Send a password reset link to your email address."}</div>
-              </div>
-              <Button size="sm" variant="outline" disabled={resetSent || !profile?.email} onClick={sendPasswordReset}>
-                {resetSent ? "Email sent" : "Reset password"}
-              </Button>
-            </div>
-            <div className="flex items-center justify-between gap-3 rounded-lg border bg-background/35 p-3">
-              <div>
-                <div className="text-sm font-medium">Email address</div>
-                <div className="text-xs text-muted-foreground">{profile?.email || "Loading..."}</div>
-              </div>
-              <Badge variant="outline">Verified</Badge>
-            </div>
-            {profile?.created_at && (
-              <div className="flex items-center justify-between gap-3 rounded-lg border bg-background/35 p-3">
-                <div>
-                  <div className="text-sm font-medium">Account created</div>
-                  <div className="text-xs text-muted-foreground">{new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric" }).format(new Date(profile.created_at))}</div>
-                </div>
-                <Badge variant="outline" className="border-emerald-500/30 text-emerald-700 dark:text-emerald-300">Active</Badge>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Billing & Addresses */}
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <CardTitle className="text-base">Billing & Shipping Addresses</CardTitle>
-                <CardDescription>Contact details used for invoices, shipping, and order management.</CardDescription>
-              </div>
-              <Button size="sm" variant="outline" asChild><a href="/dashboard/customer/profile">Edit</a></Button>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-lg border bg-background/35 p-3">
-                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Billing contact</div>
-                <div className="space-y-1 text-sm">
-                  <div>{profile?.full_name || "—"}</div>
-                  <div className="text-muted-foreground">{profile?.company || "—"}</div>
-                  <div className="text-muted-foreground">{profile?.email || "—"}</div>
-                  <div className="text-muted-foreground">{profile?.phone || "—"}</div>
-                </div>
-              </div>
-              <div className="rounded-lg border bg-background/35 p-3">
-                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Shipping contact</div>
-                <div className="space-y-1 text-sm">
-                  <div>{profile?.full_name || "—"}</div>
-                  <div className="text-muted-foreground">{profile?.company || "—"}</div>
-                  <div className="text-muted-foreground">{profile?.email || "—"}</div>
-                  <div className="text-muted-foreground">{profile?.phone || "—"}</div>
-                </div>
-                <p className="mt-2 text-[11px] text-muted-foreground">Need a different shipping address? Mention it in your order notes.</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Quick links */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Quick Links</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-2 sm:grid-cols-2">
-            {[
-              { label: "View my orders", href: "/dashboard/customer/orders", icon: Box },
-              { label: "Invoices & payments", href: "/dashboard/customer/invoices", icon: CreditCard },
-              { label: "Artwork & proofs", href: "/dashboard/customer/artwork", icon: FileCheck2 },
-              { label: "Messages", href: "/dashboard/customer/messages", icon: MessageSquare },
-              { label: "Shipping", href: "/dashboard/customer/shipping", icon: Truck },
-              { label: "Analytics", href: "/dashboard/customer/analytics", icon: BarChart3 },
-            ].map(({ label, href, icon: Icon }) => (
-              <a
-                key={label}
-                href={href}
-                className="flex items-center justify-between gap-3 rounded-lg border bg-background/35 p-3 text-sm hover:bg-accent/40"
-              >
-                <div className="flex items-center gap-2 font-medium">
-                  <Icon className="h-4 w-4 text-muted-foreground" />
-                  {label}
-                </div>
-                <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
-              </a>
-            ))}
-          </CardContent>
-        </Card>
-
-        {/* Danger zone */}
-        <Card className="border-red-500/20">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base text-red-600 dark:text-red-400">Account Actions</CardTitle>
-            <CardDescription>Manage your account status. Deactivation requests are reviewed by our team.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="rounded-lg border border-red-500/20 bg-red-500/5 p-3">
-              <div className="text-sm font-medium text-red-600 dark:text-red-400">Request account deactivation</div>
-              <p className="mt-1 text-xs text-muted-foreground">This sends a deactivation request to our support team. Your data is retained per our privacy policy until confirmed.</p>
-              {!deactivateConfirm ? (
-                <Button size="sm" variant="outline" className="mt-3 border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400" onClick={() => setDeactivateConfirm(true)}>
-                  Request deactivation
-                </Button>
-              ) : (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button size="sm" className="bg-red-600 hover:bg-red-700 text-white" onClick={requestDeactivation}>
-                    Confirm — send request
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setDeactivateConfirm(false)}>Cancel</Button>
-                </div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+            <DeleteAccountCard
+              email={profile.email}
+              createdAt={profile.created_at ?? null}
+              requestedAt={deletionRequestedAt}
+              getToken={getToken}
+              onRequested={(at) => { setDeletionRequestedAt(at); flash("Request sent. We'll confirm by email within 1-2 business days."); }}
+              flash={flash}
+            />
+          </div>
+        </>
+      )}
     </CustomerShell>
+  );
+}
+
+function PrefGroup({ title, options, prefs, onToggle, disabled }: { title: string; options: typeof EMAIL_OPTIONS; prefs: NotifPrefs; onToggle: (k: keyof NotifPrefs) => void; disabled?: boolean }) {
+  return (
+    <fieldset disabled={disabled} className={cn(disabled && "opacity-60")}>
+      <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</legend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {options.map(({ key, label, description }) => (
+          <label key={key} className={cn("flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors hover:bg-accent/40", prefs[key] ? "border-primary/30 bg-primary/5" : "bg-background/35")}>
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={prefs[key]} onChange={() => onToggle(key)} />
+            <span>
+              <span className="block text-sm font-medium">{label}</span>
+              <span className="block text-xs text-muted-foreground">{description}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function SecurityCard({ email, onSignOut, flash }: { email: string | null; onSignOut: () => void; flash: (t: string, tone?: "ok" | "error") => void }) {
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState<"" | "password" | "reset" | "others" | "all">("");
+  const [error, setError] = useState("");
+
+  async function changePassword(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (password.length < 8) return setError("Use at least 8 characters.");
+    if (password !== confirm) return setError("The passwords don't match.");
+    const db = getSupabaseBrowserClient();
+    if (!db) return setError("Sign-in isn't available right now.");
+    setBusy("password");
+    const { error: err } = await db.auth.updateUser({ password });
+    setBusy("");
+    if (err) {
+      // Supabase may require a recent sign-in (or a nonce) to change the password.
+      setError(/reauth|nonce|recent/i.test(err.message) ? "For security, please use \"Email me a reset link\" instead, or sign out and back in, then try again." : err.message);
+      return;
+    }
+    setPassword("");
+    setConfirm("");
+    flash("Password changed.");
+  }
+
+  async function sendReset() {
+    if (!email) return;
+    const db = getSupabaseBrowserClient();
+    if (!db) return;
+    setBusy("reset");
+    const { error: err } = await db.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/reset-password` });
+    setBusy("");
+    if (err) flash(err.message, "error");
+    else flash(`We sent a reset link to ${email}.`);
+  }
+
+  async function signOutScope(scope: "others" | "global") {
+    const db = getSupabaseBrowserClient();
+    if (!db) return;
+    setBusy(scope === "others" ? "others" : "all");
+    const { error: err } = await db.auth.signOut({ scope });
+    setBusy("");
+    if (err) return flash(err.message, "error");
+    if (scope === "global") onSignOut();
+    else flash("Signed out of all other devices.");
+  }
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base"><ShieldCheck className="h-4 w-4 text-primary" />Security</CardTitle>
+        <CardDescription>Your password and where you're signed in.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <form className="grid gap-3 rounded-lg border bg-background/35 p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end" onSubmit={changePassword}>
+          <label className="space-y-1 text-sm">
+            <span className="text-muted-foreground">New password</span>
+            <Input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} />
+          </label>
+          <label className="space-y-1 text-sm">
+            <span className="text-muted-foreground">Confirm new password</span>
+            <Input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          </label>
+          <Button type="submit" disabled={busy === "password" || !password}>
+            {busy === "password" ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}Change password
+          </Button>
+          {error && <p className="text-sm text-red-600 dark:text-red-300 sm:col-span-3">{error}</p>}
+          <p className="text-xs text-muted-foreground sm:col-span-3">
+            Signed in with Google or a magic link and never set a password? This sets one.{" "}
+            <button type="button" className="underline" onClick={sendReset} disabled={busy === "reset" || !email}>Email me a reset link</button> instead.
+          </p>
+        </form>
+
+        <div className="flex flex-col gap-3 rounded-lg border bg-background/35 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="text-sm font-medium">Other devices</div>
+            <div className="text-xs text-muted-foreground">Lost a phone or used a shared computer? Sign out everywhere except here.</div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" disabled={!!busy} onClick={() => signOutScope("others")}>
+              {busy === "others" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Sign out other devices
+            </Button>
+            <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => signOutScope("global")}>
+              <LogOut className="h-3.5 w-3.5" />Sign out everywhere
+            </Button>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function DeleteAccountCard({ email, createdAt, requestedAt, getToken, onRequested, flash }: {
+  email: string | null;
+  createdAt: string | null;
+  requestedAt: string | null;
+  getToken: () => Promise<string | null>;
+  onRequested: (at: string) => void;
+  flash: (t: string, tone?: "ok" | "error") => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [confirmText, setConfirmText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  async function submit() {
+    setBusy(true);
+    try {
+      const res = await customerFetch<{ requested_at: string }>(getToken, "/api/dashboard/customer/account/delete-request", { method: "POST", body: JSON.stringify({ reason }) });
+      setSent(true);
+      setOpen(false);
+      onRequested(res.requested_at);
+    } catch (e) {
+      flash(e instanceof Error ? e.message : "Could not send your request.", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const pending = sent || !!requestedAt;
+
+  return (
+    <Card className="border-red-500/20">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base text-red-600 dark:text-red-400"><Trash2 className="h-4 w-4" />Delete account</CardTitle>
+        <CardDescription>
+          {email}{createdAt && <> · customer since {fmtDate(createdAt)}</>}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {pending ? (
+          <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+            You asked us to delete your account{requestedAt ? ` on ${fmtDate(requestedAt)}` : ""}. Our team will finish any open orders or balances with you, then confirm by email.
+            Changed your mind? <a className="underline" href="/dashboard/customer/messages?subject=Cancel%20my%20account%20deletion%20request">Let us know</a>.
+          </p>
+        ) : open ? (
+          <div className="space-y-3 rounded-lg border border-red-500/20 bg-red-500/5 p-3">
+            <p className="text-muted-foreground">
+              This sends a deletion request to our team; nothing is deleted right away. We keep order and invoice records the law requires us to keep, and delete the rest
+              (profile, saved designs, addresses) once any open orders are finished.
+            </p>
+            <label className="block space-y-1">
+              <span className="text-muted-foreground">Anything we should know? (optional)</span>
+              <Textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-muted-foreground">Type <span className="font-mono font-semibold text-foreground">DELETE</span> to confirm</span>
+              <Input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} className="max-w-48" />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="destructive" disabled={busy || confirmText.trim().toUpperCase() !== "DELETE"} onClick={submit}>
+                {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Send deletion request
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-muted-foreground">Ask us to close your account and delete your data.</p>
+            <Button size="sm" variant="outline" className="border-red-500/30 text-red-600 hover:bg-red-500/10 dark:text-red-400" onClick={() => setOpen(true)}>
+              Request account deletion
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

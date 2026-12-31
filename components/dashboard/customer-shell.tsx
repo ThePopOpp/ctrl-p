@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  BarChart3, Bell, Box, CalendarClock, CreditCard, FileCheck2,
-  Home, IdCard, LogOut, Menu, MessageSquare, Moon, Search, Settings, Sun, Truck, UserCircle, X,
+  BarChart3, Bell, Box, CalendarClock, CreditCard, FileCheck2, History,
+  Home, IdCard, LogOut, Menu, MessageSquare, Moon, Palette, PenTool, Search, Settings, Sun, Truck, UserCircle, X,
   type LucideIcon,
 } from "lucide-react";
 
@@ -194,25 +194,53 @@ export function fmtDateTime(value: string | null | undefined) {
 export function statusTone(value: string | null | undefined) {
   const s = String(value || "");
   if (["paid", "approved", "completed", "delivered"].includes(s)) return "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
-  if (["failed", "cancelled", "rejected", "refunded", "revision_requested"].includes(s)) return "border-red-500/25 bg-red-500/10 text-red-700 dark:text-red-300";
+  if (["failed", "cancelled", "rejected", "refunded", "revision_requested", "needs_changes"].includes(s)) return "border-red-500/25 bg-red-500/10 text-red-700 dark:text-red-300";
   return "border-primary/20 bg-primary/15 text-lime-800 dark:text-lime-200";
 }
 
 // ─── Nav ─────────────────────────────────────────────────────────────────────
 
-export const customerNavItems: { label: string; icon: LucideIcon; href: string }[] = [
-  { label: "Overview", icon: Home, href: "/dashboard/customer" },
-  { label: "Profile", icon: UserCircle, href: "/dashboard/customer/profile" },
-  { label: "Orders", icon: Box, href: "/dashboard/customer/orders" },
-  { label: "Invoices", icon: CreditCard, href: "/dashboard/customer/invoices" },
-  { label: "Artwork", icon: FileCheck2, href: "/dashboard/customer/artwork" },
-  { label: "Bookings", icon: CalendarClock, href: "/dashboard/customer/bookings" },
-  { label: "My Products", icon: IdCard, href: "/dashboard/customer/manage-products" },
-  { label: "Analytics", icon: BarChart3, href: "/dashboard/customer/analytics" },
-  { label: "Messages", icon: MessageSquare, href: "/dashboard/customer/messages" },
-  { label: "Shipping", icon: Truck, href: "/dashboard/customer/shipping" },
-  { label: "Settings", icon: Settings, href: "/dashboard/customer/settings" },
+type CustomerNavItem = { label: string; icon: LucideIcon; href: string; /** Other activePage values that highlight this item. */ aliases?: string[] };
+
+export const customerNavGroups: { title: string | null; items: CustomerNavItem[] }[] = [
+  { title: null, items: [{ label: "Overview", icon: Home, href: "/dashboard/customer" }] },
+  {
+    title: "Orders",
+    items: [
+      { label: "Orders", icon: Box, href: "/dashboard/customer/orders", aliases: ["Order"] },
+      { label: "Payments", icon: CreditCard, href: "/dashboard/customer/payments", aliases: ["Invoices"] },
+      { label: "Shipping", icon: Truck, href: "/dashboard/customer/shipping" },
+      { label: "History", icon: History, href: "/dashboard/customer/history" },
+    ],
+  },
+  {
+    title: "Design",
+    items: [
+      { label: "Designs", icon: PenTool, href: "/dashboard/customer/designs" },
+      { label: "Design systems", icon: Palette, href: "/dashboard/customer/design-systems" },
+      { label: "Artwork", icon: FileCheck2, href: "/dashboard/customer/artwork" },
+    ],
+  },
+  {
+    title: "Products & services",
+    items: [
+      { label: "My Products", icon: IdCard, href: "/dashboard/customer/manage-products" },
+      { label: "Bookings", icon: CalendarClock, href: "/dashboard/customer/bookings" },
+      { label: "Analytics", icon: BarChart3, href: "/dashboard/customer/analytics" },
+    ],
+  },
+  {
+    title: "Account",
+    items: [
+      { label: "Messages", icon: MessageSquare, href: "/dashboard/customer/messages" },
+      { label: "Profile", icon: UserCircle, href: "/dashboard/customer/profile" },
+      { label: "Settings", icon: Settings, href: "/dashboard/customer/settings" },
+    ],
+  },
 ];
+
+/** Flat list of every nav item (kept for existing imports). */
+export const customerNavItems: CustomerNavItem[] = customerNavGroups.flatMap((g) => g.items);
 
 // ─── Shared session hook ─────────────────────────────────────────────────────
 
@@ -235,7 +263,7 @@ export function useCustomerSession() {
       const db = getSupabaseBrowserClient();
       const session = db ? (await db.auth.getSession()).data.session : null;
       if (!session?.access_token) {
-        router.replace("/login?redirect=/dashboard/customer");
+        router.replace(`/login?redirect=${encodeURIComponent(window.location.pathname || "/dashboard/customer")}`);
         return;
       }
       const headers = { authorization: `Bearer ${session.access_token}` };
@@ -326,25 +354,38 @@ export function CustomerShell({
   function NavItems({ onNavigate }: { onNavigate?: () => void }) {
     return (
       <>
-        {customerNavItems.map(({ label, icon: Icon, href }) => (
-          <a
-            key={label}
-            href={href}
-            onClick={onNavigate}
-            className={cn(
-              "flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-              activePage === label && "bg-accent font-medium text-accent-foreground",
+        {customerNavGroups.map((group, gi) => (
+          <div key={group.title ?? gi} className={cn(gi > 0 && "pt-3")}>
+            {group.title && (
+              <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">{group.title}</div>
             )}
-          >
-            <Icon className="h-4 w-4 shrink-0" />
-            {label}
-            {label === "Bookings" && upcomingBookingsCount > 0 && (
-              <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{upcomingBookingsCount}</Badge>
-            )}
-            {label === "Messages" && unreadCount > 0 && (
-              <Badge className="ml-auto h-5 bg-red-500/10 px-1.5 text-[10px] text-red-600 dark:text-red-300">{unreadCount}</Badge>
-            )}
-          </a>
+            <div className="space-y-0.5">
+              {group.items.map(({ label, icon: Icon, href, aliases }) => {
+                const active = activePage === label || !!aliases?.includes(activePage);
+                return (
+                  <a
+                    key={label}
+                    href={href}
+                    onClick={onNavigate}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                      active && "bg-accent font-medium text-accent-foreground",
+                    )}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {label}
+                    {label === "Bookings" && upcomingBookingsCount > 0 && (
+                      <Badge className="ml-auto h-5 bg-primary/20 px-1.5 text-[10px] text-foreground">{upcomingBookingsCount}</Badge>
+                    )}
+                    {label === "Messages" && unreadCount > 0 && (
+                      <Badge className="ml-auto h-5 bg-red-500/10 px-1.5 text-[10px] text-red-600 dark:text-red-300">{unreadCount}</Badge>
+                    )}
+                  </a>
+                );
+              })}
+            </div>
+          </div>
         ))}
       </>
     );
@@ -370,16 +411,16 @@ export function CustomerShell({
   return (
     <div className={cn(theme === "dark" && "dark", "min-h-screen overflow-x-hidden bg-background text-foreground")}>
       {/* ── Desktop sidebar ── */}
-      <aside className="fixed inset-y-0 left-0 z-20 hidden w-[238px] border-r bg-card/95 px-3 py-3 lg:block">
-        <a className="mb-[45px] block px-2 pt-[5px]" href="/dashboard/customer">
+      <aside className="fixed inset-y-0 left-0 z-20 hidden w-[238px] flex-col border-r bg-card/95 px-3 py-3 lg:flex">
+        <a className="mb-6 block shrink-0 px-2 pt-[5px]" href="/dashboard/customer">
           <img src="/logos/logo-light-lime.svg" alt="ControlP.io" className="h-auto w-[125px] dark:hidden" />
           <img src="/logos/logo-darkgreen-lime.svg" alt="ControlP.io" className="hidden h-auto w-[125px] dark:block" />
         </a>
-        <nav className="space-y-1">
+        <nav className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-3" aria-label="Customer dashboard">
           <NavItems />
         </nav>
         {profile && (
-          <div className="absolute bottom-3 left-3 right-3">
+          <div className="shrink-0">
             <div className="mb-3 border-t border-border" />
             <ProfileCard />
           </div>
@@ -413,7 +454,7 @@ export function CustomerShell({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
+        <nav className="flex-1 overflow-y-auto px-3 py-3" aria-label="Customer dashboard">
           <NavItems onNavigate={() => setMobileOpen(false)} />
         </nav>
         <div className="border-t px-3 py-3">
@@ -515,4 +556,117 @@ export function StatusBadge({ value }: { value: string }) {
 
 export function EmptyState({ text }: { text: string }) {
   return <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{text}</div>;
+}
+
+// ─── Page hook: session + notification menu wiring ───────────────────────────
+
+/**
+ * useCustomerSession plus the notification dropdown state every page repeats.
+ * Spread `shellProps` into <CustomerShell>.
+ */
+export function useCustomerPage(activePage: string) {
+  const session = useCustomerSession();
+  const { data, state, errorMessage, theme, setTheme, messages, setMessages, bookings, getToken, signOut } = session;
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) setNotifOpen(false);
+    }
+    if (notifOpen) document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [notifOpen]);
+
+  async function openNotifications() {
+    setNotifOpen((o) => !o);
+    const unread = messages.filter((m) => !m.read_at && m.direction === "outbound");
+    if (!unread.length) return;
+    setMessages((prev) => prev.map((m) => (!m.read_at && m.direction === "outbound" ? { ...m, read_at: new Date().toISOString() } : m)));
+    const token = await getToken();
+    if (!token) return;
+    await fetch("/api/dashboard/customer/notifications/read", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ ids: unread.map((m) => m.id) }),
+    }).catch(() => null);
+  }
+
+  const now = Date.now();
+  const shellProps = {
+    profile: data?.profile,
+    unreadCount: messages.filter((m) => !m.read_at && m.direction === "outbound").length,
+    upcomingBookingsCount: bookings.filter((b) => new Date(b.start_time).getTime() >= now).length,
+    theme,
+    onThemeChange: () => setTheme(theme === "dark" ? "light" : "dark"),
+    onSignOut: signOut,
+    activePage,
+    state,
+    errorMessage,
+    messages,
+    onOpenNotifications: openNotifications,
+    notifOpen,
+    notifRef,
+    onCloseNotif: () => setNotifOpen(false),
+  };
+
+  return { ...session, shellProps };
+}
+
+/** Authenticated JSON fetch against the customer API. Throws with the API's error message. */
+export async function customerFetch<T = unknown>(getToken: () => Promise<string | null>, url: string, init: RequestInit = {}): Promise<T> {
+  const token = await getToken();
+  if (!token) throw new Error("Your session expired. Please sign in again.");
+  const headers = new Headers(init.headers);
+  headers.set("authorization", `Bearer ${token}`);
+  // JSON bodies only: FormData must keep the browser's multipart boundary header.
+  if (typeof init.body === "string" && !headers.has("content-type")) headers.set("content-type", "application/json");
+  const res = await fetch(url, { ...init, headers });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((payload as { error?: string }).error || "Something went wrong. Please try again.");
+  return payload as T;
+}
+
+export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: React.ReactNode }) {
+  return (
+    <section className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+      <div className="min-w-0">
+        <h1 className="text-[25px] font-semibold tracking-tight">{title}</h1>
+        {description && <p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">{description}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    </section>
+  );
+}
+
+export function ErrorBanner({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+      <span>{text}</span>
+      {onRetry && <Button size="sm" variant="outline" onClick={onRetry}>Try again</Button>}
+    </div>
+  );
+}
+
+export function SkeletonRows({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="space-y-2" aria-busy="true" aria-label="Loading">
+      {Array.from({ length: rows }, (_, i) => <div key={i} className="h-12 animate-pulse rounded-lg bg-muted/60" />)}
+    </div>
+  );
+}
+
+/** Thumbnail for a saved design: its rendered preview image, else its SVG, else a placeholder. */
+export function DesignPreview({ draft, className }: { draft: { preview_image_url?: string | null; preview_svg?: string | null; title?: string | null }; className?: string }) {
+  const svgSrc = draft.preview_svg && /^\s*<svg[\s>]/i.test(draft.preview_svg)
+    ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(draft.preview_svg)}`
+    : null;
+  const src = draft.preview_image_url || svgSrc;
+  return (
+    <div className={cn("grid place-items-center overflow-hidden bg-muted/40", className)}>
+      {src
+        ? <img src={src} alt={draft.title || "Design preview"} className="h-full w-full object-contain" loading="lazy" />
+        : <PenTool className="h-6 w-6 text-muted-foreground/50" aria-hidden />}
+    </div>
+  );
 }

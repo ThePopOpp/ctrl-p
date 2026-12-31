@@ -82,7 +82,8 @@ export async function POST(
   const now = new Date().toISOString();
   const updates: Record<string, unknown> = action === "approve"
     ? { customer_approved_at: now, status: "approved" }
-    : { status: "revision_requested", customer_comments: String(body.comment || "").trim() || null };
+    // proofs.status is the file_review_status enum: "needs_changes" is its revision state.
+    : { status: "needs_changes", customer_comments: String(body.comment || "").trim() || null };
 
   const updateResult = await adminClient
     .from("proofs")
