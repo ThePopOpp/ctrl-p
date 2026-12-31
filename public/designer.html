@@ -6566,10 +6566,13 @@ function applyTextLayerStyle(layer) {
     textEl.appendChild(textPath);
   } else {
     if (archPath) archPath.remove();
+    // Centre the whole block on the layer (like its box, the previews and print
+    // exports): the first line sits half the extra lines' height above centre.
+    const firstDy = -((lines.length - 1) * fontSize * lineHeight) / 2;
     lines.forEach((line, index) => {
       const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
       tspan.setAttribute('x', String(x));
-      tspan.setAttribute('dy', index === 0 ? '0' : String(fontSize * lineHeight));
+      tspan.setAttribute('dy', index === 0 ? String(firstDy) : String(fontSize * lineHeight));
       tspan.textContent = line || ' ';
       textEl.appendChild(tspan);
     });

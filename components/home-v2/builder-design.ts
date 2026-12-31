@@ -239,7 +239,8 @@ export function teeDesign(graphic: Graphic, text: string, ink: { fg: string; acc
       w += count;
       return out;
     });
-    let cx = x, cy = lineY(0) - xMid(family) * fit.size;
+    // The designer centres a multi-line block on the layer, so anchor the block centre (line 0 plus half the extra lines).
+    let cx = x, cy = lineY(0) - xMid(family) * fit.size + ((lines.length - 1) * fit.size * lh) / 2;
     let rot: number | undefined;
     if (s.rotate) {
       // Turn the first line's anchor about the same point the homepage turns the lettering.
@@ -293,7 +294,8 @@ function boardText(text: string, inset: Inset, ratio: number, size: number, opts
     name: opts.name,
     text: lines.join("\n"),
     xr: r4(opts.left ? l / 100 : (l + 100 - r) / 200),
-    yr: r4(top + (interBaseline(opts.lh) - xMid("Inter")) * em),
+    // Block centre: line 0 plus half the extra lines (the designer centres the block on the layer).
+    yr: r4(top + (interBaseline(opts.lh) - xMid("Inter")) * em + ((lines.length - 1) * opts.lh * em) / 2),
     sizer: r4(size / 100),
     font: "Inter",
     weight: opts.weight,
