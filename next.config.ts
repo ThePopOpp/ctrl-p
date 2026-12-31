@@ -34,6 +34,8 @@ const nextConfig: NextConfig = {
     return [
       { source: "/login.html", destination: "/login", permanent: true },
       { source: "/register.html", destination: "/register", permanent: true },
+      { source: "/signup", destination: "/register", permanent: false },
+      { source: "/sign-up", destination: "/register", permanent: false },
       { source: "/forgot-password.html", destination: "/forgot-password", permanent: true },
       { source: "/new-password.html", destination: "/reset-password", permanent: true },
       { source: "/dashboard.html", destination: "/dashboard/customer", permanent: true },

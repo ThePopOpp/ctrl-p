@@ -83,8 +83,13 @@ export async function PATCH(request: Request) {
     return jsonError("Invalid JSON body", 400);
   }
 
-  const { id, ...updates } = body;
+  const { id, review, ...updates } = body;
   if (!id) return jsonError("id is required", 400);
+
+  // Approve / reject a designer application (see /designers/apply).
+  if (review === "approve" || review === "reject") {
+    return reviewApplication(auth.adminClient, auth.actorId, String(id), review);
+  }
 
   // Sanitize allowed fields
   const allowed: Record<string, unknown> = {};
@@ -98,6 +103,16 @@ export async function PATCH(request: Request) {
   if (updates.weekly_schedule !== undefined) allowed.weekly_schedule = updates.weekly_schedule;
   if (updates.sort_order !== undefined) allowed.sort_order = Number(updates.sort_order);
 
+  // Activating a pending application is the same as approving it, so the
+  // account gets the designer role along with the public profile.
+  if (allowed.is_active === true) {
+    const current = await auth.adminClient.from("designer_profiles").select("application_status").eq("id", String(id)).maybeSingle();
+    if (current.data?.application_status && current.data.application_status !== "approved") {
+      const approved = await reviewApplication(auth.adminClient, auth.actorId, String(id), "approve");
+      if (!approved.ok) return approved;
+    }
+  }
+
   const { data, error } = await auth.adminClient
     .from("designer_profiles")
     .update(allowed)
@@ -106,6 +121,46 @@ export async function PATCH(request: Request) {
     .single();
 
   if (error) return jsonError(error.message, 500);
+  return NextResponse.json({ designer: data });
+}
+
+type AdminClient = Exclude<Awaited<ReturnType<typeof verifyAdminRequest>>["adminClient"], undefined>;
+
+/**
+ * Approve: the profile goes live and a customer account becomes a designer
+ * (staff accounts keep their role). Reject: the profile stays hidden; the
+ * applicant can edit and re-apply from /designers/apply.
+ */
+async function reviewApplication(db: AdminClient, actorId: string, id: string, review: "approve" | "reject") {
+  const now = new Date().toISOString();
+  const { data, error } = await db
+    .from("designer_profiles")
+    .update(
+      review === "approve"
+        ? { application_status: "approved", is_active: true, reviewed_at: now, reviewed_by: actorId }
+        : { application_status: "rejected", is_active: false, reviewed_at: now, reviewed_by: actorId },
+    )
+    .eq("id", id)
+    .select()
+    .single();
+  if (error) return jsonError(error.message, 500);
+
+  if (review === "approve" && data.user_id) {
+    const account = await db.from("users").select("role").eq("id", data.user_id).maybeSingle();
+    if (account.data?.role === "customer") {
+      const promoted = await db.from("users").update({ role: "designer" }).eq("id", data.user_id);
+      if (promoted.error) return jsonError(`Profile approved, but the account role could not be updated: ${promoted.error.message}`, 500);
+    }
+  }
+
+  await db.from("activity_logs").insert({
+    actor_id: actorId,
+    action: review === "approve" ? "designer_application_approved" : "designer_application_rejected",
+    entity_type: "designer_profile",
+    entity_id: id,
+    details: { user_id: data.user_id },
+  });
+
   return NextResponse.json({ designer: data });
 }
 

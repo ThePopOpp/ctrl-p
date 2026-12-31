@@ -19,6 +19,7 @@ const COMPANY_LINKS = [
   { label: "FAQs", href: "/faq" },
   { label: "Contact", href: "/contact" },
   { label: "Support", href: "/resources" },
+  { label: "Become a designer", href: "/designers/apply" },
 ];
 
 /** Shared marketing footer used across all public/frontend pages. */

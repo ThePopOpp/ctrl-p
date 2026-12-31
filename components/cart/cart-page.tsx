@@ -260,7 +260,7 @@ function AuthNudge() {
               <a href="/login?redirect=/cart">Sign in</a>
             </Button>
             <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" asChild>
-              <a href="/signup?redirect=/cart">Create account</a>
+              <a href="/register?redirect=/cart">Create account</a>
             </Button>
           </div>
         </div>

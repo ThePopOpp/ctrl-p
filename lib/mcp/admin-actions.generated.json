@@ -795,6 +795,7 @@
         "id",
         "is_active",
         "name",
+        "review",
         "sort_order",
         "specialties",
         "title",
@@ -806,7 +807,9 @@
         "id"
       ],
       "tables": [
-        "designer_profiles"
+        "activity_logs",
+        "designer_profiles",
+        "users"
       ],
       "multipart": false
     },

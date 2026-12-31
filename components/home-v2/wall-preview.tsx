@@ -1,51 +1,91 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 
 import { cx, h2, keyBtn, moneyCents, sectionY, wrap } from "@/components/home-v2/ui";
 import type { V2WallDesign } from "@/lib/home/home-v2";
 
-const tileStyle = (d: V2WallDesign, swatch = false) => ({
-  backgroundImage: `url("${d.tile}")`,
-  backgroundSize: d.repeat ? (swatch ? "46px" : "auto") : "100% 100%",
-  backgroundPosition: d.repeat ? "0 0" : "center",
-});
+/**
+ * The room photo is three layers (public/home-v2/wall-scene, made from
+ * docs/products/Wall Wraps/Wall Wrap Scene): the empty room, the wall layer
+ * (the chosen design), and the furniture cut out on a transparent PNG/WebP.
+ * The back wall faces the camera square-on, so the wall layer is a plain
+ * rectangle, measured from the photo (2720×1530 original): x 81 → right edge,
+ * y 49 (ceiling line) → 1227 (top of the skirting board).
+ */
+const WALL = { left: 2.98, top: 3.2, bottom: 19.8 } as const; // % of the photo
 
-/** Illustrated living room (sofa, floor) drawn over the wall. */
-function Room() {
+const SCENE = "/home-v2/wall-scene";
+const photo = (name: string) => ({
+  src: `${SCENE}/${name}.webp`,
+  srcSet: `${SCENE}/${name}-960.webp 960w, ${SCENE}/${name}.webp 1920w`,
+});
+const BOTTOM = photo("room-bottom");
+const TOP = photo("room-top");
+
+/** Pattern tiles keep a steady size on the wall: a 120px tile ≈ 1/12 of the wall's width. */
+const tilePct = (d: V2WallDesign) => ((d.tileWidth ?? 120) / 14).toFixed(2);
+
+function wallStyle(d: V2WallDesign): CSSProperties {
+  return {
+    left: `${WALL.left}%`,
+    top: `${WALL.top}%`,
+    right: 0,
+    bottom: `${WALL.bottom}%`,
+    backgroundImage: `url("${d.tile}")`,
+    backgroundRepeat: d.repeat ? "repeat" : "no-repeat",
+    backgroundSize: d.repeat ? `${tilePct(d)}% auto` : "cover",
+    backgroundPosition: d.repeat ? "0 0" : "center",
+    // Print on the wall, not over it: the photo's light and shadow show through.
+    mixBlendMode: "multiply",
+  };
+}
+
+function swatchStyle(d: V2WallDesign): CSSProperties {
+  return {
+    backgroundImage: `url("${d.tile}")`,
+    backgroundSize: d.repeat ? `${Math.round((d.tileWidth ?? 120) * 0.4)}px` : "cover",
+    backgroundPosition: d.repeat ? "0 0" : "center",
+  };
+}
+
+const price = (d: V2WallDesign) =>
+  d.pricePerSqft == null ? "Custom quote" : `${d.source === "sample" ? "from " : ""}${moneyCents(d.pricePerSqft)} / sq ft`;
+
+/**
+ * A 16:9 stage that always covers the frame (cropping the sides on phones),
+ * so every layer inside lines up in the photo's own percentages.
+ */
+function Stage({ design }: { design: V2WallDesign | null }) {
   return (
-    <svg viewBox="0 0 1000 440" preserveAspectRatio="xMidYMax slice" aria-hidden="true" className="absolute inset-0 h-full w-full">
-      <ellipse cx="500" cy="408" rx="330" ry="14" fill="#7f6144" opacity=".5" />
-      <g fill="#3b4a40">
-        <rect x="270" y="250" width="460" height="110" rx="26" />
-        <rect x="236" y="286" width="78" height="106" rx="24" />
-        <rect x="686" y="286" width="78" height="106" rx="24" />
-      </g>
-      <g fill="#4c5e52">
-        <rect x="308" y="318" width="188" height="48" rx="12" />
-        <rect x="504" y="318" width="188" height="48" rx="12" />
-      </g>
-      <rect x="332" y="268" width="66" height="60" rx="10" fill="#e8dcc6" transform="rotate(-8 365 298)" />
-      <rect x="606" y="268" width="66" height="60" rx="10" fill="#a8ff00" transform="rotate(7 639 298)" />
-      <g fill="#2a2018">
-        <rect x="268" y="390" width="10" height="18" />
-        <rect x="722" y="390" width="10" height="18" />
-      </g>
-    </svg>
+    <div className="absolute left-1/2 top-1/2 aspect-[16/9] w-[max(100cqw,177.78cqh)] -translate-x-1/2 -translate-y-1/2 [isolation:isolate]">
+      {/* eslint-disable-next-line @next/next/no-img-element -- pre-sized local WebP layers that must stay pixel-aligned */}
+      <img {...BOTTOM} sizes="(min-width: 1320px) 1280px, 100vw" alt="" className="absolute inset-0 h-full w-full" />
+      {design ? <div aria-hidden="true" className="absolute" style={wallStyle(design)} /> : null}
+      {/* eslint-disable-next-line @next/next/no-img-element -- furniture cut-out over the wall layer */}
+      <img {...TOP} sizes="(min-width: 1320px) 1280px, 100vw" alt="" className="pointer-events-none absolute inset-0 h-full w-full" />
+    </div>
   );
 }
 
+const GROUPS = [
+  { kind: "wrap", label: "Wall wraps" },
+  { kind: "wallpaper", label: "Wallpaper" },
+] as const;
+
 /**
- * "See it on your wall before it ships." A before/after slider over a drawn
- * room, using Wall Studio's real designs and per-sq-ft prices. The button
- * opens Wall Studio, where customers use a photo of their own wall.
+ * "See it on your wall before it ships." A before/after slider over a real
+ * room photo: the bare wall on the left, the chosen Wall Studio wrap or
+ * wallpaper on the right, with the furniture in front of it. The button opens
+ * Wall Studio, where customers use a photo of their own wall.
  */
 export function WallPreview({ designs }: { designs: V2WallDesign[] }) {
-  const [picked, setPicked] = useState(0);
-  const [split, setSplit] = useState(38);
+  const [picked, setPicked] = useState((designs.find((d) => d.kind === "wallpaper") ?? designs[0])?.slug ?? "");
+  const [split, setSplit] = useState(32);
   if (!designs.length) return null;
-  const design = designs[picked] ?? designs[0];
+  const design = designs.find((d) => d.slug === picked) ?? designs[0];
+  const kindLabel = design.kind === "wrap" ? "Wall wrap" : "Wallpaper";
 
   return (
     <section className="bg-[#f1f3ec] dark:bg-zinc-900">
@@ -57,47 +97,79 @@ export function WallPreview({ designs }: { designs: V2WallDesign[] }) {
           </p>
         </div>
 
-        <div className="relative h-[clamp(320px,34vw,480px)] overflow-hidden rounded-[18px] bg-[#e6e3dc]">
-          <div className="absolute inset-x-0 bottom-[22%] top-0" style={{ ...tileStyle(design), clipPath: `inset(0 0 0 ${split}%)` }} />
-          <div className="absolute inset-x-0 bottom-0 h-[22%] border-t-[10px] border-[#f7f5f0] bg-[#a98560]" />
-          <Room />
-          <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 -ml-0.5 w-1 bg-zinc-900" style={{ left: `${split}%` }}>
-            <span className="absolute left-1/2 top-[40%] -m-[26px] grid h-[52px] w-[52px] place-items-center rounded-xl border-2 border-zinc-900 bg-[#a8ff00] text-lg font-extrabold text-zinc-900">↔</span>
+        <figure className="m-0">
+          <div className="relative h-[clamp(300px,46vw,600px)] overflow-hidden rounded-[18px] bg-[#e6e3dc] [container-type:size]">
+            <div
+              role="img"
+              aria-label={`Living room with a sofa, side table, olive tree and floor lamp. Left: the bare white wall. Right: the wall covered in ${design.name} (${kindLabel.toLowerCase()}).`}
+              className="absolute inset-0"
+            >
+              <Stage design={design} />
+              {/* Before: the same room with the bare wall, clipped to the left of the slider. */}
+              <div className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}>
+                <Stage design={null} />
+              </div>
+            </div>
+
+            <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 -ml-0.5 w-1 bg-zinc-900" style={{ left: `${split}%` }}>
+              <span className="absolute left-1/2 top-[40%] -m-[26px] grid h-[52px] w-[52px] place-items-center rounded-xl border-2 border-zinc-900 bg-[#a8ff00] text-lg font-extrabold text-zinc-900">↔</span>
+            </div>
+            <span aria-hidden="true" className="absolute left-3.5 top-3.5 rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-zinc-900">Before</span>
+            <span aria-hidden="true" className="absolute right-3.5 top-3.5 max-w-[60%] truncate rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-semibold text-white">
+              {design.name}
+            </span>
+            <input
+              type="range"
+              min={4}
+              max={96}
+              value={split}
+              onChange={(e) => setSplit(Number(e.target.value))}
+              aria-label="Slide to compare the bare wall with the design"
+              aria-valuetext={`${split}% bare wall, ${100 - split}% ${design.name}`}
+              className="absolute inset-0 m-0 h-full w-full cursor-ew-resize opacity-0"
+            />
           </div>
-          <span className="absolute left-3.5 top-3.5 rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-zinc-900">Before</span>
-          <span className="absolute right-3.5 top-3.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-semibold text-white">{design.name}</span>
-          <input
-            type="range"
-            min={4}
-            max={96}
-            value={split}
-            onChange={(e) => setSplit(Number(e.target.value))}
-            aria-label="Slide to compare before and after"
-            className="absolute inset-0 m-0 h-full w-full cursor-ew-resize opacity-0"
-          />
+        </figure>
+
+        <div className="mt-[26px] grid gap-x-8 gap-y-6 lg:grid-cols-2">
+          {GROUPS.map((g) => {
+            const items = designs.filter((d) => d.kind === g.kind);
+            if (!items.length) return null;
+            const id = `wall-scene-${g.kind}`;
+            return (
+              <div key={g.kind} role="group" aria-labelledby={id} className="min-w-0">
+                <h3 id={id} className="m-0 mb-2.5 text-sm font-bold uppercase tracking-[0.08em] text-zinc-600 dark:text-zinc-400">
+                  {g.label} <span className="font-semibold normal-case tracking-normal">· {items.length}</span>
+                </h3>
+                <div className="-mx-5 flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-px-5 px-5 pb-1 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-4 md:overflow-visible md:px-0 lg:grid-cols-2 [&::-webkit-scrollbar]:hidden">
+                  {items.map((d) => (
+                    <button
+                      key={d.slug}
+                      type="button"
+                      aria-pressed={d.slug === design.slug}
+                      onClick={() => setPicked(d.slug)}
+                      className={cx(
+                        "flex min-h-[56px] w-[188px] flex-none snap-start items-center gap-2.5 rounded-[11px] border-2 bg-white py-[5px] pl-1.5 pr-3 text-left text-sm leading-tight text-zinc-900 md:w-auto",
+                        d.slug === design.slug ? "border-zinc-900" : "border-zinc-300 hover:border-zinc-900",
+                      )}
+                    >
+                      <span aria-hidden="true" className="h-[42px] w-[42px] flex-none rounded-md border border-black/10" style={swatchStyle(d)} />
+                      <span className="min-w-0">
+                        <strong className="block">{d.name}</strong>
+                        <span className="block whitespace-nowrap">{price(d)}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </div>
 
-        <div className="mt-[22px] flex flex-wrap items-center justify-between gap-5">
-          <div className="grid w-full grid-cols-2 gap-2.5 md:flex md:w-auto md:flex-wrap">
-            {designs.map((d, i) => (
-              <button
-                key={d.slug}
-                type="button"
-                aria-pressed={i === picked}
-                onClick={() => setPicked(i)}
-                className={cx(
-                  "flex min-h-[52px] items-center gap-2.5 rounded-[11px] border-2 bg-white py-[5px] pl-1.5 pr-3.5 text-left text-sm leading-tight text-zinc-900",
-                  i === picked ? "border-zinc-900" : "border-zinc-300 hover:border-zinc-900",
-                )}
-              >
-                <span className="h-[38px] w-10 flex-none rounded-md" style={tileStyle(d, true)} />
-                <span>
-                  <strong className="block">{d.name}</strong>
-                  {moneyCents(d.pricePerSqft)} / sq ft
-                </span>
-              </button>
-            ))}
-          </div>
+        <div className="mt-[22px] flex flex-wrap items-center justify-between gap-x-5 gap-y-4">
+          <p className="m-0 text-sm text-zinc-600 dark:text-zinc-400">
+            Prices are per sq ft, printed. &ldquo;From&rdquo; prices are for custom designs; your quote depends on the art and the wall.
+          </p>
           <Link href="/studio" className={keyBtn()}>Try it on my wall</Link>
         </div>
       </div>

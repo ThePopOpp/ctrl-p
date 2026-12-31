@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Pencil, Plus, Trash2, User, X, CalendarDays, DollarSign, Check, Download } from "lucide-react";
+import { Loader2, Pencil, Plus, Trash2, User, X, CalendarDays, DollarSign, Check, Download, ExternalLink, Inbox, ThumbsDown } from "lucide-react";
 
 import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -40,7 +40,16 @@ type Designer = {
   weekly_schedule: WeeklySchedule;
   sort_order: number;
   created_at: string;
+  // Self-service applications (/designers/apply)
+  user_id?: string | null;
+  application_status?: "pending" | "approved" | "rejected" | null;
+  portfolio_url?: string | null;
+  application_note?: string | null;
+  applied_at?: string | null;
 };
+
+const isPending = (d: Designer) => d.application_status === "pending";
+const isRejected = (d: Designer) => d.application_status === "rejected";
 
 type DesignerBooking = {
   id: string;
@@ -117,6 +126,41 @@ async function adminFetch(path: string, init?: RequestInit) {
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(payload.error ?? "Request failed.");
   return payload;
+}
+
+// ─── Application review ───────────────────────────────────────────────────────
+
+function ApplicationPanel({ designer, onReview, saving }: { designer: Designer; onReview: (decision: "approve" | "reject") => void; saving: boolean }) {
+  const status = designer.application_status;
+  return (
+    <div className={cn("mb-5 rounded-xl border p-4 text-sm", status === "pending" ? "border-amber-500/40 bg-amber-500/5" : "bg-secondary/30")}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="font-semibold">Designer application</div>
+        <Badge className={cn("text-[10px]", status === "pending" ? "bg-amber-500/15 text-amber-700 dark:text-amber-200" : status === "rejected" ? "bg-red-500/15 text-red-700 dark:text-red-200" : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-200")}>
+          {status === "pending" ? "Waiting for review" : human(status ?? "approved")}
+        </Badge>
+      </div>
+      <DetailList
+        rows={[
+          ["Applied", designer.applied_at ? fmtDate(designer.applied_at) : "—"],
+          ["Portfolio", designer.portfolio_url ? (
+            <a key="pf" href={designer.portfolio_url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-primary hover:underline">
+              {designer.portfolio_url.replace(/^https?:\/\//, "").slice(0, 48)}<ExternalLink className="h-3 w-3" />
+            </a>
+          ) : "—"],
+          ["Requested rate", `${fmtMoney(Number(designer.hourly_rate))}/hr`],
+        ]}
+      />
+      {designer.application_note && <p className="mt-3 whitespace-pre-line rounded-lg bg-background/70 p-3 text-xs text-muted-foreground">{designer.application_note}</p>}
+      {status !== "approved" && (
+        <div className="mt-3 flex gap-2">
+          <Button size="sm" disabled={saving} onClick={() => onReview("approve")}><Check className="mr-1.5 h-4 w-4" />Approve &amp; publish</Button>
+          {status === "pending" && <Button size="sm" variant="outline" disabled={saving} onClick={() => onReview("reject")}><ThumbsDown className="mr-1.5 h-4 w-4" />Reject</Button>}
+        </div>
+      )}
+      <p className="mt-2 text-[11px] text-muted-foreground">Approving makes the profile bookable and gives the applicant&apos;s account the designer role.</p>
+    </div>
+  );
 }
 
 // ─── Designer form ────────────────────────────────────────────────────────────
@@ -440,6 +484,27 @@ export function AdminDesigners() {
     return bulkMessage(result, active ? "Activated" : "Deactivated", DESIGNER_NOUN);
   }
 
+  async function review(rows: Designer[], decision: "approve" | "reject") {
+    const result = await forEachRow(rows, (d) => adminFetch("/api/admin/designers", { method: "PATCH", body: JSON.stringify({ id: d.id, review: decision }) }));
+    await load();
+    return bulkMessage(result, decision === "approve" ? "Approved" : "Rejected", DESIGNER_NOUN);
+  }
+
+  async function reviewOne(d: Designer, decision: "approve" | "reject") {
+    setSaving(true);
+    try {
+      setMessage((await review([d], decision)).text);
+      setSheetOpen(false);
+      setEditing(null);
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Review failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const pendingApplications = designers.filter(isPending);
+
   async function setRate(rows: Designer[], rate: number) {
     const result = await forEachRow(rows, (d) => adminFetch("/api/admin/designers", { method: "PATCH", body: JSON.stringify({ id: d.id, hourly_rate: rate }) }));
     await load();
@@ -500,13 +565,15 @@ export function AdminDesigners() {
     { id: "specialties", label: "Specialties", cell: (d) => (d.specialties.length ? <span className="line-clamp-2 text-xs">{d.specialties.join(", ")}</span> : <span className="text-muted-foreground">—</span>) },
     { id: "availability", label: "Availability", sort: (d) => workingDays(d), cell: (d) => <WeekStrip designer={d} /> },
     { id: "sessions", label: "Sessions", sort: (d) => sessionsByDesigner.get(d.id) ?? 0, className: "text-right tabular-nums", cell: (d) => sessionsByDesigner.get(d.id) ?? 0 },
-    { id: "status", label: "Status", sort: (d) => (d.is_active ? 0 : 1), cell: (d) => (d.is_active ? <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-200">Active</Badge> : <Badge className="bg-secondary text-secondary-foreground">Inactive</Badge>) },
+    { id: "status", label: "Status", sort: (d) => (d.is_active ? 0 : 1), cell: (d) => (isPending(d) ? <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-200">Applied</Badge> : isRejected(d) ? <Badge className="bg-red-500/15 text-red-700 dark:text-red-200">Rejected</Badge> : d.is_active ? <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-200">Active</Badge> : <Badge className="bg-secondary text-secondary-foreground">Inactive</Badge>) },
     { id: "order", label: "Sort order", sort: (d) => d.sort_order, className: "text-right tabular-nums text-muted-foreground", cell: (d) => d.sort_order },
   ];
 
   const rosterFilters: CollectionFilter<Designer>[] = [
     { id: "active", label: "Active", group: "Status", test: (d) => d.is_active },
     { id: "inactive", label: "Inactive", group: "Status", test: (d) => !d.is_active },
+    { id: "applied", label: "Applications to review", group: "Status", test: isPending },
+    { id: "rejected", label: "Rejected applications", group: "Status", test: isRejected },
     ...specialties.map((s) => ({ id: `spec-${s}`, label: s, group: "Specialty", test: (d: Designer) => d.specialties.includes(s) })),
     { id: "weekends", label: "Works weekends", icon: CalendarDays, test: (d) => Boolean(d.weekly_schedule?.sat?.enabled || d.weekly_schedule?.sun?.enabled) },
     { id: "no-avatar", label: "Missing photo", icon: User, test: (d) => !d.avatar_url },
@@ -515,7 +582,9 @@ export function AdminDesigners() {
 
   const rosterActions: CollectionAction<Designer>[] = [
     { label: "Edit", icon: Pencil, single: true, run: (rows) => openEdit(rows[0]) },
-    { label: "Activate", icon: Check, show: (rows) => rows.some((d) => !d.is_active), run: (rows) => setActive(rows, true) },
+    { label: "Approve", icon: Check, show: (rows) => rows.some((d) => isPending(d) || isRejected(d)), run: (rows) => review(rows.filter((d) => isPending(d) || isRejected(d)), "approve") },
+    { label: "Reject", icon: ThumbsDown, show: (rows) => rows.some(isPending), run: (rows) => review(rows.filter(isPending), "reject") },
+    { label: "Activate", icon: Check, show: (rows) => rows.some((d) => !d.is_active && !isPending(d) && !isRejected(d)), run: (rows) => setActive(rows.filter((d) => !isPending(d) && !isRejected(d)), true) },
     {
       label: "Hourly rate",
       icon: DollarSign,
@@ -667,6 +736,30 @@ export function AdminDesigners() {
                 </div>
               )}
 
+              {/* ── Applications waiting for review ── */}
+              {view === "roster" && pendingApplications.length > 0 && (
+                <div className="mb-5 rounded-xl border border-amber-500/40 bg-amber-500/5 p-4">
+                  <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
+                    <Inbox className="h-4 w-4" />
+                    {pendingApplications.length === 1 ? "1 designer application" : `${pendingApplications.length} designer applications`} waiting for review
+                  </div>
+                  <div className="space-y-2">
+                    {pendingApplications.map((d) => (
+                      <div key={d.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-background/80 px-3 py-2">
+                        <Avatar designer={d} />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm font-medium">{d.name} <span className="font-normal text-muted-foreground">· {d.title} · {fmtMoney(Number(d.hourly_rate))}/hr</span></div>
+                          <div className="truncate text-xs text-muted-foreground">{d.specialties.join(", ")}{d.applied_at ? ` · applied ${fmtDate(d.applied_at)}` : ""}</div>
+                        </div>
+                        <Button size="sm" variant="outline" onClick={() => openEdit(d)}>Review</Button>
+                        <Button size="sm" disabled={saving} onClick={() => void reviewOne(d, "approve")}><Check className="mr-1 h-4 w-4" />Approve</Button>
+                        <Button size="sm" variant="ghost" disabled={saving} onClick={() => void reviewOne(d, "reject")}>Reject</Button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* ── Roster ── */}
               {view === "roster" && (
                 <CollectionView<Designer>
@@ -686,7 +779,7 @@ export function AdminDesigners() {
                   )}
                   badge={(d) => (
                     <>
-                      {!d.is_active && <Badge className="bg-secondary text-[10px] text-secondary-foreground">Inactive</Badge>}
+                      {isPending(d) ? <Badge className="bg-amber-500/15 text-[10px] text-amber-700 dark:text-amber-200">Applied</Badge> : isRejected(d) ? <Badge className="bg-red-500/15 text-[10px] text-red-700 dark:text-red-200">Rejected</Badge> : !d.is_active && <Badge className="bg-secondary text-[10px] text-secondary-foreground">Inactive</Badge>}
                       {d.specialties.slice(0, 4).map((s) => (
                         <span key={s} className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium">{s}</span>
                       ))}
@@ -812,6 +905,9 @@ export function AdminDesigners() {
           <SheetHeader className="mb-5">
             <SheetTitle>{editing ? `Edit — ${editing.name}` : "Add designer"}</SheetTitle>
           </SheetHeader>
+          {editing?.application_status && editing.user_id && (
+            <ApplicationPanel designer={editing} saving={saving} onReview={(decision) => void reviewOne(editing, decision)} />
+          )}
           <DesignerForm
             initial={editing}
             onSave={handleSave}

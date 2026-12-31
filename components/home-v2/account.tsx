@@ -26,7 +26,7 @@ export function AccountBand({ proofImage }: { proofImage: string | null }) {
             Approve proofs from your phone, follow each job through the shop, and reorder last month&apos;s signs without starting over.
           </p>
           <div className="mt-[30px] flex flex-wrap gap-x-4 gap-y-3.5">
-            <Link href="/login" className={keyBtn()}>Create free account</Link>
+            <Link href="/register" className={keyBtn()}>Create free account</Link>
             <DownloadAppButton label="Get the app" className={ghostBtn()} />
           </div>
         </div>
