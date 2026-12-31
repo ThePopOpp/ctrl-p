@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { ganttWorkflowTemplates } from "@/lib/admin/gantt-workflow-templates";
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { ASSIGNED_ONLY_MESSAGE, isAssignedOnly } from "@/lib/admin/production-scope";
 
 const ALLOWED_ROLES = ["super_admin", "admin", "employee", "staff", "production_manager", "designer", "installer", "customer_support"];
 
@@ -61,6 +62,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const verified = await verifyAdminRequest(request, ALLOWED_ROLES);
   if (verified.error) return verified.error;
+  if (isAssignedOnly(verified.actor.role)) return jsonError(ASSIGNED_ONLY_MESSAGE, 403);
 
   const body = await request.json().catch(() => null) as ApplyTemplateBody | null;
   if (!body?.template_slug) return jsonError("Workflow template is required.");

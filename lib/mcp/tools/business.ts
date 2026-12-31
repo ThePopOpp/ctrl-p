@@ -44,12 +44,21 @@ export function safeSourceUrl(raw: string): URL {
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
+// Revenue is money data (FINANCE_ROLES), like /api/admin/reports: office staff
+// get the rest of the snapshot without it.
+export function overviewForRole(overview: unknown, admin: boolean): unknown {
+  if (admin || !overview || typeof overview !== "object") return overview;
+  const rest = { ...(overview as Record<string, unknown>) };
+  delete rest.revenue;
+  return rest;
+}
+
 export function registerBusinessTools(server: McpServer, ctx: McpContext) {
   defineTool(server, ctx, "business_overview", {
     domain: "business", risk: "read", title: "Business overview",
-    description: "Snapshot of Ctrl+P: orders by status, revenue, production, open messages and more (same as the dashboard agent).",
+    description: "Snapshot of Ctrl+P: orders by status, production, open messages and more (same as the dashboard agent). Revenue is included for owners and admins only.",
     inputSchema: z.object({}),
-  }, async () => ({ data: await runAgentTool(ctx, "get_business_overview", {}) }));
+  }, async () => ({ data: overviewForRole(await runAgentTool(ctx, "get_business_overview", {}), ctx.user.admin) }));
 
   defineTool(server, ctx, "send_sms", {
     domain: "comms", risk: "high", title: "Send a text message",

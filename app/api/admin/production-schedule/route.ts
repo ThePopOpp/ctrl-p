@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { ASSIGNED_ONLY_MESSAGE, isAssignedOnly } from "@/lib/admin/production-scope";
 import { triggerStatusNotification } from "@/lib/notifications/status-triggers";
 import type { NotifiableItem } from "@/lib/notifications/status-triggers";
 
@@ -246,17 +247,21 @@ export async function GET(request: Request) {
   if (priority && PRIORITIES.has(priority)) query = query.eq("priority", priority);
   if (orderId) query = query.eq("order_id", orderId);
 
-  const [result, appointments] = await Promise.all([
-    query,
-    verified.adminClient
+  // Installers and designers only see their own work (lib/admin/production-scope.ts).
+  const ownOnly = isAssignedOnly(verified.actor.role);
+  if (ownOnly) query = query.eq("assigned_to_user_id", verified.actorId);
+
+  let appointmentQuery = verified.adminClient
       .from("booking_appointments")
       .select("id, appointment_type_id, customer_id, assigned_staff_id, related_order_id, related_job_id, title, customer_first_name, customer_last_name, customer_email, customer_phone, company_name, start_time, end_time, timezone, status, location_type, customer_notes, internal_notes, booking_appointment_types(name, color)")
       .neq("status", "canceled")
       .gte("start_time", new Date(Date.now() - 14 * 86400000).toISOString())
       .lte("start_time", new Date(Date.now() + 60 * 86400000).toISOString())
       .order("start_time", { ascending: true })
-      .limit(200),
-  ]);
+      .limit(200);
+  if (ownOnly) appointmentQuery = appointmentQuery.eq("assigned_staff_id", verified.actorId);
+
+  const [result, appointments] = await Promise.all([query, appointmentQuery]);
   if (result.error) return jsonError(result.error.message, 400);
   if (appointments.error && appointments.error.code !== "42P01") return jsonError(appointments.error.message, 400);
 
@@ -266,6 +271,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const verified = await verifyAdminRequest(request, ALLOWED_ROLES);
   if (verified.error) return verified.error;
+
+  if (isAssignedOnly(verified.actor.role)) return jsonError(ASSIGNED_ONLY_MESSAGE, 403);
 
   const body = await request.json().catch(() => null) as ScheduleBody | null;
   if (!body) return jsonError("Schedule item payload is required.");
@@ -308,10 +315,16 @@ export async function PATCH(request: Request) {
   // Fetch the current status before updating so we can detect changes
   const prevResult = await verified.adminClient
     .from("production_schedule_items")
-    .select("status")
+    .select("status, assigned_to_user_id")
     .eq("id", body.id)
     .maybeSingle();
-  const prevStatus = (prevResult.data as { status?: string } | null)?.status ?? "";
+  const prev = prevResult.data as { status?: string; assigned_to_user_id?: string | null } | null;
+  const prevStatus = prev?.status ?? "";
+  if (isAssignedOnly(verified.actor.role)) {
+    // Their own items only, and they can't hand them to someone else.
+    if (!prev || prev.assigned_to_user_id !== verified.actorId) return jsonError("Schedule item not found.", 404);
+    built.payload.assigned_to_user_id = verified.actorId;
+  }
 
   const result = await verified.adminClient
     .from("production_schedule_items")

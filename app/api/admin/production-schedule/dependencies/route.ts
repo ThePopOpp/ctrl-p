@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { ASSIGNED_ONLY_MESSAGE, isAssignedOnly } from "@/lib/admin/production-scope";
 
 const ALLOWED_ROLES = ["super_admin", "admin", "employee", "staff", "production_manager", "designer", "installer", "customer_support"];
 const DEPENDENCY_TYPES = new Set(["finish_to_start", "start_to_start", "finish_to_finish", "start_to_finish"]);
@@ -134,6 +135,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const verified = await verifyAdminRequest(request, ALLOWED_ROLES);
   if (verified.error) return verified.error;
+  if (isAssignedOnly(verified.actor.role)) return jsonError(ASSIGNED_ONLY_MESSAGE, 403);
 
   const body = await request.json().catch(() => null) as DependencyBody | null;
   if (!body) return jsonError("Dependency payload is required.");
@@ -171,6 +173,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const verified = await verifyAdminRequest(request, ALLOWED_ROLES);
   if (verified.error) return verified.error;
+  if (isAssignedOnly(verified.actor.role)) return jsonError(ASSIGNED_ONLY_MESSAGE, 403);
 
   const body = await request.json().catch(() => null) as DependencyBody | null;
   if (!body?.id) return jsonError("Dependency id is required.");

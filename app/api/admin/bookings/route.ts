@@ -2,8 +2,11 @@ import { NextResponse } from "next/server";
 
 import { cleanText } from "@/lib/booking/availability";
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { OFFICE_STAFF_ROLES } from "@/lib/rbac/roles";
 
-const ALLOWED_ROLES = ["super_admin", "admin", "employee", "staff", "customer_support", "production_manager"];
+// Office staff only: bookings carry every customer's name, email and phone.
+// Production managers see their install appointments on the production schedule.
+const ALLOWED_ROLES = OFFICE_STAFF_ROLES;
 const APPOINTMENT_STATUSES = new Set([
   "pending",
   "confirmed",

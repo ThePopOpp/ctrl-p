@@ -107,14 +107,14 @@ export const adminNavGroups: readonly {
 
 // Who sees each sidebar item: the tier its page's API routes check (lib/rbac/roles.ts).
 // Unlisted items are OFFICE_STAFF_ROLES, so installers and production managers
-// only see the dashboard, production, projects, artwork, shipping, bookings and products.
+// only see the dashboard, production, projects, artwork, shipping and products.
 const NAV_ROLES: Record<string, readonly string[]> = {
   "/admin": ADMIN_CONSOLE_ROLES,
   "/admin/production": PRODUCTION_ROLES,
   "/admin/production-schedule": ADMIN_CONSOLE_ROLES,
   "/admin/artwork": ADMIN_CONSOLE_ROLES,
   "/admin/shipments": ADMIN_CONSOLE_ROLES,
-  "/admin/bookings": [...OFFICE_STAFF_ROLES, ROLES.PRODUCTION_MANAGER],
+  "/admin/bookings": OFFICE_STAFF_ROLES,
   "/admin/products": CATALOG_ROLES,
   "/admin/products/compare": CATALOG_ROLES,
   "/admin/payments": FINANCE_ROLES,

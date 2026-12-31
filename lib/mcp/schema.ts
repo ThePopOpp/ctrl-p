@@ -23,6 +23,7 @@ export type Table = {
   pk: string[];
   readOnly: boolean;
   adminWrite: boolean; // only super_admin/admin may change it
+  adminColumns: string[]; // columns only super_admin/admin may set (prices, costs, money)
 };
 
 // Never exposed: the connector's own confirmations.
@@ -41,11 +42,25 @@ const ADMIN_WRITE_TABLES = new Set([
   "pricing_tiers",
   "ws_pricing_rules",
   "product_vendor_prices",
+  "product_cost_history",
+  "product_price_history",
   "integration_settings",
   "integration_connections",
   "calendar_integrations",
   "booking_calendar_connections",
 ]);
+
+// Columns that set what a customer pays, what we pay, or an order's money
+// state: admins only (FINANCE_ROLES), like the price routes in /api/admin.
+// Office staff can still change every other column of these tables.
+export const ADMIN_WRITE_COLUMNS: Record<string, readonly string[]> = {
+  products: ["base_cost", "base_price", "sale_price", "price_rules", "quantity_tiers", "coupon_code", "markup_pct", "rounding_rule", "sale_pct", "sale_starts_at", "sale_ends_at", "tax_status", "tax_class"],
+  product_options: ["cost_delta"],
+  product_variants: ["cost_delta"],
+  product_cards: ["markup_pct", "markup_flat", "rounding_rule", "markup_source", "price_unit"],
+  orders: ["subtotal", "tax", "total", "shipping_cost", "discount_amount", "coupon_id", "payment_status", "stripe_payment_intent_id"],
+  order_items: ["unit_cost", "unit_price", "line_total"],
+};
 
 const SECRET_COLUMN = /(^|_)(token|secret|password|passwd|api_key|apikey|private_key|refresh_token|access_token|p256dh|auth_key|keys)($|_)/i;
 
@@ -97,6 +112,7 @@ export async function loadSchema(): Promise<Map<string, Table>> {
       pk: pk.length ? pk : columns.some((c) => c.name === "id") ? ["id"] : [],
       readOnly: READ_ONLY_TABLES.has(name),
       adminWrite: ADMIN_WRITE_TABLES.has(name),
+      adminColumns: [...(ADMIN_WRITE_COLUMNS[name] ?? [])],
     });
   }
   cache = { at: Date.now(), tables };

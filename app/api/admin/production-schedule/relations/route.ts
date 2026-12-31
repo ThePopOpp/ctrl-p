@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { ASSIGNED_ONLY_MESSAGE, isAssignedOnly, isAssignedScheduleItem } from "@/lib/admin/production-scope";
 
 const ALLOWED_ROLES = ["super_admin", "admin", "employee", "staff", "production_manager", "designer", "installer", "customer_support"];
 const RELATION_TYPES = new Set(["participant", "vendor", "attachment", "material", "event"]);
@@ -189,6 +190,11 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const itemId = url.searchParams.get("item_id");
   const groupId = url.searchParams.get("schedule_group_id");
+  if (isAssignedOnly(verified.actor.role)) {
+    // Installers and designers: one of their own items at a time.
+    if (!itemId || groupId) return jsonError(ASSIGNED_ONLY_MESSAGE, 403);
+    if (!(await isAssignedScheduleItem(adminClient, itemId, verified.actorId))) return jsonError("Schedule item not found.", 404);
+  }
 
   function applyScope(table: string) {
     let query = adminClient.from(table).select(relationSelect(table)).order("created_at", { ascending: false }).limit(500);
@@ -224,6 +230,10 @@ export async function POST(request: Request) {
 
   const body = await request.json().catch(() => null) as RelationBody | null;
   if (!body?.schedule_item_id && !body?.schedule_group_id) return jsonError("schedule_item_id or schedule_group_id is required.");
+  if (isAssignedOnly(verified.actor.role)) {
+    if (!body.schedule_item_id || body.schedule_group_id) return jsonError(ASSIGNED_ONLY_MESSAGE, 403);
+    if (!(await isAssignedScheduleItem(adminClient, body.schedule_item_id, verified.actorId))) return jsonError("Schedule item not found.", 404);
+  }
   const relationType = cleanText(body.relation_type);
   if (!RELATION_TYPES.has(relationType)) return jsonError("Unsupported production schedule relation type.");
 

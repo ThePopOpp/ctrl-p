@@ -92,6 +92,14 @@ function mayWrite(ctx: McpContext, t: Table) {
   if (t.adminWrite && !ctx.user.admin) throw new ToolError(`Only admins can change ${t.name}.`);
 }
 
+// Prices, costs and order money (ADMIN_WRITE_COLUMNS) stay admin-only even on
+// tables office staff may otherwise edit.
+export function mayWriteColumns(ctx: Pick<McpContext, "user">, t: Pick<Table, "name" | "adminColumns">, row: Row) {
+  if (ctx.user.admin) return;
+  const blocked = Object.keys(row).filter((c) => t.adminColumns.includes(c));
+  if (blocked.length) throw new ToolError(`Only admins can change ${blocked.join(", ")} on ${t.name}.`);
+}
+
 function rowLabel(row: Row | undefined) {
   if (!row) return "";
   for (const k of ["title", "name", "full_name", "order_number", "slug", "email", "subject", "label"]) {
@@ -148,6 +156,7 @@ confirmable("record_update_many", async (ctx, p) => {
   mayWrite(ctx, t);
   const filters = p.filters as Filter[];
   const patch = cleanRow(t, p.data as Row);
+  mayWriteColumns(ctx, t, patch);
   const { data, error } = await applyFilters(t, ctx.db.from(t.name).update(patch), filters).select("*");
   check(error);
   const rows = (data ?? []) as Row[];
@@ -247,6 +256,7 @@ export function registerRecordTools(server: McpServer, ctx: McpContext) {
     const t = await getTable(table);
     mayWrite(ctx, t);
     const rows = (Array.isArray(data) ? data : [data]).map((r) => cleanRow(t, r));
+    for (const r of rows) mayWriteColumns(ctx, t, r);
     const base = ctx.db.from(t.name);
     const { data: created, error } = await (upsert ? base.upsert(rows, { onConflict: t.pk.join(",") || undefined }) : base.insert(rows)).select("*");
     check(error);
@@ -274,6 +284,7 @@ export function registerRecordTools(server: McpServer, ctx: McpContext) {
     mayWrite(ctx, t);
     const patch = cleanRow(t, data);
     if (!Object.keys(patch).length) throw new ToolError("Pass at least one column to change.");
+    mayWriteColumns(ctx, t, patch);
 
     if (id == null && !(key && Object.keys(key).length)) {
       if (!filters?.length) throw new ToolError("Pass id or key for one row, or filters for many.");

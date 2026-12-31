@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { FINANCE_ROLES, roleIn } from "@/lib/rbac/roles";
 import { computeVariantPricing, marginFromCostRetail, roundPct } from "@/lib/pricing/calculate";
 import {
   loadCategories,
@@ -35,6 +36,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ car
     body = await request.json();
   } catch {
     return jsonError("Invalid JSON body.");
+  }
+
+  // Any office staff can preview; applying new costs (and the repricing that
+  // follows) is a money change, like /api/cards/bulk-markup.
+  if (!body.preview && !roleIn(verified.actor.role, FINANCE_ROLES)) {
+    return jsonError("Only owners and admins can apply cost changes. Preview is available to staff.", 403);
   }
 
   const costs = (body.costs ?? []).filter((c) => c.variant_id && Number.isFinite(Number(c.unit_cost)));
