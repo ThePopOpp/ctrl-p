@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { legacyPackTotal } from "@/lib/pricing/legacy-packs";
 import { getServerSupabaseConfig, jsonError, serverEnv } from "@/lib/admin/server-auth";
 import { sendOrderConfirmation } from "@/lib/email/order-emails";
+import { publicRecordOwner } from "@/lib/security/public-ownership";
 import { cleanSizeQty, garmentSizes, quoteProductPrice, type PriceConfig, type PricingProduct } from "@/lib/pricing/product-price";
 import { colorsForStyle, garmentColors } from "@/lib/products/garment-colors";
 import { loadPricing, PRICING_PRODUCT_COLUMNS } from "@/lib/products/pricing-server";
@@ -130,8 +131,8 @@ export async function POST(request: Request) {
   }[] = [];
   let subtotal = 0;
 
-  // The signed-in customer, when the browser sends a session token. Only used to
-  // link saved designer drafts to the order; checkout works without it.
+  // The signed-in customer, when the browser sends a session token: the order is
+  // linked to this account (and its saved designer drafts); checkout works without it.
   let authUserId: string | null = null;
   const bearer = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
   if (bearer) {
@@ -409,9 +410,11 @@ export async function POST(request: Request) {
 
   const total = Number(Math.max(0, subtotal - discountAmount).toFixed(2));
 
-  // Look up existing user by email
-  const userResult = await db.from("users").select("id").eq("email", email).maybeSingle();
-  const userId = userResult.data?.id || authUserId || null;
+  // The order belongs to the signed-in customer only. A guest order is never
+  // linked to an account by the typed email (anyone could type anyone's email);
+  // it keeps customer_email, and the dashboard shows it to whoever has that
+  // confirmed email.
+  const userId = publicRecordOwner(authUserId);
 
   // Create order
   const orderResult = await db

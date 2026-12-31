@@ -34,7 +34,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const limited = rateLimitResponse(request, publicFormLimiter);
+  const limited = await rateLimitResponse(request, publicFormLimiter, "designer-bookings");
   if (limited) return limited;
 
   const config = getServerSupabaseConfig();

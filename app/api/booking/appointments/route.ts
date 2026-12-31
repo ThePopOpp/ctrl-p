@@ -15,6 +15,7 @@ import {
 } from "@/lib/booking/availability";
 import { getServerSupabaseConfig, jsonError, serverEnv } from "@/lib/admin/server-auth";
 import { isEmailConfigured, sendEmail as sendMail } from "@/lib/email/mailer";
+import { publicRecordOwnerForEmail, requestUser } from "@/lib/security/public-ownership";
 import { publicFormLimiter, rateLimitResponse } from "@/lib/security/public-rate-limit";
 
 // ─── Calendar helpers ───────────────────────────────────────────────────────
@@ -267,7 +268,7 @@ function adminMessage(input: { typeName: string; customer: string; dateLabel: st
 
 export async function POST(request: Request) {
   // Public booking form: it emails/texts whatever address is entered, so cap it per address.
-  const limited = rateLimitResponse(request, publicFormLimiter);
+  const limited = await rateLimitResponse(request, publicFormLimiter, "booking-appointments");
   if (limited) return limited;
 
   const config = getServerSupabaseConfig();
@@ -357,13 +358,11 @@ export async function POST(request: Request) {
   const selectedSlot = slots.find((slot) => slot.start === requestedDate.toISOString());
   if (!selectedSlot) return jsonError("That appointment time is no longer available. Please choose another time.", 409);
 
-  const existingCustomer = await db
-    .from("users")
-    .select("id")
-    .ilike("email", email)
-    .maybeSingle();
-
-  const customerId = existingCustomer.data?.id ?? null;
+  // Linked to an account only when the caller is signed in as the person being
+  // booked (their confirmed email). Never by looking up the typed email: anyone
+  // could book under someone else's address. Guest appointments keep
+  // customer_email, which is how the customer dashboard finds them.
+  const customerId = publicRecordOwnerForEmail(await requestUser(request, db), email);
   const appointmentPayload = {
     appointment_type_id: appointmentTypeId,
     customer_id: customerId,

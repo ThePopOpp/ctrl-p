@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
+import { applyVendorReview, VENDOR_SOURCE } from "@/lib/vendor/product-review";
 
 function clean(value: unknown) {
   return String(value || "").trim();
@@ -85,8 +86,6 @@ function productPayload(body: Record<string, unknown>, actorId: string, vendorNa
     base_price: numberValue(body.base_price),
     sale_price: body.sale_price === "" || body.sale_price === null || body.sale_price === undefined ? null : numberValue(body.sale_price),
     vendor: "in_house",
-    active: clean(body.status || "active") !== "archived",
-    status: clean(body.status || "active"),
     stock_status: clean(body.stock_status || "in_stock"),
     customizer_enabled: Boolean(body.customizer_enabled),
     materials: jsonList(body.materials),
@@ -96,13 +95,20 @@ function productPayload(body: Record<string, unknown>, actorId: string, vendorNa
     coupon_code: clean(body.coupon_code) || null,
     shipping_options: jsonList(body.shipping_options),
     template_files: jsonList(body.template_files),
+    // Vendors don't write free-form meta (staff and the store use it); only who submitted it.
     meta: {
-      ...(typeof body.meta === "object" && body.meta ? body.meta as Record<string, unknown> : {}),
       vendor_user_id: actorId,
       vendor_name: vendorName,
-      source: "vendor_dashboard",
+      source: VENDOR_SOURCE,
     },
   };
+}
+
+// Vendor products never go live on their own: active / status / featured are set
+// by lib/vendor/product-review.ts (new products and price changes on live ones
+// wait for staff review in /admin/products). A vendor may only ask to archive.
+function requestedStatus(body: Record<string, unknown>) {
+  return clean(body.status).toLowerCase() === "archived" ? "archived" : undefined;
 }
 
 export async function GET(request: Request) {
@@ -149,7 +155,9 @@ export async function POST(request: Request) {
     return jsonError(error instanceof Error ? error.message : "Product payload is invalid.");
   }
 
-  const result = await verified.adminClient.from("products").insert(payload).select(productSelect).single();
+  const reviewed = applyVendorReview(payload, null, { requestedStatus: requestedStatus(body as Record<string, unknown>) });
+
+  const result = await verified.adminClient.from("products").insert(reviewed.row).select(productSelect).single();
   if (result.error) return jsonError(result.error.message, 400);
 
   await verified.adminClient.from("activity_logs").insert({
@@ -157,7 +165,7 @@ export async function POST(request: Request) {
     action: "vendor_product_created",
     entity_type: "product",
     entity_id: result.data.id,
-    details: { sku: payload.sku, slug: payload.slug },
+    details: { sku: payload.sku, slug: payload.slug, pending_review: reviewed.pendingReview },
   });
 
   return NextResponse.json({ product: result.data });
@@ -171,19 +179,23 @@ export async function PATCH(request: Request) {
   const productId = clean(body?.id);
   if (!body || !productId) return jsonError("Product id is required.");
 
-  const existing = await verified.adminClient.from("products").select("id, meta").eq("id", productId).maybeSingle();
+  const existing = await verified.adminClient.from("products").select(productSelect).eq("id", productId).is("deleted_at", null).maybeSingle();
   if (existing.error || !existing.data) return jsonError(existing.error?.message || "Product not found.", 404);
   const meta = existing.data.meta as Record<string, unknown> | null;
   if (meta?.vendor_user_id !== verified.actorId) return jsonError("You can only update your own vendor products.", 403);
 
+  // Fields the request leaves out keep their stored values.
+  const current = existing.data as Record<string, unknown>;
   let payload;
   try {
-    payload = productPayload(body, verified.actorId, verified.profile.company || verified.profile.full_name || verified.profile.email);
+    payload = productPayload({ ...current, ...body }, verified.actorId, verified.profile.company || verified.profile.full_name || verified.profile.email);
   } catch (error) {
     return jsonError(error instanceof Error ? error.message : "Product payload is invalid.");
   }
 
-  const result = await verified.adminClient.from("products").update(payload).eq("id", productId).select(productSelect).single();
+  const reviewed = applyVendorReview(payload, current, { requestedStatus: requestedStatus(body) });
+
+  const result = await verified.adminClient.from("products").update(reviewed.row).eq("id", productId).select(productSelect).single();
   if (result.error) return jsonError(result.error.message, 400);
 
   await verified.adminClient.from("activity_logs").insert({
@@ -191,7 +203,7 @@ export async function PATCH(request: Request) {
     action: "vendor_product_updated",
     entity_type: "product",
     entity_id: productId,
-    details: { sku: payload.sku, slug: payload.slug },
+    details: { sku: payload.sku, slug: payload.slug, pending_review: reviewed.pendingReview, review_reason: reviewed.reason },
   });
 
   return NextResponse.json({ product: result.data });

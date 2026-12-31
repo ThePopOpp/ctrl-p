@@ -9,7 +9,7 @@ const MAX_BYTES = 8 * 1024 * 1024; // 8 MB
 // POST: persist a saved visualizer look (snapshot PNG -> Storage, row -> ws_visualizations).
 export async function POST(request: Request) {
   // Guests can save a look (an upload to the public artwork bucket), so cap it per address.
-  const limited = rateLimitResponse(request, publicUploadLimiter);
+  const limited = await rateLimitResponse(request, publicUploadLimiter, "wall-studio-visualizations");
   if (limited) return limited;
 
   const config = getServerSupabaseConfig();

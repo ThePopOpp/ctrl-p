@@ -67,6 +67,17 @@ import { Button } from "@/components/ui/button";
 import { apiRequest, errorMessage } from "@/lib/pipeline/client";
 import { PRODUCT_STATUSES, type AdminProduct, type ProductStatus } from "@/lib/products/admin-types";
 import { cn } from "@/lib/utils";
+import { isVendorPendingReview } from "@/lib/vendor/product-review";
+
+/** Vendor-submitted products wait here until staff publish them (lib/vendor/product-review.ts). */
+function VendorReviewBadge({ product }: { product: AdminProduct }) {
+  if (!isVendorPendingReview(product)) return null;
+  return (
+    <span className="inline-flex items-center whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300" title="Submitted from the vendor dashboard. Publish to approve, or archive to reject.">
+      Vendor: pending review
+    </span>
+  );
+}
 
 // /admin/products: the catalog as a CollectionView workspace. Every view,
 // filter and quick action works on the list loaded from GET /api/admin/products;
@@ -177,7 +188,7 @@ export function ProductsWorkspace() {
         ),
       },
       { id: "category", label: "Category", sort: (p) => p.category?.toLowerCase() ?? null, cell: (p) => p.category || <span className="text-muted-foreground">—</span> },
-      { id: "status", label: "Status", sort: (p) => STATUS_ORDER[p.status] ?? 9, cell: (p) => <StatusBadge status={p.status} /> },
+      { id: "status", label: "Status", sort: (p) => STATUS_ORDER[p.status] ?? 9, cell: (p) => <span className="inline-flex items-center gap-1"><StatusBadge status={p.status} /><VendorReviewBadge product={p} /></span> },
       { id: "vendor", label: "Vendor", sort: (p) => vendorLabel(p.vendor), cell: (p) => <span className="whitespace-nowrap">{vendorLabel(p.vendor)}</span> },
       { id: "method", label: "Pricing", sort: (p) => methodLabel(p.pricing_method), cell: (p) => <span className="whitespace-nowrap text-muted-foreground">{methodLabel(p.pricing_method)}</span> },
       { id: "price", label: "Price", sort: (p) => effectivePrice(p), className: "whitespace-nowrap", cell: (p) => <PriceCell product={p} /> },
@@ -211,6 +222,7 @@ export function ProductsWorkspace() {
   const filters: CollectionFilter<AdminProduct>[] = useMemo(
     () => [
       ...PRODUCT_STATUSES.map((s) => ({ id: `status-${s}`, label: STATUS_META[s].label, group: "Status", test: (p: AdminProduct) => p.status === s })),
+      { id: "vendor-pending-review", label: "Vendor: pending review", group: "Status", test: (p: AdminProduct) => isVendorPendingReview(p) },
       ...categories.map((c) => ({ id: `cat-${c}`, label: c, group: "Category", test: (p: AdminProduct) => p.category?.trim() === c })),
       ...vendors.map((v) => ({ id: `vendor-${v}`, label: vendorLabel(v), group: "Vendor", test: (p: AdminProduct) => (p.vendor ?? "in_house") === v })),
       ...methods.map((m) => ({ id: `method-${m}`, label: methodLabel(m), group: "Pricing", test: (p: AdminProduct) => (p.pricing_method ?? "flat") === m })),
@@ -507,6 +519,7 @@ export function ProductsWorkspace() {
         badge={(p) => (
           <>
             <StatusBadge status={p.status} />
+            <VendorReviewBadge product={p} />
             {p.customizer_enabled && (
               <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
                 <Palette className="h-3 w-3" /> Designer

@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
 import { sendBookingConfirmation } from "@/lib/email/wall-studio-emails";
+import { publicRecordOwner, requestUserId, verifiedOrderLink } from "@/lib/security/public-ownership";
 import { publicFormLimiter, rateLimitResponse } from "@/lib/security/public-rate-limit";
 
 const TIME_WINDOWS = ["8–11 AM", "11–2 PM", "2–5 PM"];
@@ -13,7 +14,7 @@ function newRef(): string {
 
 export async function POST(request: Request) {
   // Guests can book; the confirmation email goes to the typed address, so cap it per address.
-  const limited = rateLimitResponse(request, publicFormLimiter);
+  const limited = await rateLimitResponse(request, publicFormLimiter, "wall-studio-bookings");
   if (limited) return limited;
 
   const config = getServerSupabaseConfig();
@@ -51,13 +52,12 @@ export async function POST(request: Request) {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  // Associate with the signed-in user if a token is present.
-  let userId: string | null = null;
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  if (token) {
-    const { data } = await db.auth.getUser(token);
-    userId = data.user?.id ?? null;
-  }
+  // Associate with the signed-in user only when a valid token is present.
+  const userId = publicRecordOwner(await requestUserId(request, db));
+
+  // An order link is kept only when the caller owns that order (signed-in owner,
+  // or the guest order's email); otherwise the booking goes through unlinked.
+  const orderId = await verifiedOrderLink(db, { orderId: body?.order_id, userId, email });
 
   // Insert with a unique IN-xxxxxx ref, retrying on the rare collision.
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
       .insert({
         ref,
         user_id: userId,
-        order_id: body?.order_id || null,
+        order_id: orderId,
         name,
         phone,
         email: email || null,

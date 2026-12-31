@@ -6,7 +6,7 @@ import { couponCheckLimiter, rateLimitResponse } from "@/lib/security/public-rat
 
 export async function POST(request: Request) {
   // Public, so cap how fast one address can guess codes.
-  const limited = rateLimitResponse(request, couponCheckLimiter);
+  const limited = await rateLimitResponse(request, couponCheckLimiter, "validate-coupon");
   if (limited) return limited;
 
   const config = getServerSupabaseConfig();

@@ -8,7 +8,7 @@ function env(key: string) {
 }
 
 export async function POST(request: Request) {
-  const limited = rateLimitResponse(request, publicFormLimiter);
+  const limited = await rateLimitResponse(request, publicFormLimiter, "contact");
   if (limited) return limited;
 
   try {

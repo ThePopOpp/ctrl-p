@@ -16,7 +16,7 @@ function nullable(value: unknown) {
 
 export async function POST(request: Request) {
   // Public lead form: a lead can fire the card owner's email/SMS automations.
-  const limited = rateLimitResponse(request, publicFormLimiter);
+  const limited = await rateLimitResponse(request, publicFormLimiter, "digital-card-leads");
   if (limited) return limited;
 
   const config = getServerSupabaseConfig();

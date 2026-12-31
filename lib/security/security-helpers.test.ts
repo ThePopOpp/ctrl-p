@@ -16,17 +16,17 @@ describe("public rate limit", () => {
     expect(clientAddress(req())).toBe("unknown");
   });
 
-  it("returns 429 with Retry-After once an address is over the limit", async () => {
-    const limiter = createRateLimiter({ max: 2, windowMs: 60_000 });
+  it("returns 429 with Retry-After once an address is over the limit (in-memory fallback)", async () => {
+    const limiter = { max: 2, windowMs: 60_000, memory: createRateLimiter({ max: 2, windowMs: 60_000 }) };
     const a = req({ "x-forwarded-for": "9.9.9.9" });
-    expect(rateLimitResponse(a, limiter, 0)).toBeNull();
-    expect(rateLimitResponse(a, limiter, 1)).toBeNull();
-    const blocked = rateLimitResponse(a, limiter, 2);
+    expect(await rateLimitResponse(a, limiter, "x", { now: 0, rpc: null })).toBeNull();
+    expect(await rateLimitResponse(a, limiter, "x", { now: 1, rpc: null })).toBeNull();
+    const blocked = await rateLimitResponse(a, limiter, "x", { now: 2, rpc: null });
     expect(blocked?.status).toBe(429);
     expect(blocked?.headers.get("Retry-After")).toBe("60");
     expect((await blocked!.json()).error).toMatch(/Too many requests/);
     // Another address is unaffected.
-    expect(rateLimitResponse(req({ "x-forwarded-for": "8.8.8.8" }), limiter, 2)).toBeNull();
+    expect(await rateLimitResponse(req({ "x-forwarded-for": "8.8.8.8" }), limiter, "x", { now: 2, rpc: null })).toBeNull();
   });
 });
 
