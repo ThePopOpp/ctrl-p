@@ -196,7 +196,10 @@ export function AdminShell({ crumb, crumbHref = "/admin/pipeline", search, actio
 
   const toggleCollapsed = useCallback(() => setCollapsedStored(!readCollapsed()), []);
 
-  const isActive = (label: string, href: string) => isAdminNavActive(label, pathname) || (href !== "/admin" && pathname.startsWith(`${href}/`));
+  // A section stays lit on its sub-pages, unless a sub-page has its own nav item (/admin/products/compare).
+  const ownItem = adminNavGroups.some((group) => group.items.some(([, , href]) => href === pathname));
+  const isActive = (label: string, href: string) =>
+    isAdminNavActive(label, pathname) || (!ownItem && href !== "/admin" && pathname.startsWith(`${href}/`));
 
   const badgeFor = (label: string): ReactNode => {
     if (navBadges && label in navBadges) return navBadges[label];

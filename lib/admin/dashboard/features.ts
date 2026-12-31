@@ -28,6 +28,7 @@ const WHAT: Record<string, string> = {
   "/admin/artwork": "Artwork files, file review and proofs.",
   "/admin/shipments": "Shipments, carriers and tracking.",
   "/admin/marketing": "Campaigns, email and social content.",
+  "/admin/products/compare": "4over vs B2Sign: the same products from both vendors priced side by side, with publish buttons for the B2Sign drafts.",
   "/admin/design/brands": "Client brand kits: logos, colors and sample words used on product photos and in the designer.",
   "/admin/design/styles": "Design styles: the looks customers can pick in the designer, with their AI recipes and previews.",
   "/admin/reviews": "Real Google reviews: paste, publish and feature them on the site.",

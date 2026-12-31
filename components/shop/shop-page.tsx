@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown, ChevronUp, Grid3X3, List, Minus, Plus, ShoppingCart, Table2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Grid3X3, ImageIcon, List, Minus, Plus, ShoppingCart, Table2, X } from "lucide-react";
 
 import { CartProvider, lineKey, useCart } from "@/lib/cart/cart-context";
 import { Badge } from "@/components/ui/badge";
@@ -219,8 +219,8 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
             {imageUrl ? (
               <img src={imageUrl} alt={product.name} className="h-full w-full object-cover" />
             ) : (
-              <div className="flex h-full w-full items-center justify-center">
-                <div className="h-10 w-10 rounded-full bg-muted" />
+              <div className="flex h-full w-full items-center justify-center text-muted-foreground/60">
+                <ImageIcon className="h-7 w-7" aria-hidden />
               </div>
             )}
             {isOnSale && (
@@ -264,8 +264,9 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center">
-            <div className="h-16 w-16 rounded-full bg-muted" />
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-muted-foreground/70">
+            <ImageIcon className="h-9 w-9" aria-hidden />
+            <span className="text-xs">Photo coming soon</span>
           </div>
         )}
         {product.featured && (

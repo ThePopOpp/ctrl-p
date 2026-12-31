@@ -9,6 +9,8 @@ import {
   Copy,
   Download,
   ExternalLink,
+  EyeOff,
+  GitCompareArrows,
   FileUp,
   FolderInput,
   ImageOff,
@@ -19,6 +21,7 @@ import {
   Percent,
   Plus,
   RefreshCw,
+  Rocket,
   Share2,
   SlidersHorizontal,
   Sparkles,
@@ -265,6 +268,16 @@ export function ProductsWorkspace() {
 
   // ── Quick actions ──
   const actions: CollectionAction<AdminProduct>[] = [
+    {
+      label: "Publish",
+      icon: Rocket,
+      show: (rows) => rows.some((r) => r.status !== "active"),
+      run: async (rows) => {
+        const todo = rows.filter((r) => r.status !== "active");
+        patchLocal(todo.map((r) => r.id), { status: "active", active: true });
+        return summarize(await bulk(todo, "status", "active"), "Published");
+      },
+    },
     { label: "Share", icon: Share2, run: (rows) => setShareFor(rows), disabled: (rows) => (rows.length > 50 ? "Share at most 50 at a time" : null) },
     { label: "Edit", icon: Pencil, single: true, run: (rows) => router.push(`/admin/products/${rows[0].id}`) },
     {
@@ -397,6 +410,17 @@ export function ProductsWorkspace() {
       },
     },
     {
+      label: "Unpublish",
+      icon: EyeOff,
+      more: true,
+      show: (rows) => rows.some((r) => r.status === "active"),
+      run: async (rows) => {
+        const todo = rows.filter((r) => r.status === "active");
+        patchLocal(todo.map((r) => r.id), { status: "draft", active: false });
+        return summarize(await bulk(todo, "status", "draft"), "Moved to drafts:");
+      },
+    },
+    {
       label: "Archive",
       icon: Archive,
       more: true,
@@ -426,6 +450,15 @@ export function ProductsWorkspace() {
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="icon" aria-label="Refresh products" title="Refresh" onClick={() => void load()} disabled={loading} className="h-9 w-9">
             <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
+          </Button>
+          {/* Full navigation on purpose: the collection reads its filters from the URL when it mounts. */}
+          <Button variant="outline" asChild>
+            <a href="/admin/products?filter=vendor-b2sign">B2Sign products</a>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href="/admin/products/compare">
+              <GitCompareArrows className="h-4 w-4" /> 4over vs B2Sign
+            </Link>
           </Button>
           <Button variant="outline" onClick={() => setCsvOpen(true)}>
             <FileUp className="h-4 w-4" /> Import CSV

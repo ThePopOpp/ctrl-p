@@ -6,6 +6,7 @@ import {
   CalendarRange,
   CircleDollarSign,
   FileText,
+  GitCompareArrows,
   LayoutDashboard,
   Megaphone,
   MessageSquare,
@@ -55,6 +56,7 @@ export const adminNavGroups: readonly {
     label: "Catalog",
     items: [
       ["Products", PackageCheck, "/admin/products"],
+      ["4over vs B2Sign", GitCompareArrows, "/admin/products/compare"],
       ["Wall Studio", LayoutTemplate, "/admin/wall-studio"],
       ["Coupons", Tag, "/admin/coupons"],
       ["Artwork", FileText, "/admin/artwork"],

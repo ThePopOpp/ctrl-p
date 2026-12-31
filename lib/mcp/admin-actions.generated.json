@@ -2138,6 +2138,26 @@
       "multipart": false
     },
     {
+      "path": "/api/admin/products/compare",
+      "file": "app/api/admin/products/compare/route.ts",
+      "domain": "products",
+      "description": "GET /api/admin/products/compare Every B2Sign product imported beside a product we already sell (attributes.compare_with_sku), priced side by side at the sizes and quantities both can make. Staff only: includes our costs.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET /api/admin/products/compare Every B2Sign product imported beside a product we already sell (attributes.compare_with_sku), priced side by side at the sizes and quantities both can make. Staff only: includes our costs."
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "products"
+      ],
+      "multipart": false
+    },
+    {
       "path": "/api/admin/products/cost-age",
       "file": "app/api/admin/products/cost-age/route.ts",
       "domain": "products",
