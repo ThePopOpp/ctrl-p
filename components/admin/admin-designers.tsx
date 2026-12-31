@@ -427,7 +427,7 @@ export function AdminDesigners() {
     try {
       const [dRes, bRes] = await Promise.all([
         adminFetch("/api/admin/designers?all=true"),
-        fetch("/api/designer-bookings?limit=100").then((r) => r.json()),
+        adminFetch("/api/designer-bookings?limit=100"),
       ]);
       setDesigners(dRes.designers ?? []);
       setBookings(bRes.bookings ?? []);

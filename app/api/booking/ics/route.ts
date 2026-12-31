@@ -11,10 +11,18 @@ function escapeIcs(value: string) {
   return value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// GET /api/booking/ics?id=<appointment uuid> — the "Add to calendar" file linked
+// from the booking confirmation email, so it has to work for guests without a
+// sign-in. The random appointment id is the only key, and the file carries no
+// personal data: no customer name, email, phone or notes, only the
+// appointment type, time and location (what the email itself already shows).
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id")?.trim();
   if (!id) return jsonError("Appointment ID is required.", 400);
+  if (!UUID_RE.test(id)) return jsonError("Appointment not found.", 404);
 
   const config = getServerSupabaseConfig();
   if (config.error) return config.error;
@@ -25,11 +33,11 @@ export async function GET(request: Request) {
 
   const result = await db
     .from("booking_appointments")
-    .select("id, title, start_time, end_time, customer_first_name, customer_last_name, customer_notes, location_type, meeting_url, booking_appointment_types(name, description)")
+    .select("id, start_time, end_time, location_type, meeting_url, booking_appointment_types(name, description)")
     .eq("id", id)
     .maybeSingle();
 
-  if (result.error) return jsonError(result.error.message, 400);
+  if (result.error) return jsonError("Could not load the appointment.", 400);
   if (!result.data) return jsonError("Appointment not found.", 404);
 
   const appt = result.data;
@@ -40,11 +48,8 @@ export async function GET(request: Request) {
   const dtStart = toIcsDate(appt.start_time);
   const dtEnd = toIcsDate(appt.end_time);
   const dtStamp = toIcsDate(new Date().toISOString());
-  const summary = escapeIcs(appt.title || `${type?.name || "Appointment"} with ControlP.io`);
-  const description = escapeIcs(
-    [type?.description, appt.customer_notes].filter(Boolean).join(" | ") ||
-    `Appointment with ControlP.io`,
-  );
+  const summary = escapeIcs(`${type?.name || "Appointment"} with ControlP.io`);
+  const description = escapeIcs(type?.description || "Appointment with ControlP.io");
   const location = escapeIcs(appt.meeting_url || (appt.location_type || "").replace(/_/g, " "));
 
   const ics = [

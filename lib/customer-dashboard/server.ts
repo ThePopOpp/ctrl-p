@@ -16,6 +16,17 @@ export type VerifiedCustomer = {
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * The email that may unlock guest orders, bookings and proofs placed under that
+ * address: the auth account's email, and only once Supabase has confirmed it.
+ * Never public.users.email — a signed-in user can edit their own users row
+ * through the API, so trusting it would let anyone claim someone else's orders.
+ */
+export function confirmedEmail(user: { email?: string | null; email_confirmed_at?: string | null } | null | undefined) {
+  if (!user?.email || !user.email_confirmed_at) return "";
+  return String(user.email).trim().toLowerCase();
+}
+
 export async function verifyCustomer(request: Request): Promise<{ customer: VerifiedCustomer; error?: undefined } | { error: Response; customer?: undefined }> {
   const config = getServerSupabaseConfig();
   if (config.error) return { error: config.error };
@@ -42,7 +53,7 @@ export async function verifyCustomer(request: Request): Promise<{ customer: Veri
   return {
     customer: {
       actorId,
-      email: String(profile.data.email || "").trim().toLowerCase(),
+      email: confirmedEmail(auth.data.user),
       fullName: profile.data.full_name ?? null,
       db,
     },

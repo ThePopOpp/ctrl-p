@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
+import { confirmedEmail, ownOrdersFilter } from "@/lib/customer-dashboard/server";
 
 export const runtime = "nodejs";
 
@@ -13,6 +14,11 @@ const ALLOWED_TYPES = new Set([
 ]);
 
 const MAX_BYTES = 50 * 1024 * 1024;
+
+// Customer artwork is private: the same PRIVATE bucket the product page uses
+// (app/api/shop/artwork), never the public "artwork" bucket, so a file can only
+// be opened through a signed link from the server.
+const CUSTOMER_ARTWORK_BUCKET = "customer-artwork";
 
 function safeFilename(value: string) {
   return String(value || "upload")
@@ -73,16 +79,16 @@ export async function POST(request: Request) {
       .from("orders")
       .select("id")
       .eq("id", orderId)
-      .or(`user_id.eq.${actorId},customer_email.eq.${String(profileResult.data).toLowerCase()}`)
+      .or(ownOrdersFilter({ actorId, email: confirmedEmail(authResult.data.user) }))
       .maybeSingle();
     if (!orderCheck.data) return jsonError("Order not found or not yours.", 404);
   }
 
   const filename = safeFilename(file.name);
-  const storagePath = `artwork/${actorId}/${Date.now()}-${filename}`;
+  const storagePath = `${actorId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${filename}`;
   const bytes = Buffer.from(await file.arrayBuffer());
 
-  const uploadResult = await adminClient.storage.from("artwork").upload(storagePath, bytes, {
+  const uploadResult = await adminClient.storage.from(CUSTOMER_ARTWORK_BUCKET).upload(storagePath, bytes, {
     contentType: mimeType,
     upsert: false,
   });
@@ -94,17 +100,19 @@ export async function POST(request: Request) {
     .insert({
       user_id: actorId,
       order_id: orderId,
+      storage_path: storagePath,
+      bucket: CUSTOMER_ARTWORK_BUCKET,
+      uploaded_by: actorId,
       filename: file.name,
       mime_type: mimeType,
       file_size_bytes: file.size,
       review_status: "pending",
-      created_by: actorId,
     })
     .select("id, user_id, order_id, filename, mime_type, file_size_bytes, thumbnail_url, review_status, proof_version, admin_comments, customer_comments, created_at")
     .single();
 
   if (insertResult.error) {
-    await adminClient.storage.from("artwork").remove([storagePath]).catch(() => null);
+    await adminClient.storage.from(CUSTOMER_ARTWORK_BUCKET).remove([storagePath]).catch(() => null);
     return jsonError(insertResult.error.message, 400);
   }
 

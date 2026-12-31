@@ -1,23 +1,24 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
-import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
+import { getServerSupabaseConfig, jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { publicFormLimiter, rateLimitResponse } from "@/lib/security/public-rate-limit";
 
+// Same roles that can read the designer roster (app/api/admin/designers GET).
+const BOOKING_VIEWER_ROLES = ["super_admin", "admin", "staff"];
+
+// GET: staff only. Every row carries the customer's name, email, phone and
+// project notes, so it must never be readable without an admin session.
 export async function GET(request: Request) {
-  // Admin: list all bookings (requires auth header — but we'll keep it simple via service key)
-  const config = getServerSupabaseConfig();
-  if (config.error) return config.error;
+  const verified = await verifyAdminRequest(request, BOOKING_VIEWER_ROLES);
+  if (verified.error) return verified.error;
 
   const url = new URL(request.url);
   const designerId = url.searchParams.get("designer_id");
   const status = url.searchParams.get("status");
-  const limit = Math.min(200, Number(url.searchParams.get("limit") ?? "50"));
+  const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? "50") || 50));
 
-  const db = createClient(config.supabaseUrl, config.serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-
-  let query = db
+  let query = verified.adminClient
     .from("designer_bookings")
     .select("*, designer_profiles(id, name, avatar_url)")
     .order("start_time", { ascending: true })
@@ -33,6 +34,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const limited = rateLimitResponse(request, publicFormLimiter);
+  if (limited) return limited;
+
   const config = getServerSupabaseConfig();
   if (config.error) return config.error;
 

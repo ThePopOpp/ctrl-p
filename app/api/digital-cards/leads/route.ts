@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
 import { runCardAutomations } from "@/lib/automations/runner";
+import { publicFormLimiter, rateLimitResponse } from "@/lib/security/public-rate-limit";
 
 function clean(value: unknown) {
   return String(value || "").trim();
@@ -14,6 +15,10 @@ function nullable(value: unknown) {
 }
 
 export async function POST(request: Request) {
+  // Public lead form: a lead can fire the card owner's email/SMS automations.
+  const limited = rateLimitResponse(request, publicFormLimiter);
+  if (limited) return limited;
+
   const config = getServerSupabaseConfig();
   if (config.error) return config.error;
 

@@ -15,6 +15,7 @@ import {
 } from "@/lib/booking/availability";
 import { getServerSupabaseConfig, jsonError, serverEnv } from "@/lib/admin/server-auth";
 import { isEmailConfigured, sendEmail as sendMail } from "@/lib/email/mailer";
+import { publicFormLimiter, rateLimitResponse } from "@/lib/security/public-rate-limit";
 
 // ─── Calendar helpers ───────────────────────────────────────────────────────
 
@@ -265,6 +266,10 @@ function adminMessage(input: { typeName: string; customer: string; dateLabel: st
 }
 
 export async function POST(request: Request) {
+  // Public booking form: it emails/texts whatever address is entered, so cap it per address.
+  const limited = rateLimitResponse(request, publicFormLimiter);
+  if (limited) return limited;
+
   const config = getServerSupabaseConfig();
   if (config.error) return config.error;
 

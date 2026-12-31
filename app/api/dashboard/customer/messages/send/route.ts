@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
+import { confirmedEmail, ownOrdersFilter } from "@/lib/customer-dashboard/server";
 
 function clean(value: unknown) {
   return String(value || "").trim();
@@ -50,7 +51,7 @@ export async function POST(request: Request) {
       .from("orders")
       .select("id")
       .eq("id", orderId)
-      .or(`user_id.eq.${actorId},customer_email.eq.${clean(profileResult.data.email).toLowerCase()}`)
+      .or(ownOrdersFilter({ actorId, email: confirmedEmail(authResult.data.user) }))
       .maybeSingle();
     if (!orderCheck.data) return jsonError("Order not found.", 404);
   }

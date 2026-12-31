@@ -2,8 +2,13 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
+import { couponCheckLimiter, rateLimitResponse } from "@/lib/security/public-rate-limit";
 
 export async function POST(request: Request) {
+  // Public, so cap how fast one address can guess codes.
+  const limited = rateLimitResponse(request, couponCheckLimiter);
+  if (limited) return limited;
+
   const config = getServerSupabaseConfig();
   if (config.error) return config.error;
 

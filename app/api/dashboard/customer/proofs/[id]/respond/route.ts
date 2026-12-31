@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
+import { confirmedEmail } from "@/lib/customer-dashboard/server";
 
 export async function POST(
   request: Request,
@@ -46,7 +47,8 @@ export async function POST(
     return jsonError("Your account is not active.", 403);
   }
 
-  const email = String(profile.email || "").toLowerCase().trim();
+  // Guest orders are matched by the confirmed auth email, never the editable users.email.
+  const email = confirmedEmail(authResult.data.user);
 
   const proofResult = await adminClient
     .from("proofs")
@@ -75,7 +77,7 @@ export async function POST(
 
   const order = orderResult.data;
   const ownerEmail = String(order.customer_email || "").toLowerCase().trim();
-  if (order.user_id !== actorId && ownerEmail !== email) {
+  if (order.user_id !== actorId && (!email || ownerEmail !== email)) {
     return jsonError("You do not have access to this proof.", 403);
   }
 
@@ -96,7 +98,7 @@ export async function POST(
     return jsonError(updateResult.error?.message || "Could not update proof.", 400);
   }
 
-  const customerName = String(profile.full_name || email || "Customer");
+  const customerName = String(profile.full_name || profile.email || "Customer");
   const actionLabel = action === "approve" ? "approved" : "requested a revision on";
 
   await adminClient.from("messages").insert({

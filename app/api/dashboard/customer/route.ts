@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
+import { confirmedEmail, ownOrdersFilter } from "@/lib/customer-dashboard/server";
 
 function text(value: unknown) {
   return String(value || "").trim();
@@ -42,11 +43,12 @@ export async function GET(request: Request) {
     return jsonError("Your account is not active.", 403);
   }
 
-  const email = text(profile.email).toLowerCase();
+  // Guest orders are matched by the confirmed auth email, never the editable users.email.
+  const email = confirmedEmail(authResult.data.user);
   const ordersResult = await adminClient
     .from("orders")
     .select("id, order_number, user_id, status, production_status, payment_status, subtotal, discount_amount, total, company, customer_email, customer_phone, customer_notes, shipping_method, due_at, created_at")
-    .or(`user_id.eq.${actorId}${email ? `,customer_email.eq.${email}` : ""}`)
+    .or(ownOrdersFilter({ actorId, email }))
     .order("created_at", { ascending: false })
     .limit(50);
 

@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
 import { sendBookingConfirmation } from "@/lib/email/wall-studio-emails";
+import { publicFormLimiter, rateLimitResponse } from "@/lib/security/public-rate-limit";
 
 const TIME_WINDOWS = ["8–11 AM", "11–2 PM", "2–5 PM"];
 
@@ -11,6 +12,10 @@ function newRef(): string {
 }
 
 export async function POST(request: Request) {
+  // Guests can book; the confirmation email goes to the typed address, so cap it per address.
+  const limited = rateLimitResponse(request, publicFormLimiter);
+  if (limited) return limited;
+
   const config = getServerSupabaseConfig();
   if ("error" in config) return config.error;
 

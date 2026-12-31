@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
+import { confirmedEmail } from "@/lib/customer-dashboard/server";
 
 export async function GET(request: Request) {
   const config = getServerSupabaseConfig();
@@ -35,7 +36,8 @@ export async function GET(request: Request) {
     return jsonError("Your account is not active.", 403);
   }
 
-  const email = String(profile.email || "").toLowerCase().trim();
+  // Bookings are matched by the confirmed auth email, never the editable users.email.
+  const email = confirmedEmail(authResult.data.user);
   if (!email) return NextResponse.json({ bookings: [] });
 
   // 30 days back so recent past appointments are visible

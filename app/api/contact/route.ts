@@ -1,11 +1,16 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
+import { publicFormLimiter, rateLimitResponse } from "@/lib/security/public-rate-limit";
+
 function env(key: string) {
   return process.env[key] ?? "";
 }
 
 export async function POST(request: Request) {
+  const limited = rateLimitResponse(request, publicFormLimiter);
+  if (limited) return limited;
+
   try {
     const body = await request.json();
     const { first_name, last_name, email, phone, company, subject, message } = body;

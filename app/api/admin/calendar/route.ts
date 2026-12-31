@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import { googleOAuthUrl } from "@/lib/calendar/google";
+import { createCalendarState } from "@/lib/calendar/oauth-state";
 import { getServerSupabaseConfig, verifyAdminRequest } from "@/lib/admin/server-auth";
 import { integrationValueSync, warmIntegrations } from "@/lib/integrations/runtime";
 
@@ -28,7 +29,13 @@ export async function GET(request: Request) {
 
   // The OAuth client can be saved in Settings -> Integrations; load it before building the URL.
   await warmIntegrations();
-  const connectUrl = googleOAuthUrl();
+  // Signed state: the callback only accepts a consent this staff member started.
+  let connectUrl = "";
+  try {
+    connectUrl = googleOAuthUrl(createCalendarState(session.actorId));
+  } catch {
+    connectUrl = "";
+  }
 
   return NextResponse.json({
     integration: result.data ?? null,

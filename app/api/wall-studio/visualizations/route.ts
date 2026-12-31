@@ -2,11 +2,16 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
+import { publicUploadLimiter, rateLimitResponse } from "@/lib/security/public-rate-limit";
 
 const MAX_BYTES = 8 * 1024 * 1024; // 8 MB
 
 // POST: persist a saved visualizer look (snapshot PNG -> Storage, row -> ws_visualizations).
 export async function POST(request: Request) {
+  // Guests can save a look (an upload to the public artwork bucket), so cap it per address.
+  const limited = rateLimitResponse(request, publicUploadLimiter);
+  if (limited) return limited;
+
   const config = getServerSupabaseConfig();
   if ("error" in config) return config.error;
 

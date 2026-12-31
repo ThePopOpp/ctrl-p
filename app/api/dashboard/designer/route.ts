@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
+import { DESIGN_QUEUE_STATUSES, designerCanEditRecord } from "@/lib/designer/designer-dashboard-access";
 
 const REVIEW_STATUSES = new Set(["waiting_for_file_review", "needs_changes", "proof_sent", "approved", "rejected", "in_production"]);
 const DESIGN_STATUSES = new Set(["design_needed", "proof_pending", "proof_approved", "file_check", "print_ready", "on_hold", "completed"]);
@@ -59,7 +60,7 @@ export async function GET(request: Request) {
 
   const [assignedJobs, designJobs, uploadedArtwork, uploadedProofs] = await Promise.all([
     verified.adminClient.from("production_jobs").select(jobSelect()).eq("assigned_staff_id", verified.actorId).order("priority", { ascending: true }).limit(100),
-    verified.adminClient.from("production_jobs").select(jobSelect()).in("status", ["design_needed", "proof_pending", "file_check"]).is("assigned_staff_id", null).order("priority", { ascending: true }).limit(100),
+    verified.adminClient.from("production_jobs").select(jobSelect()).in("status", DESIGN_QUEUE_STATUSES).is("assigned_staff_id", null).order("priority", { ascending: true }).limit(100),
     verified.adminClient.from("artwork_files").select(artworkSelect()).eq("uploaded_by", verified.actorId).order("created_at", { ascending: false }).limit(100),
     verified.adminClient.from("proofs").select(proofSelect()).eq("uploaded_by", verified.actorId).order("created_at", { ascending: false }).limit(100),
   ]);
@@ -106,7 +107,14 @@ export async function PATCH(request: Request) {
 
   if (!body?.id) return jsonError("Record id is required.");
   const type = body.type || "job";
+  if (!["job", "artwork", "proof"].includes(type)) return jsonError("Unsupported record type.");
   const status = clean(body.status);
+
+  // Only records this dashboard shows the designer (their jobs, the open design
+  // queue, and files on those jobs). Same 404 for "missing" and "not yours".
+  if (!(await designerCanEditRecord(verified.adminClient, verified.actorId, type, String(body.id)))) {
+    return jsonError("Record not found.", 404);
+  }
 
   if (type === "job") {
     if (!DESIGN_STATUSES.has(status)) return jsonError("Unsupported design job status.");

@@ -5,6 +5,7 @@ import { CheckCircle2, Clock, Loader2, Package } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -65,7 +66,16 @@ export function ConfirmationPage() {
       return;
     }
 
-    fetch(`/api/checkout/confirmation?order_id=${encodeURIComponent(orderId)}`)
+    // Signed-in buyers send their session so the API can return the full order;
+    // guests get the receipt view (no phone/company/notes, masked email).
+    Promise.resolve(getSupabaseBrowserClient()?.auth.getSession())
+      .catch(() => null)
+      .then((session: { data?: { session?: { access_token?: string } | null } } | null | undefined) => {
+        const token = session?.data?.session?.access_token;
+        return fetch(`/api/checkout/confirmation?order_id=${encodeURIComponent(orderId)}`, {
+          headers: token ? { authorization: `Bearer ${token}` } : undefined,
+        });
+      })
       .then((r) => r.json())
       .then((data) => {
         if (data.error) setError(data.error);

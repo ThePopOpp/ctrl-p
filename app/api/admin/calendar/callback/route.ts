@@ -6,6 +6,10 @@ import {
   getGoogleAccountEmail,
 } from "@/lib/calendar/google";
 import { getServerSupabaseConfig } from "@/lib/admin/server-auth";
+import { readCalendarState } from "@/lib/calendar/oauth-state";
+
+// Staff roles that can open Settings -> Calendar (verifyAdminRequest defaults).
+const CALENDAR_ROLES = ["super_admin", "admin", "employee", "staff", "customer_support"];
 
 export async function GET(request: Request) {
   const config = getServerSupabaseConfig();
@@ -21,6 +25,22 @@ export async function GET(request: Request) {
     return NextResponse.redirect(`${settingsUrl}&calendar_error=${encodeURIComponent(error || "access_denied")}`);
   }
 
+  // The consent must have been started from Settings by an active staff member
+  // (signed state from GET /api/admin/calendar). Anything else is refused before
+  // the code is exchanged, so nobody can swap in their own Google calendar.
+  const actorId = readCalendarState(url.searchParams.get("state"));
+  if (!actorId) return NextResponse.redirect(`${settingsUrl}&calendar_error=invalid_state`);
+
+  const db = createClient(config.supabaseUrl, config.serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  const actor = await db.from("users").select("role, status, deleted_at").eq("id", actorId).maybeSingle();
+  const actorRow = actor.data as { role: string | null; status: string | null; deleted_at: string | null } | null;
+  if (!actorRow || actorRow.deleted_at || actorRow.status !== "active" || !CALENDAR_ROLES.includes(String(actorRow.role))) {
+    return NextResponse.redirect(`${settingsUrl}&calendar_error=not_allowed`);
+  }
+
   let tokens;
   try {
     tokens = await exchangeGoogleCode(code);
@@ -29,10 +49,6 @@ export async function GET(request: Request) {
   }
 
   const accountEmail = await getGoogleAccountEmail(tokens.access_token);
-
-  const db = createClient(config.supabaseUrl, config.serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
 
   // Deactivate any existing Google integration
   await db

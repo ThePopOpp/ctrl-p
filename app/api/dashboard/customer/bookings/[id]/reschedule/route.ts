@@ -7,6 +7,7 @@ import {
   type AppointmentTypeRecord,
 } from "@/lib/booking/availability";
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
+import { confirmedEmail } from "@/lib/customer-dashboard/server";
 import { getActiveCalendarIntegration, getFreshToken } from "@/lib/calendar/integration";
 import { createGoogleCalendarEvent, updateGoogleCalendarEvent } from "@/lib/calendar/google";
 
@@ -68,7 +69,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return jsonError("Your account is not active.", 403);
   }
 
-  const email = String(profile.email || "").toLowerCase().trim();
+  // Bookings are matched by the confirmed auth email, never the editable users.email.
+  const email = confirmedEmail(authResult.data.user);
 
   const apptResult = await adminClient
     .from("booking_appointments")
@@ -79,7 +81,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (apptResult.error || !apptResult.data) return jsonError("Appointment not found.", 404);
   const appt = apptResult.data;
 
-  if (String(appt.customer_email || "").toLowerCase().trim() !== email) {
+  if (!email || String(appt.customer_email || "").toLowerCase().trim() !== email) {
     return jsonError("You do not have permission to reschedule this appointment.", 403);
   }
 
