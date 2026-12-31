@@ -27,6 +27,26 @@
       "reason": "Issues a Twilio browser-calling credential."
     },
     {
+      "path": "/api/admin/integrations",
+      "reason": "Integration keys (Settings -> Integrations): owners and admins set them in the dashboard; never through an AI app."
+    },
+    {
+      "path": "/api/admin/integrations/connections",
+      "reason": "Disconnects the business Google / Microsoft account; dashboard only."
+    },
+    {
+      "path": "/api/admin/integrations/oauth/[provider]/callback",
+      "reason": "Google / Microsoft sign-in redirect; only a browser finishing that sign-in lands here."
+    },
+    {
+      "path": "/api/admin/integrations/oauth/[provider]/start",
+      "reason": "Starts Connect Google / Microsoft in the admin's browser."
+    },
+    {
+      "path": "/api/admin/integrations/test",
+      "reason": "Checks integration keys with the providers; dashboard only."
+    },
+    {
       "path": "/api/admin/payments/square/card",
       "reason": "Charges a card with a one-time token from Square's in-browser card form, which an AI app can't produce. Send a pay link instead (/api/admin/payments/square)."
     },
@@ -814,6 +834,75 @@
       "multipart": false
     },
     {
+      "path": "/api/admin/documents",
+      "file": "app/api/admin/documents/route.ts",
+      "domain": "documents",
+      "description": "Admin -> Documents (admin_documents + the private \"admin-documents\" bucket). GET documents, folders and customers to link POST { action: \"sign\", filename, size } -> { bucket, path, token } for a direct upload POST { action: \"complete\", path, name, folder?, category?, description?, customer_user_id?, tags?, mime_type?…",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "action",
+        "category",
+        "customer_user_id",
+        "description",
+        "filename",
+        "folder",
+        "mime_type",
+        "name",
+        "order_id",
+        "path",
+        "size",
+        "tags"
+      ],
+      "query_params": [
+        "id"
+      ],
+      "tables": [
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/documents/link",
+      "file": "app/api/admin/documents/link/route.ts",
+      "domain": "documents",
+      "description": "A signed link to a document in the private bucket. POST { id, purpose: \"open\" | \"download\" | \"share\" } -> { url, expiresAt } open/download links last 10 minutes; share links 7 days (anyone with the link can read the file until then).",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "id",
+        "purpose"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "admin_documents"
+      ],
+      "multipart": false
+    },
+    {
       "path": "/api/admin/geocode",
       "file": "app/api/admin/geocode/route.ts",
       "domain": "geocode",
@@ -832,6 +921,84 @@
       "query_params": [],
       "tables": [
         "geocode_cache"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/knowledge",
+      "file": "app/api/admin/knowledge/route.ts",
+      "domain": "knowledge",
+      "description": "Admin -> Knowledge (admin_knowledge_articles): the shop's answers for staff and the admin agent. GET every article (?q= ranks published, agent-visible articles for a question) POST { title, category?, body?, tags?, status?, agent_visible? } PATCH ?id= updates any of those DELETE ?id= deletes an article",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "agent_visible",
+        "body",
+        "category",
+        "status",
+        "tags",
+        "title"
+      ],
+      "query_params": [
+        "id",
+        "q"
+      ],
+      "tables": [],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/media",
+      "file": "app/api/admin/media/route.ts",
+      "domain": "media",
+      "description": "Admin -> Media library: a browser over Supabase Storage. GET buckets (id, public, read-only note) GET ?bucket=&prefix= folders and files at that level (public URLs for public buckets) POST { action: \"sign\", bucket, prefix, filename, size } -> { bucket, path, token } for a direct upload POST { action: \"link\", bucket,…",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "action",
+        "bucket",
+        "filename",
+        "name",
+        "path",
+        "paths",
+        "prefix",
+        "size"
+      ],
+      "query_params": [
+        "bucket",
+        "prefix"
+      ],
+      "tables": [
+        "activity_logs"
       ],
       "multipart": false
     },
@@ -1569,6 +1736,93 @@
       "tables": [
         "activity_logs",
         "pipeline_stage_settings"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/plans",
+      "file": "app/api/admin/plans/route.ts",
+      "domain": "plans",
+      "description": "Admin -> Plans (task boards). admin_plans + admin_plan_tasks. GET plans with task counts, the staff list and the templates POST { name, description?, color?, template?, start_date?, due_date?, owner_id? } creates a plan (and its template tasks) PATCH ?id= updates name / description / color / status / dates / owner…",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "color",
+        "description",
+        "due_date",
+        "name",
+        "owner_id",
+        "start_date",
+        "template"
+      ],
+      "query_params": [
+        "id"
+      ],
+      "tables": [
+        "admin_plan_tasks"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/plans/tasks",
+      "file": "app/api/admin/plans/tasks/route.ts",
+      "domain": "plans",
+      "description": "Tasks on a plan (admin_plan_tasks). GET ?plan_id= the plan's tasks POST { plan_id, title, status?, priority?, assignee_id?, due_date?, notes?, labels?, is_milestone? } PATCH { ids: [...], ...changes } (one or many: board moves and bulk edits) DELETE ?ids=a,b deletes tasks",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "assignee_id",
+        "due_date",
+        "id",
+        "ids",
+        "is_milestone",
+        "labels",
+        "notes",
+        "plan_id",
+        "priority",
+        "status",
+        "title"
+      ],
+      "query_params": [
+        "ids",
+        "plan_id"
+      ],
+      "tables": [
+        "admin_plans"
       ],
       "multipart": false
     },
@@ -2319,6 +2573,161 @@
       "multipart": false
     },
     {
+      "path": "/api/admin/prospects",
+      "file": "app/api/admin/prospects/route.ts",
+      "domain": "prospects",
+      "description": "Admin -> Prospects (admin_prospects). GET every prospect + the staff list POST { prospect } adds one (manual) POST { prospects: [...], source: \"import\" | \"google_places\" } adds many, skipping ones already saved PATCH { ids, ...changes } status / owner / notes / contact fields DELETE ?ids=a,b",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "business_name",
+        "id",
+        "ids",
+        "owner_id",
+        "prospect",
+        "prospects",
+        "source"
+      ],
+      "query_params": [
+        "ids"
+      ],
+      "tables": [],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/prospects/convert",
+      "file": "app/api/admin/prospects/convert/route.ts",
+      "domain": "prospects",
+      "description": "Admin -> Prospects -> Add to pipeline: each prospect becomes a New Inquiry opportunity in the sales Pipeline (owned by the prospect's owner, or you), and the prospect is marked \"In pipeline\" with a link to it. Prospects already in the pipeline are skipped.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "ids"
+      ],
+      "query_params": [],
+      "tables": [
+        "admin_prospects",
+        "pipeline_opportunities"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/prospects/find",
+      "file": "app/api/admin/prospects/find/route.ts",
+      "domain": "prospects",
+      "description": "Admin -> Prospects -> Find businesses: Google Places (New) Text Search. POST { query: \"dentists\", location: \"Mesa, AZ\" } -> { results: [...] } Nothing is saved here; the page adds the ones staff pick through POST /api/admin/prospects.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "error",
+        "location",
+        "places",
+        "query"
+      ],
+      "query_params": [],
+      "tables": [
+        "admin_prospects"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/reports",
+      "file": "app/api/admin/reports/route.ts",
+      "domain": "reports",
+      "description": "Admin -> Reports: runs one report over a date range. GET ?kind=sales_by_period&range=90d (or range=custom&since=YYYY-MM-DD&until=YYYY-MM-DD) Answers { report, rows, since, until, bucket }. Rows are computed in lib/admin/reports/aggregate.ts; CSV export happens in the browser.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        }
+      },
+      "body_fields": [
+        "coupons",
+        "customers",
+        "items",
+        "opportunities",
+        "orders",
+        "payments"
+      ],
+      "query_params": [
+        "kind",
+        "range",
+        "since",
+        "until"
+      ],
+      "tables": [
+        "coupons",
+        "order_items",
+        "orders",
+        "payments",
+        "pipeline_opportunities",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/reports/saved",
+      "file": "app/api/admin/reports/saved/route.ts",
+      "domain": "reports",
+      "description": "Saved reports (admin_saved_reports): your own plus ones shared with staff. GET lists them; POST { name, kind, range, since?, until?, shared? } saves one; DELETE ?id= removes one of yours.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "kind",
+        "name",
+        "range",
+        "shared",
+        "since",
+        "until"
+      ],
+      "query_params": [
+        "id"
+      ],
+      "tables": [],
+      "multipart": false
+    },
+    {
       "path": "/api/admin/reviews",
       "file": "app/api/admin/reviews/route.ts",
       "domain": "reviews",
@@ -2355,6 +2764,31 @@
       "tables": [
         "products",
         "reviews"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/settings/audit",
+      "file": "app/api/admin/settings/audit/route.ts",
+      "domain": "settings",
+      "description": "Settings -> Audit log. GET ?source=admin (default): recent admin actions from activity_logs (any admin console role). GET ?source=mcp: calls made through the Ctrl+P MCP connector (owners and admins). ?limit up to 300.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "Settings -> Audit log. GET ?source=admin (default): recent admin actions from activity_logs (any admin console role). GET ?source=mcp: calls made through the Ctrl+P MCP connector (owners and admins). ?limit up to 300."
+        }
+      },
+      "body_fields": [],
+      "query_params": [
+        "limit",
+        "source"
+      ],
+      "tables": [
+        "activity_logs",
+        "mcp_audit_log",
+        "users"
       ],
       "multipart": false
     },
@@ -2963,6 +3397,62 @@
         "design_styles",
         "products"
       ],
+      "multipart": false
+    },
+    {
+      "path": "/api/designer/design-systems",
+      "file": "app/api/designer/design-systems/route.ts",
+      "domain": "designer",
+      "description": "A signed-in customer's saved design systems (brand kits imported from Figma, design tokens, CSS, Tailwind or an AI chat), for the designer's Colors & Brand tool and /dashboard/customer/design-systems.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "A signed-in customer's saved design systems (brand kits imported from Figma, design tokens, CSS, Tailwind or an AI chat), for the designer's Colors & Brand tool and /dashboard/customer/design-systems."
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "designSystem",
+        "isDefault",
+        "name",
+        "sourceText",
+        "text"
+      ],
+      "query_params": [
+        "id"
+      ],
+      "tables": [],
+      "multipart": false
+    },
+    {
+      "path": "/api/designer/design-systems/[id]",
+      "file": "app/api/designer/design-systems/[id]/route.ts",
+      "domain": "designer",
+      "description": "One of a customer's saved design systems (see ../route.ts). PATCH { name?, isDefault? } rename / make default (isDefault: false clears it) DELETE remove (the newest remaining one becomes the default)",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "PATCH": {
+          "risk": "write",
+          "reason": "changes data"
+        },
+        "DELETE": {
+          "risk": "high",
+          "reason": "deletes"
+        }
+      },
+      "body_fields": [
+        "isDefault",
+        "name"
+      ],
+      "query_params": [],
+      "tables": [],
       "multipart": false
     },
     {

@@ -33,6 +33,12 @@ const WHAT: Record<string, string> = {
   "/admin/design/styles": "Design styles: the looks customers can pick in the designer, with their AI recipes and previews.",
   "/admin/reviews": "Real Google reviews: paste, publish and feature them on the site.",
   "/admin/blog": "Blog posts: write, deploy, hide and email.",
+  "/admin/prospects": "Businesses to pitch: find them on Google Places, import a list, work them and add them to the Pipeline.",
+  "/admin/media": "Pictures, video and PDFs in storage: upload, organize in folders and copy links for posts and emails.",
+  "/admin/plans": "Task boards for big jobs, installs, trade shows and launches, started from print-shop templates.",
+  "/admin/reports": "Sales, product, customer, payment and pipeline reports over any dates, with CSV export and saved reports.",
+  "/admin/documents": "Private business files: contracts, W-9s, vendor price sheets and policies, with 7-day share links.",
+  "/admin/knowledge": "The shop's answers (pricing, turnaround, file setup, policies) for staff and the admin agent.",
   "/admin/agent": "The admin AI agent and its tools.",
   "/admin/settings": "Store, team and integration settings.",
 };

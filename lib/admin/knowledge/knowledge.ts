@@ -1,0 +1,96 @@
+// Knowledge base: the shop's answers in one place (pricing rules, turnaround,
+// file setup, shipping, policies, how-tos), for staff and for the admin
+// agent. Table: admin_knowledge_articles (20261231000004_admin_tools.sql).
+// Published articles marked agent_visible are the ones an agent may read.
+
+export const KNOWLEDGE_CATEGORIES = [
+  "Products & pricing",
+  "Production",
+  "Artwork & files",
+  "Shipping & pickup",
+  "Policies",
+  "Customer service",
+  "Internal how-to",
+  "General",
+] as const;
+
+export const ARTICLE_STATUSES = [
+  { id: "draft", label: "Draft" },
+  { id: "published", label: "Published" },
+  { id: "archived", label: "Archived" },
+] as const;
+export type ArticleStatus = (typeof ARTICLE_STATUSES)[number]["id"];
+export const isArticleStatus = (value: unknown): value is ArticleStatus => ARTICLE_STATUSES.some((status) => status.id === value);
+
+export type KnowledgeArticle = {
+  id: string;
+  title: string;
+  slug: string;
+  category: string;
+  body: string;
+  tags: string[];
+  status: ArticleStatus;
+  agent_visible: boolean;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** A URL-safe slug from a title ("Banner grommets & hems" -> "banner-grommets-and-hems"). */
+export function slugify(title: string) {
+  const slug = title
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80)
+    .replace(/-+$/g, "");
+  return slug || "article";
+}
+
+/** `base`, or base-2, base-3... the first not in `taken`. */
+export function uniqueSlug(base: string, taken: Iterable<string>) {
+  const used = new Set(taken);
+  if (!used.has(base)) return base;
+  for (let index = 2; index < 1000; index += 1) {
+    const candidate = `${base}-${index}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `${base}-${Date.now().toString(36)}`;
+}
+
+const words = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length > 1);
+
+/**
+ * Ranks articles for a question: title hits count most, then tags and
+ * category, then the body. Returns matches only, best first.
+ */
+export function searchArticles<T extends Pick<KnowledgeArticle, "title" | "body" | "tags" | "category">>(articles: T[], query: string, limit = 10): T[] {
+  const terms = Array.from(new Set(words(query)));
+  if (!terms.length) return [];
+  const scored = articles.map((article) => {
+    const title = words(article.title);
+    const tags = article.tags.flatMap(words);
+    const category = words(article.category);
+    const body = words(article.body);
+    let score = 0;
+    for (const term of terms) {
+      if (title.some((word) => word.startsWith(term))) score += 5;
+      if (tags.some((word) => word.startsWith(term))) score += 3;
+      if (category.includes(term)) score += 2;
+      const bodyHits = body.filter((word) => word.startsWith(term)).length;
+      score += Math.min(bodyHits, 5);
+    }
+    return { article, score };
+  });
+  return scored.filter((item) => item.score > 0).sort((a, b) => b.score - a.score).slice(0, limit).map((item) => item.article);
+}
+
+/** The first lines of an article as a plain-text excerpt. */
+export function excerpt(body: string, length = 160) {
+  const text = body.replace(/[#*_>`[\]]/g, "").replace(/\s+/g, " ").trim();
+  return text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text;
+}
