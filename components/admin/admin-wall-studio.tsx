@@ -23,6 +23,7 @@ import { DetailList, IconTile } from "@/components/admin/collection/kit";
 import { bulkMessage, exportCsv, forEachRow } from "@/components/admin/production/csv";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
 import { StatCards } from "@/components/admin/shell/stat-cards";
+import { WallStudioPriceCalculator } from "@/components/admin/wall-studio-price-calculator";
 
 type Design = {
   id: string;
@@ -222,7 +223,7 @@ export function AdminWallStudio() {
   const [designsError, setDesignsError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Design | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [tab, setTab] = useState<"requests" | "designs" | "pricing">("requests");
+  const [tab, setTab] = useState<"requests" | "designs" | "calculator" | "pricing">("requests");
 
   const [requests, setRequests] = useState<InstallRequest[]>([]);
   const [requestsLoading, setRequestsLoading] = useState(true);
@@ -552,6 +553,7 @@ export function AdminWallStudio() {
                 {([
                   ["requests", "Install requests"],
                   ["designs", "Designs & pricing"],
+                  ["calculator", "Price calculator"],
                   ["pricing", "Installation pricing"],
                 ] as const).map(([id, label]) => (
                   <Button key={id} size="sm" variant={tab === id ? "default" : "outline"} onClick={() => setTab(id)}>
@@ -693,6 +695,18 @@ export function AdminWallStudio() {
                   defaultView="table"
                   noun={DESIGN_NOUN}
                   empty={<span className="flex flex-col items-center gap-2"><LayoutTemplate className="h-6 w-6" />No designs yet.</span>}
+                />
+              )}
+
+              {tab === "calculator" && (
+                <WallStudioPriceCalculator
+                  designs={designs}
+                  onApply={async (rows, price) => {
+                    const ids = new Set(rows.map((r) => r.id));
+                    const msg = await patchDesigns(designs.filter((d) => ids.has(d.id)), { price_per_sqft: price }, `Set ${money.format(price)}/sq ft on`);
+                    setNotice(msg.text);
+                    return msg;
+                  }}
                 />
               )}
 
