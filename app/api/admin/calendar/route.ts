@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 
 import { googleOAuthUrl } from "@/lib/calendar/google";
 import { getServerSupabaseConfig, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { integrationValueSync, warmIntegrations } from "@/lib/integrations/runtime";
 
 // GET  — return current integration status + OAuth URL
 // DELETE — disconnect (mark inactive)
@@ -25,12 +26,14 @@ export async function GET(request: Request) {
     .limit(1)
     .maybeSingle();
 
+  // The OAuth client can be saved in Settings -> Integrations; load it before building the URL.
+  await warmIntegrations();
   const connectUrl = googleOAuthUrl();
 
   return NextResponse.json({
     integration: result.data ?? null,
     connectUrl,
-    configured: !!(process.env.GOOGLE_CALENDAR_CLIENT_ID && process.env.GOOGLE_CALENDAR_CLIENT_SECRET),
+    configured: !!(integrationValueSync("GOOGLE_CALENDAR_CLIENT_ID") && integrationValueSync("GOOGLE_CALENDAR_CLIENT_SECRET")),
   });
 }
 

@@ -7,6 +7,8 @@
 
 import { GoogleGenAI, type Part } from "@google/genai";
 
+import { getIntegrationValue, integrationValueSync } from "@/lib/integrations/runtime";
+
 export const DEFAULT_GEMINI_IMAGE_MODEL = "gemini-3-pro-image";
 const TIMEOUT_MS = 90_000;
 
@@ -37,11 +39,11 @@ export type GenerateImageInput = {
 export type GeneratedImage = InlineImage & { model: string };
 
 export function geminiImageModel() {
-  return process.env.GEMINI_IMAGE_MODEL?.trim() || DEFAULT_GEMINI_IMAGE_MODEL;
+  return integrationValueSync("GEMINI_IMAGE_MODEL") || DEFAULT_GEMINI_IMAGE_MODEL;
 }
 
 export function geminiConfigured() {
-  return Boolean(process.env.GEMINI_API_KEY?.trim());
+  return Boolean(integrationValueSync("GEMINI_API_KEY"));
 }
 
 const SAFETY_REASONS = new Set([
@@ -56,7 +58,7 @@ const SAFETY_REASONS = new Set([
 ]);
 
 export async function generateImage({ prompt, images = [], aspectRatio }: GenerateImageInput): Promise<GeneratedImage> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = await getIntegrationValue("GEMINI_API_KEY");
   if (!apiKey) {
     throw new GeminiImageError("not_configured", "AI image generation isn't set up yet (GEMINI_API_KEY is missing on the server).");
   }

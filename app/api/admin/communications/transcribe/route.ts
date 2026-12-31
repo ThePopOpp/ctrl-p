@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { getIntegrationValue } from "@/lib/integrations/runtime";
 
 export async function POST(request: Request) {
   const verified = await verifyAdminRequest(request);
@@ -11,7 +12,7 @@ export async function POST(request: Request) {
 
   const accountSid = process.env.TWILIO_ACCOUNT_SID;
   const authToken = process.env.TWILIO_AUTH_TOKEN;
-  const openaiKey = process.env.OPENAI_API_KEY;
+  const openaiKey = await getIntegrationValue("OPENAI_API_KEY");
 
   if (!accountSid || !authToken) return jsonError("Twilio credentials not configured.", 501);
   if (!openaiKey) return jsonError("OPENAI_API_KEY not configured. Add it to enable AI transcription.", 501);

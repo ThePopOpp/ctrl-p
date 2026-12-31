@@ -37,6 +37,11 @@ export const EXCLUDED = {
   "/api/admin/communications/recordings/audio": "Streams call audio to the browser player. Use /api/admin/communications/transcribe for the words.",
   "/api/admin/payments/square/card": "Charges a card with a one-time token from Square's in-browser card form, which an AI app can't produce. Send a pay link instead (/api/admin/payments/square).",
   "/api/capture/session": "Browser-extension cookie check.",
+  "/api/admin/integrations": "Integration keys (Settings -> Integrations): owners and admins set them in the dashboard; never through an AI app.",
+  "/api/admin/integrations/test": "Checks integration keys with the providers; dashboard only.",
+  "/api/admin/integrations/connections": "Disconnects the business Google / Microsoft account; dashboard only.",
+  "/api/admin/integrations/oauth/[provider]/start": "Starts Connect Google / Microsoft in the admin's browser.",
+  "/api/admin/integrations/oauth/[provider]/callback": "Google / Microsoft sign-in redirect; only a browser finishing that sign-in lands here.",
 };
 
 // One-liners for route files without a useful leading comment (these win over the file's comment).

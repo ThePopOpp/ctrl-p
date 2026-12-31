@@ -12,6 +12,7 @@ import Anthropic from "@anthropic-ai/sdk";
 
 import { VISION_JSON_SCHEMA, VISION_SYSTEM_PROMPT } from "@/lib/capture/extract";
 import type { VisionExtraction } from "@/lib/capture/types";
+import { getIntegrationValue } from "@/lib/integrations/runtime";
 
 const MODEL = "claude-sonnet-5";
 
@@ -24,7 +25,7 @@ export async function runVisionExtraction(
   screenshotDataUrl: string,
   missingFields: string[],
 ): Promise<VisionExtraction | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = await getIntegrationValue("ANTHROPIC_API_KEY");
   if (!apiKey) return null;
 
   const parsed = parseDataUrl(screenshotDataUrl);

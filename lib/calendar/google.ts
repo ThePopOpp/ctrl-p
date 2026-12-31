@@ -1,4 +1,9 @@
 // Google Calendar API helpers — no external SDK, raw fetch only
+//
+// The OAuth client ID and secret can be saved in Admin -> Settings ->
+// Integrations (Google), which wins over the Coolify variables.
+
+import { integrationValueSync, warmIntegrations } from "@/lib/integrations/runtime";
 
 export type GoogleTokens = {
   access_token: string;
@@ -21,8 +26,8 @@ export type CalendarIntegration = {
 export type FreeBusyWindow = { start: string; end: string };
 
 function googleEnv() {
-  const clientId = process.env.GOOGLE_CALENDAR_CLIENT_ID || "";
-  const clientSecret = process.env.GOOGLE_CALENDAR_CLIENT_SECRET || "";
+  const clientId = integrationValueSync("GOOGLE_CALENDAR_CLIENT_ID") || "";
+  const clientSecret = integrationValueSync("GOOGLE_CALENDAR_CLIENT_SECRET") || "";
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://controlp.io";
   const redirectUri = `${appUrl}/api/admin/calendar/callback`;
   return { clientId, clientSecret, redirectUri };
@@ -46,6 +51,7 @@ export function googleOAuthUrl(state?: string): string {
 }
 
 export async function exchangeGoogleCode(code: string): Promise<GoogleTokens> {
+  await warmIntegrations();
   const { clientId, clientSecret, redirectUri } = googleEnv();
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
@@ -71,6 +77,7 @@ export async function exchangeGoogleCode(code: string): Promise<GoogleTokens> {
 }
 
 export async function refreshGoogleToken(refreshToken: string): Promise<GoogleTokens> {
+  await warmIntegrations();
   const { clientId, clientSecret } = googleEnv();
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",

@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { getServerSupabaseConfig, jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
 import { AGENT_TOOL_DEFINITIONS, executeTool, type ToolCallRecord, type ToolContext } from "@/lib/admin/agent-tools";
+import { getIntegrationValue } from "@/lib/integrations/runtime";
 
 // ─── System prompt ────────────────────────────────────────────────────────────
 
@@ -137,7 +138,7 @@ async function runOpenAI(
   model: string,
   ctx: ToolContext,
 ) {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = await getIntegrationValue("OPENAI_API_KEY");
   if (!apiKey) throw new Error("OPENAI_API_KEY is not configured.");
 
   const client = new OpenAI({ apiKey });
@@ -212,7 +213,7 @@ async function runAnthropic(
   history: { role: "user" | "assistant"; content: string }[],
   model: string,
 ) {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = await getIntegrationValue("ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured.");
 
   const client = new Anthropic({ apiKey });

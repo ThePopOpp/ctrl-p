@@ -10,6 +10,7 @@ import OpenAI from "openai";
 import twilio from "twilio";
 
 import { isEmailConfigured, mailFromAddress, sendEmail } from "@/lib/email/mailer";
+import { getIntegrationValue, getIntegrationValues } from "@/lib/integrations/runtime";
 
 type Failure = { ok: false; status: number; error: string };
 
@@ -110,10 +111,11 @@ export async function fetchCallOutcome(callSid: string): Promise<({ ok: true } &
 }
 
 export async function draftWithAi(system: string, prompt: string): Promise<{ ok: true; text: string; model: string } | Failure> {
-  if (env("ANTHROPIC_API_KEY")) {
+  const { ANTHROPIC_API_KEY: anthropicKey, OPENAI_API_KEY: openaiKey } = await getIntegrationValues("ANTHROPIC_API_KEY", "OPENAI_API_KEY");
+  if (anthropicKey) {
     const model = "claude-sonnet-4-6";
     try {
-      const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
+      const client = new Anthropic({ apiKey: anthropicKey });
       const response = await client.messages.create({ model, max_tokens: 1200, system, messages: [{ role: "user", content: prompt }] });
       const text = response.content.find((part) => part.type === "text")?.text ?? "";
       return { ok: true, text: text.trim(), model };
@@ -121,10 +123,10 @@ export async function draftWithAi(system: string, prompt: string): Promise<{ ok:
       return { ok: false, status: 502, error: error instanceof Error ? error.message : "The AI request failed." };
     }
   }
-  if (env("OPENAI_API_KEY")) {
+  if (openaiKey) {
     const model = "gpt-4o-mini";
     try {
-      const client = new OpenAI({ apiKey: env("OPENAI_API_KEY") });
+      const client = new OpenAI({ apiKey: openaiKey });
       const response = await client.chat.completions.create({
         model,
         max_tokens: 1200,
@@ -139,7 +141,7 @@ export async function draftWithAi(system: string, prompt: string): Promise<{ ok:
 }
 
 export async function transcribeAudio(file: Blob, filename: string): Promise<{ ok: true; text: string } | Failure> {
-  const apiKey = env("OPENAI_API_KEY");
+  const apiKey = await getIntegrationValue("OPENAI_API_KEY");
   if (!apiKey) return { ok: false, status: 501, error: "Transcription needs OPENAI_API_KEY." };
   const form = new FormData();
   form.append("file", file, filename);

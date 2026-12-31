@@ -21,6 +21,7 @@ import { buildDraft, pickImages } from "@/lib/capture/extract";
 import { harvestHtml } from "@/lib/capture/harvest-html";
 import type { CaptureDraft, RawHarvest } from "@/lib/capture/types";
 import { retailFromCost } from "@/lib/pricing/product-price";
+import { getIntegrationValue, integrationValueSync } from "@/lib/integrations/runtime";
 
 export const AI_IMPORT_MODEL = "claude-sonnet-5-5";
 
@@ -41,7 +42,7 @@ export class AiImportError extends Error {
 }
 
 export function aiImportConfigured() {
-  return Boolean(process.env.ANTHROPIC_API_KEY);
+  return Boolean(integrationValueSync("ANTHROPIC_API_KEY"));
 }
 
 export const AI_IMPORT_NOT_CONFIGURED =
@@ -354,7 +355,7 @@ export function buildImportContext(
 
 /** Ask Claude for the listing. Throws AiImportError with a clear message on any failure. */
 export async function extractWithClaude(context: string): Promise<AiProduct> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = await getIntegrationValue("ANTHROPIC_API_KEY");
   if (!apiKey) throw new AiImportError(AI_IMPORT_NOT_CONFIGURED, 501);
   const client = new Anthropic({ apiKey, timeout: 120_000, maxRetries: 2 });
 

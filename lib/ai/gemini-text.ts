@@ -7,12 +7,13 @@
 import { GoogleGenAI, type Part } from "@google/genai";
 
 import { GeminiImageError, type InlineImage } from "@/lib/ai/gemini-image";
+import { getIntegrationValue, integrationValueSync } from "@/lib/integrations/runtime";
 
 export const DEFAULT_GEMINI_TEXT_MODEL = "gemini-3.5-flash";
 const TIMEOUT_MS = 60_000;
 
 export function geminiTextModel() {
-  return process.env.GEMINI_TEXT_MODEL?.trim() || DEFAULT_GEMINI_TEXT_MODEL;
+  return integrationValueSync("GEMINI_TEXT_MODEL") || DEFAULT_GEMINI_TEXT_MODEL;
 }
 
 export type GenerateTextInput = {
@@ -26,7 +27,7 @@ export type GenerateTextInput = {
 };
 
 export async function generateText({ system, prompt, media = [], json = false }: GenerateTextInput): Promise<string> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = await getIntegrationValue("GEMINI_API_KEY");
   if (!apiKey) throw new GeminiImageError("not_configured", "AI design isn't set up yet (GEMINI_API_KEY is missing on the server).");
   const ai = new GoogleGenAI({ apiKey });
   const parts: Part[] = [{ text: prompt }, ...media.map((m) => ({ inlineData: { mimeType: m.mimeType, data: m.data } }))];

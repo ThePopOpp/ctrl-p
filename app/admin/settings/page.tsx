@@ -1,5 +1,5 @@
-import { AdminSettings } from "@/components/admin/admin-settings";
+import { SettingsView } from "./settings-view";
 
 export default function SettingsPage() {
-  return <AdminSettings />;
+  return <SettingsView />;
 }

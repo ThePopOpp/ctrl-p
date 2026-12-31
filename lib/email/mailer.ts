@@ -1,5 +1,7 @@
 import nodemailer from "nodemailer";
 
+import { integrationValueSync, warmIntegrations } from "@/lib/integrations/runtime";
+
 // The one place the app sends email.
 //
 // Primary: the Resend HTTP API (RESEND_API_KEY). Fallback: SMTP (SMTP_HOST,
@@ -9,12 +11,15 @@ import nodemailer from "nodemailer";
 // Addresses:
 //   from     — RESEND_FROM_EMAIL, then EMAIL_FROM, then SMTP_FROM
 //   reply-to — RESEND_REPLY_TO, then EMAIL_REPLY_TO, then the from address
+//
+// Each value can be saved in Admin -> Settings -> Integrations, which wins
+// over the Coolify variable of the same name (lib/integrations/runtime.ts).
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 const RESEND_TIMEOUT_MS = 15_000;
 
 function env(name: string) {
-  return (process.env[name] || "").trim();
+  return (integrationValueSync(name) || "").trim();
 }
 
 export type MailMessage = {
@@ -142,6 +147,8 @@ async function sendViaSmtp(message: MailMessage, from: string, replyTo: string):
 /** Send one email. Throws with a readable message when it can't be sent. */
 export async function sendEmail(message: MailMessage): Promise<MailResult> {
   if (!list(message.to)) throw new Error("Email has no recipient.");
+  // Make sure values saved in Settings -> Integrations are loaded before reading them.
+  await warmIntegrations();
   if (!isEmailConfigured()) {
     throw new Error("Email isn't configured: set RESEND_API_KEY (or the SMTP_* variables as a fallback).");
   }
