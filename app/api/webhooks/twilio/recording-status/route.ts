@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { getServerSupabaseConfig } from "@/lib/admin/server-auth";
+import { isValidTwilioRequest } from "@/lib/twilio/webhook";
 
 function xmlOk() {
   return new Response("<Response></Response>", {
@@ -12,6 +13,10 @@ function xmlOk() {
 export async function POST(request: Request) {
   const form = await request.formData();
   const params = Object.fromEntries(Array.from(form.entries()).map(([k, v]) => [k, String(v)]));
+
+  if (!isValidTwilioRequest(request, "/api/webhooks/twilio/recording-status", params)) {
+    return new Response("<Response></Response>", { status: 403, headers: { "content-type": "text/xml" } });
+  }
 
   const recordingSid = params.RecordingSid ?? "";
   const callSid = params.CallSid ?? "";

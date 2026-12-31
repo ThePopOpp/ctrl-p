@@ -1,5 +1,7 @@
 // TwiML handler for Twilio Voice — outbound browser calls and inbound routing
 
+import { isValidTwilioRequest } from "@/lib/twilio/webhook";
+
 function getOwnedNumbers(): string[] {
   // All Twilio numbers on the account — used for inbound routing and outbound caller ID validation
   const fromEnv = process.env.TWILIO_PHONE_NUMBERS || "";
@@ -33,6 +35,13 @@ function escapeXml(str: string): string {
 export async function POST(request: Request) {
   const body = await request.text();
   const params = new URLSearchParams(body);
+
+  if (!isValidTwilioRequest(request, "/api/webhooks/twilio/voice", Object.fromEntries(params))) {
+    return new Response("<Response><Reject/></Response>", {
+      status: 403,
+      headers: { "Content-Type": "application/xml" },
+    });
+  }
 
   const to = params.get("To");
   const from = params.get("From");
