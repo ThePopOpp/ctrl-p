@@ -525,7 +525,8 @@ const SLUG_TO_PRODUCT = {
   'tension-fabric-display': 'bn', 'x-stand-banner': 'bn',
   'tabletop-display': 'bn', 'pop-up-display': 'bn', 'pole-banner-set': 'bn',
   // Rigid signs & yard signs
-  'rigid-signs': 'rs', 'yard-signs': 'rs', 'foam-board-signs': 'rs',
+  // (Yard signs use the generic designer: the product's real sizes, options and prices.)
+  'rigid-signs': 'rs', 'foam-board-signs': 'rs',
   // Flags
   'flags': 'fl', 'feather-flags': 'fl',
   // Wall art
@@ -5795,7 +5796,13 @@ function genColor(rec = genRecord()) {
   const want = String(gen.color || '').toLowerCase();
   return list.find(c => c.name.toLowerCase() === want) || list[0] || null;
 }
-function genColorLabel(rec = genRecord()) { return genApparelKind(rec) === 'hat' ? 'Hat Color' : 'Shirt Color'; }
+// Mirrors colorLabel() in lib/products/garment-colors.ts.
+function genColorLabel(rec = genRecord()) {
+  const name = String(rec?.name || '');
+  if (/\b(hats?|caps?|beanies?)\b/i.test(name)) return 'Hat Color';
+  if (/\bsigns?\b/i.test(name)) return 'Sign Color';
+  return /bag|tote/i.test(name) ? 'Color' : 'Shirt Color';
+}
 // Apparel sizes (S, M, L… priced in bands like "S – XL"): a quantity per size.
 // The total is the quantity; tiers use it, each size is charged its band's price.
 function genGarmentSizes(rec = genRecord()) {
@@ -6009,11 +6016,46 @@ function genEnsureValid() {
   if (!surfaces.some(s => s.key === gen.surfaceKey)) gen.surfaceKey = surfaces[0].key;
 }
 
-function genStart(rec) {
+// The product page sends the customer's selection (?config={…}, a PriceConfig)
+// so the designer opens on the same size, material, sides, color, quantity and
+// options they picked there. Anything this product doesn't offer is corrected
+// by genEnsureValid, the same as a choice made in the designer.
+function genUrlConfig() {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('config');
+    const c = raw ? JSON.parse(raw) : null;
+    return c && typeof c === 'object' && !Array.isArray(c) ? c : null;
+  } catch { return null; }
+}
+function genApplyConfig(c) {
+  if (!c) return;
+  const num = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
+  const str = v => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 200) : null);
+  if (str(c.stock)) gen.stock = str(c.stock);
+  if (str(c.colorspec)) gen.colorspec = str(c.colorspec);
+  if (num(c.width) && num(c.height)) { gen.width = num(c.width); gen.height = num(c.height); }
+  if (str(c.size)) gen.size = str(c.size);
+  if (num(c.qty)) gen.qty = Math.min(100000, Math.floor(num(c.qty)));
+  if (str(c.color)) gen.color = str(c.color);
+  if (c.size_qty && typeof c.size_qty === 'object' && !Array.isArray(c.size_qty)) gen.sizeQty = { ...c.size_qty };
+  genEnsureValid(); // material, sides and size settle first: add-ons belong to the price line they pick
+  if (Array.isArray(c.addons)) {
+    const line = pxPickLine(genMatrix(), genLineConfig());
+    if (line && typeof line === 'object') {
+      gen.addons = {};
+      c.addons.forEach(k => { const a = line.addons.find(x => x.key === k); if (a) gen.addons[a.group] = a.key; });
+    }
+  }
+  if (str(c.turnaround)) gen.turnaround = str(c.turnaround);
+  genEnsureValid();
+}
+
+function genStart(rec, config = null) {
   if (!rec) return;
   if (gen.productId !== rec.id) {
     Object.assign(gen, { productId: rec.id, surfaceKey: null, width: null, height: null, stock: null, colorspec: null, size: null, qty: null, addons: {}, turnaround: null, color: null, sizeQty: null, surfaceSnapshots: {} });
   }
+  if (config) genApplyConfig(config);
   activeProductRecord = rec;
   currentProduct = 'gen';
   genEnsureValid();
@@ -6285,6 +6327,44 @@ function genAutoFit(key, w, h) {
   });
 }
 
+// ── Yard signs ──
+// The coroplast board from our product photos (public/designer/yard-sign/,
+// white or black by the Sign Color), stretched to whatever size the customer
+// picked, with the H-stake under it when they order one. Screen-only
+// (.dz-guide): print files get the design on a plain white / black board.
+const YARD_SIGN = {
+  board: { white: '/designer/yard-sign/white-board.jpg', black: '/designer/yard-sign/black-board.jpg' },
+  fill: { white: '#f4f4f4', black: '#1b1b1b' },
+  stake: '/designer/yard-sign/h-stake.png',
+  stakeAspect: 505 / 330, // width / height of the stake image (the part below the board)
+  stakeWidthIn: 10,       // a standard H-stake is about 10" wide
+};
+function genIsYardSign(rec = genRecord()) {
+  return /yard[\s-]?signs?/i.test(`${rec?.name || ''} ${rec?.slug || ''} ${rec?.category || ''}`);
+}
+function genYardSignBoard() { return /black/i.test(genColor()?.name || '') ? 'black' : 'white'; }
+/** Is an H-stake part of this order? (an "H-Stakes: Yes" option, or a "Sign + H-Stake" style) */
+function genYardSignStake(rec = genRecord()) {
+  if (/stake/i.test(gen.stock || '')) return !/only/i.test(gen.stock);
+  const o = genOptions();
+  const stakeGroup = (o.groups || []).find(g => /stake/i.test(g.group));
+  if (!stakeGroup) return /stake/i.test(rec?.name || '');
+  const key = gen.addons?.[stakeGroup.group];
+  const opt = stakeGroup.options.find(x => x.key === key);
+  return !!opt && !/^(no|none)\b/i.test(opt.label);
+}
+function genYardSignView(g, rec = genRecord()) {
+  if (!genIsYardSign(rec) || g.outline) return null;
+  const color = genYardSignBoard();
+  const view = { board: YARD_SIGN.board[color], fill: YARD_SIGN.fill[color], dark: color === 'black', stake: null };
+  if (genYardSignStake(rec) && (genSurface()?.key || 'front') === 'front') {
+    const w = Math.min(YARD_SIGN.stakeWidthIn * g.ppi, g.cw * 0.6);
+    const h = w / YARD_SIGN.stakeAspect;
+    view.stake = { x: (g.cw - w) / 2, y: g.ch - 1, w, h };
+  }
+  return view;
+}
+
 function getGenericPrintArea() {
   const g = genGeometry();
   return { ox: 0, oy: 0, ix: 0, iy: 0, iw: g.cw, ih: g.ch };
@@ -6295,13 +6375,14 @@ function buildGenericSVG(surface = genSurface()) {
   const { cw, ch, bleed, safe, pad } = g;
   const d = genShapePath(g.shape, cw, ch);
   const look = genMaterialLook(rec);
+  const ys = genYardSignView(g, rec);
   const svgEl = document.getElementById('card-svg');
-  // Apparel: the garment around the print area widens the view box.
+  // Apparel: the garment around the print area widens the view box (yard signs: the stake lengthens it).
   const o = g.outline;
   const vbX = o ? Math.min(-pad, Math.floor(o.minX * g.ppi) - 6) : -pad;
   const vbY = o ? Math.min(-pad, Math.floor(o.minY * g.ppi) - 6) : -pad;
   const vbW = (o ? Math.max(cw + pad, Math.ceil(o.maxX * g.ppi) + 6) : cw + pad) - vbX;
-  const vbH = (o ? Math.max(ch + pad, Math.ceil(o.maxY * g.ppi) + 6) : ch + pad) - vbY;
+  const vbH = (o ? Math.max(ch + pad, Math.ceil(o.maxY * g.ppi) + 6) : Math.max(ch + pad, ys?.stake ? Math.ceil(ys.stake.y + ys.stake.h) + 2 : 0)) - vbY;
   svgEl.setAttribute('viewBox', `${vbX} ${vbY} ${vbW} ${vbH}`);
   svgEl.setAttribute('width', String(vbW)); svgEl.setAttribute('height', String(vbH));
   svgEl.style.filter = o ? 'drop-shadow(0 6px 18px rgba(0,0,0,0.12))' : 'drop-shadow(0 8px 28px rgba(0,0,0,0.2))';
@@ -6313,17 +6394,18 @@ function buildGenericSVG(surface = genSurface()) {
       <clipPath id="gen-clip-bleed"><path d="${d}" transform="${genScaleAbout(cw, ch, bleed)}"/></clipPath>
     </defs>
     ${o ? genOutlineMarkup(o, g.ppi) : ''}
+    ${ys?.stake ? `<image class="dz-guide" href="${YARD_SIGN.stake}" x="${ys.stake.x}" y="${ys.stake.y}" width="${ys.stake.w}" height="${ys.stake.h}" preserveAspectRatio="none"/>` : ''}
     ${bleed ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, bleed)}" fill="#ffd7d7" opacity=".28"/>` : ''}
-    ${o ? `<path class="dz-guide" d="${d}" fill="#3b82f6" fill-opacity=".04" stroke="#60a5fa" stroke-width="1" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>` : `<path d="${d}" fill="${look.fill}"/>`}
-    ${look.defs.includes('gen-tex') ? `<path d="${d}" fill="url(#gen-tex)"/>` : ''}
+    ${o ? `<path class="dz-guide" d="${d}" fill="#3b82f6" fill-opacity=".04" stroke="#60a5fa" stroke-width="1" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>` : `<path d="${d}" fill="${ys ? ys.fill : look.fill}"/>`}
+    ${ys ? `<image class="dz-guide" href="${ys.board}" x="0" y="0" width="${cw}" height="${ch}" preserveAspectRatio="none" clip-path="url(#gen-clip)"/>` : look.defs.includes('gen-tex') ? `<path d="${d}" fill="url(#gen-tex)"/>` : ''}
     ${bleed ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, bleed)}" fill="none" stroke="#ff9999" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" opacity=".7"/>` : ''}
     ${safe ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, -safe)}" fill="none" stroke="#93c5fd" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" opacity=".8"/>` : ''}
     <g id="canvas-design" clip-path="url(#${bleed ? 'gen-clip-bleed' : 'gen-clip'})"></g>
     <g id="gen-placeholder">
-      <text x="${cw / 2}" y="${ch / 2 - 8}" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(10, Math.min(16, cw * .065))}" fill="#b0b0b0" font-weight="500">Add your design</text>
-      <text x="${cw / 2}" y="${ch / 2 + 12}" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(8, Math.min(12, cw * .04))}" fill="#c8c8c8">${escapeHtml(sub)}</text>
+      <text x="${cw / 2}" y="${ch / 2 - 8}" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(10, Math.min(16, cw * .065))}" fill="${ys?.dark ? '#8a8a8a' : '#b0b0b0'}" font-weight="500">Add your design</text>
+      <text x="${cw / 2}" y="${ch / 2 + 12}" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(8, Math.min(12, cw * .04))}" fill="${ys?.dark ? '#6f6f6f' : '#c8c8c8'}">${escapeHtml(sub)}</text>
     </g>
-    ${o ? '' : `<path class="dz-guide" d="${d}" fill="none" stroke="#d0d0d0" stroke-width="1"/>`}`;
+    ${o ? '' : `<path class="dz-guide" d="${d}" fill="none" stroke="${ys?.dark ? '#0a0a0a' : '#d0d0d0'}" stroke-width="1"/>`}`;
   updateSizeLabel();
   genAutoFit(`${rec?.id}:${surface?.key}:${vbW}x${vbH}`, vbW, vbH);
 }
@@ -6737,7 +6819,7 @@ async function initDesignerCatalog() {
   if (rec) {
     const key = legacyKeyFor(rec);
     activeProductRecord = rec;
-    if (!key) { genStart(rec); return; }
+    if (!key) { genStart(rec, genUrlConfig()); return; }
     if (currentProduct !== key) { selectProduct(key); return; }
   }
   if (currentTool === 'swap') setTool('swap');

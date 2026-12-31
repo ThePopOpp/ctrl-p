@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { RetailLine, RetailMatrix } from "@/lib/pricing/product-price";
 
 import {
+  designerLink,
   activeLine,
   addonGroups,
   addonKeysForPricing,
@@ -278,5 +279,20 @@ describe("apparel print areas", () => {
     expect(printArea([{ key: "front", width: 4, height: 2.25 }], "back", "hat")).toEqual({ w: 4, h: 1.75 });
     expect(printArea([], "front", null)).toBeNull();
     expect(printArea([], "back", null)).toBeNull();
+  });
+});
+
+describe("designerLink", () => {
+  it("carries the product page selection to the designer", () => {
+    const href = designerLink("yard-signs", { qty: 10, stock: "4mm White Coroplast", colorspec: "4/4 (4 color both sides)", width: 30, height: 20, addons: ["h-stakes-yes"], turnaround: null, color: "Black" }, true);
+    const url = new URL(href, "https://x.test");
+    expect(url.pathname).toBe("/designer.html");
+    expect(url.searchParams.get("product")).toBe("yard-signs");
+    expect(url.searchParams.get("sides")).toBe("2");
+    expect(JSON.parse(url.searchParams.get("config")!)).toEqual({ qty: 10, stock: "4mm White Coroplast", colorspec: "4/4 (4 color both sides)", width: 30, height: 20, addons: ["h-stakes-yes"], color: "Black" });
+  });
+
+  it("leaves config off for products without a price matrix", () => {
+    expect(designerLink("business-cards", null)).toBe("/designer.html?product=business-cards");
   });
 });

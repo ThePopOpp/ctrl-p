@@ -24,6 +24,7 @@ import {
   artworkSides,
   businessDays,
   cartLineId,
+  designerLink,
   colorspecLabel,
   colorspecShort,
   customBounds,
@@ -463,9 +464,10 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
     go(1);
   }
 
+  // The designer opens on this selection (size, material, sides, color, quantity, options).
   const designerHref = product.slug === "vision-art-chart"
     ? "https://controlp.io/vision-art-chart.html"
-    : `/designer.html?product=${encodeURIComponent(product.slug)}${doubleSided ? "&sides=2" : ""}`;
+    : designerLink(product.slug, isMatrix ? config : null, doubleSided);
 
   // ── Footer pieces ──────────────────────────────────────────────────────
   const priceBlock = (

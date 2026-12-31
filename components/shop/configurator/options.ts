@@ -392,3 +392,20 @@ export function cartLineId(productId: string, config: PriceConfig, summary: stri
   const keyed = lockQty ? config : { ...config, qty: undefined };
   return `${productId}:${shortHash(JSON.stringify({ config: keyed, summary, extra }))}`;
 }
+
+/**
+ * The online designer, opened on this selection: public/designer.html reads
+ * ?config (a PriceConfig) and starts on the same size, material, sides, color,
+ * quantity and options. sides=2 stays for the older built-in designers.
+ */
+export function designerLink(slug: string, config: PriceConfig | null, doubleSided = false): string {
+  const params = new URLSearchParams({ product: slug });
+  if (doubleSided) params.set("sides", "2");
+  if (config) {
+    const keep = Object.fromEntries(
+      Object.entries(config).filter(([, v]) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)),
+    );
+    if (Object.keys(keep).length) params.set("config", JSON.stringify(keep));
+  }
+  return `/designer.html?${params.toString()}`;
+}

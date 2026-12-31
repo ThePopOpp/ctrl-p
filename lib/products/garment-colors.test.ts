@@ -45,5 +45,7 @@ describe("colorLabel", () => {
   it("names hats and shirts", () => {
     expect(colorLabel("Custom Hats")).toBe("Hat Color");
     expect(colorLabel("Custom T-Shirts")).toBe("Shirt Color");
+    expect(colorLabel("Yard Signs")).toBe("Sign Color");
+    expect(colorLabel("Custom Design Tees")).toBe("Shirt Color");
   });
 });

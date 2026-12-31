@@ -52,7 +52,9 @@ export function resolveColor(colors: GarmentColor[], style: string | null | unde
   return list.find((c) => c.name.toLowerCase() === want) ?? list[0] ?? null;
 }
 
-/** "Hat Color" / "Shirt Color". */
+/** "Hat Color" / "Sign Color" / "Shirt Color" (public/designer.html genColorLabel mirrors this). */
 export function colorLabel(productName: string): string {
-  return /\b(hats?|caps?|beanies?)\b/i.test(productName) ? "Hat Color" : /bag|tote/i.test(productName) ? "Color" : "Shirt Color";
+  if (/\b(hats?|caps?|beanies?)\b/i.test(productName)) return "Hat Color";
+  if (/\bsigns?\b/i.test(productName)) return "Sign Color";
+  return /bag|tote/i.test(productName) ? "Color" : "Shirt Color";
 }
