@@ -10,7 +10,9 @@
 <script src="https://cdn.tailwindcss.com"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Geist:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-  * { font-family: 'Inter', system-ui, sans-serif; box-sizing: border-box; }
+  * { box-sizing: border-box; }
+  /* Not inside SVGs: design text sets its own font (a rule here would override it). */
+  *:not(svg *) { font-family: 'Inter', system-ui, sans-serif; }
   html, body { height: 100%; overflow: hidden; margin: 0; }
 
   .tool-btn { display:flex; flex-direction:column; align-items:center; gap:3px; padding:9px 4px; border-radius:7px; cursor:pointer; width:100%; font-size:9px; font-weight:500; color:#71717a; line-height:1.2; text-align:center; transition:all 0.12s; border:none; background:none; }
@@ -453,7 +455,7 @@
       <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>Manage Layers
     </button>
     <button onclick="setTool('saved')" id="tool-saved" class="tool-btn">
-      <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>Saved Designs
+      <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>My Designs
     </button>
     <!-- Mobile-only product section shortcuts -->
     <div class="mb-sec-divider"></div>
@@ -511,6 +513,7 @@
   </div>
 </div>
 
+<script src="/designer/js/fonts.js"></script>
 <script>
 // ─── Product state ───
 // Slug → legacy designer key. FALLBACK ONLY: the product list now comes from
@@ -2789,11 +2792,36 @@ function toggleEdgePaint() {
   setTool('swap');
 }
 
+// Option sections the customer opened or closed stay that way: every option
+// click rebuilds the panel, which used to reopen every section it had closed.
+// Remembered by section title for this browser tab.
+const cfgSectionPrefs = (() => { try { return JSON.parse(sessionStorage.getItem('dn-cfg-sections') || '{}') || {}; } catch { return {}; } })();
+function cfgSectionKey(header) { return (header.querySelector('span')?.textContent || '').trim().toLowerCase(); }
+function applyCfgSectionPref(header) {
+  const open = cfgSectionPrefs[cfgSectionKey(header)];
+  if (typeof open !== 'boolean') return;
+  header.classList.toggle('open', open);
+  const body = header.nextElementSibling;
+  if (body) body.style.display = open ? 'block' : 'none';
+}
+new MutationObserver((records) => {
+  for (const r of records) for (const node of r.addedNodes) {
+    if (node.nodeType !== 1) continue;
+    if (node.matches('.cfg-header')) applyCfgSectionPref(node);
+    node.querySelectorAll('.cfg-header').forEach(applyCfgSectionPref);
+  }
+}).observe(document.documentElement, { childList: true, subtree: true });
+
 function toggleSection(header) {
   const body = header.nextElementSibling;
   const isOpen = header.classList.contains('open');
   header.classList.toggle('open', !isOpen);
   body.style.display = isOpen ? 'none' : 'block';
+  const key = cfgSectionKey(header);
+  if (key) {
+    cfgSectionPrefs[key] = !isOpen;
+    try { sessionStorage.setItem('dn-cfg-sections', JSON.stringify(cfgSectionPrefs)); } catch {}
+  }
 }
 
 // ─── Other panel renders ───
@@ -3239,60 +3267,6 @@ function renderDesigns() {
     </div>`;
 }
 
-function renderText() {
-  return `
-    <div style="display:flex;border-bottom:1px solid #e4e4e7;">
-      <button onclick="switchTab(this)" class="panel-tab active">Fill</button>
-      <button onclick="switchTab(this)" class="panel-tab">Stroke</button>
-      <button onclick="switchTab(this)" class="panel-tab">Shadow</button>
-    </div>
-    <div style="padding:12px 12px 8px;">
-      <div style="height:88px;border-radius:7px;background:linear-gradient(to bottom,rgba(0,0,0,0),rgba(0,0,0,1)),linear-gradient(to right,#fff,#18181b);margin-bottom:8px;cursor:crosshair;border:1px solid #e4e4e7;position:relative;">
-        <div style="position:absolute;bottom:10px;right:10px;width:10px;height:10px;border-radius:50%;border:2px solid white;box-shadow:0 0 0 1px rgba(0,0,0,0.3);"></div>
-      </div>
-      <div style="height:10px;border-radius:5px;background:linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);margin-bottom:10px;border:1px solid rgba(0,0,0,0.08);position:relative;cursor:pointer;">
-        <div style="position:absolute;left:10%;top:-3px;width:16px;height:16px;border-radius:50%;background:white;border:2px solid rgba(0,0,0,0.2);box-shadow:0 1px 3px rgba(0,0,0,0.2);"></div>
-      </div>
-      <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;">
-        <div style="width:26px;height:26px;border-radius:5px;background:#18181b;border:1px solid #e4e4e7;flex-shrink:0;"></div>
-        <input value="#18181b" style="flex:1;border:1px solid #e4e4e7;border-radius:5px;padding:5px 8px;font-size:12px;font-family:monospace;outline:none;"/>
-      </div>
-      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px;">
-        ${['#18181b','#ffffff','#ef4444','#f97316','#eab308','#22c55e','#3b82f6','#8b5cf6','#ec4899','#f1f5f9','#64748b','#d4a017','#fecaca','#fed7aa','#fef08a','#bbf7d0'].map(c=>`
-          <div style="width:20px;height:20px;border-radius:4px;background:${c};border:1.5px solid rgba(0,0,0,0.08);cursor:pointer;" onmouseover="this.style.transform='scale(1.15)'" onmouseout="this.style.transform='scale(1)'"></div>`).join('')}
-      </div>
-      <div style="margin-bottom:12px;">
-        <div style="display:flex;justify-content:space-between;margin-bottom:5px;"><span style="font-size:11px;color:#71717a;">Transparency</span><span style="font-size:11px;font-family:monospace;color:#52525b;">1.00</span></div>
-        <div class="range-wrap"><div class="range-fill" style="width:100%;"></div><div class="range-thumb"></div></div>
-      </div>
-      <div style="border-top:1px solid #f0f0f0;padding-top:10px;">
-        <div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:7px;">Typography</div>
-        <select style="width:100%;font-size:12px;border:1px solid #e4e4e7;border-radius:5px;padding:5px 8px;margin-bottom:6px;outline:none;">
-          <option>Inter</option><option>Playfair Display</option><option>Montserrat</option><option>Georgia</option><option>Roboto Slab</option><option>Libre Baskerville</option>
-        </select>
-        <div style="display:flex;gap:5px;margin-bottom:8px;">
-          <input type="number" value="24" style="width:56px;font-size:12px;border:1px solid #e4e4e7;border-radius:5px;padding:5px 7px;outline:none;"/>
-          <button style="flex:1;font-size:12px;font-weight:700;border:1px solid #e4e4e7;border-radius:5px;background:none;cursor:pointer;">B</button>
-          <button style="flex:1;font-size:12px;font-style:italic;border:1px solid #e4e4e7;border-radius:5px;background:none;cursor:pointer;">I</button>
-          <button style="flex:1;font-size:12px;text-decoration:underline;border:1px solid #e4e4e7;border-radius:5px;background:none;cursor:pointer;">U</button>
-        </div>
-        <div style="display:flex;gap:4px;margin-bottom:8px;">
-          ${['left','center','right','justify'].map(a=>`<button style="flex:1;padding:5px;border:1px solid #e4e4e7;border-radius:4px;background:none;cursor:pointer;font-size:10px;">${{left:'⬅',center:'≡',right:'➡',justify:'☰'}[a]}</button>`).join('')}
-        </div>
-        <div>
-          <div style="font-size:10px;font-weight:600;color:#a1a1aa;text-transform:uppercase;letter-spacing:.04em;margin-bottom:5px;">Curved Text</div>
-          <div style="display:flex;gap:5px;">
-            <button style="flex:1;padding:5px 6px;border:1px solid #e4e4e7;border-radius:5px;background:none;cursor:pointer;font-size:10.5px;">⌒ Arch Up</button>
-            <button style="flex:1;padding:5px 6px;border:1px solid #e4e4e7;border-radius:5px;background:none;cursor:pointer;font-size:10.5px;">⌣ Arch Down</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div style="padding:8px 12px 12px;">
-      <button onclick="addTextLayer()" style="width:100%;padding:9px;border-radius:6px;font-size:13px;font-weight:600;background:#18181b;color:white;border:none;cursor:pointer;">+ Add Text Layer</button>
-    </div>`;
-}
-
 const TEXT_FONTS = ['Inter','Geist','Arial','Georgia','Times New Roman','Montserrat','Playfair Display','Roboto Slab','Libre Baskerville','Courier New'];
 const TEXT_SWATCHES = ['#18181b','#ffffff','#ef4444','#f97316','#eab308','#22c55e','#3b82f6','#8b5cf6','#ec4899','#06b6d4','#64748b','#d4a017'];
 
@@ -3342,8 +3316,11 @@ function renderLayers() {
               <div style="border-bottom:1px solid #e4e4e7;margin:0 -12px 10px;padding:0 12px 10px;">
                 <div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px;">Text</div>
                 <textarea oninput="setSelectedTextProp('content', this.value)" style="width:100%;height:54px;resize:vertical;border:1px solid #e4e4e7;border-radius:6px;padding:6px 8px;font-size:12px;line-height:1.3;outline:none;margin-bottom:8px;">${escAttr(l.text || 'Your Text Here')}</textarea>
-                <select onchange="setSelectedTextProp('fontFamily', this.value)" style="width:100%;font-size:12px;border:1px solid #e4e4e7;border-radius:5px;padding:6px 8px;margin-bottom:8px;outline:none;background:white;">
-                  ${TEXT_FONTS.map(f=>`<option value="${escAttr(f)}" ${l.fontFamily===f?'selected':''}>${f}</option>`).join('')}
+                <select onchange="setSelectedTextProp('fontFamily', this.value);setTool('layers');" aria-label="Font" style="width:100%;font-size:12px;border:1px solid #e4e4e7;border-radius:5px;padding:6px 8px;margin-bottom:8px;outline:none;background:white;">
+                  ${dnFontOptions(l.fontFamily)}
+                </select>
+                <select onchange="setSelectedTextProp('fontWeight', this.value);setTool('layers');" aria-label="Font weight" style="width:100%;font-size:12px;border:1px solid #e4e4e7;border-radius:5px;padding:6px 8px;margin-bottom:8px;outline:none;background:white;">
+                  ${(() => { const cur = Number(l.fontWeight) || (l.bold ? 800 : dnNearestWeight(l.fontFamily || 'Inter', 500)); const ws = dnFontWeights(l.fontFamily); return (ws.includes(cur) ? ws : [...ws, cur].sort((a, b) => a - b)).map(w => `<option value="${w}" ${w === cur ? 'selected' : ''}>${DN_WEIGHT_LABELS[w] || w}${ws.includes(w) ? '' : ' (simulated)'}</option>`).join(''); })()}
                 </select>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
                   <label style="font-size:10px;color:#71717a;">Font Size
@@ -3391,13 +3368,14 @@ function renderLayers() {
                 <label style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#52525b;margin-bottom:8px;">Shadow
                   <input type="checkbox" ${l.shadow?'checked':''} onchange="setSelectedTextProp('shadow', this.checked);setTool('layers');">
                 </label>
-                ${l.shadow ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
+                ${l.shadow ? `<div style="display:grid;grid-template-columns:1fr 1fr 32px;gap:6px;margin-bottom:8px;align-items:end;">
                   <label style="font-size:10px;color:#71717a;">Blur
                     <input type="number" min="0" max="30" value="${l.shadowBlur ?? 3}" oninput="setSelectedTextProp('shadowBlur', this.value)" style="width:100%;margin-top:3px;border:1px solid #e4e4e7;border-radius:5px;padding:5px 6px;font-size:11px;">
                   </label>
                   <label style="font-size:10px;color:#71717a;">Offset
                     <input type="number" min="-30" max="30" value="${l.shadowOffset ?? 2}" oninput="setSelectedTextProp('shadowOffset', this.value)" style="width:100%;margin-top:3px;border:1px solid #e4e4e7;border-radius:5px;padding:5px 6px;font-size:11px;">
                   </label>
+                  <input type="color" title="Shadow or glow colour" aria-label="Shadow colour" value="${/^#[0-9a-f]{6}$/i.test(l.shadowColor || '') ? l.shadowColor : '#000000'}" oninput="setSelectedTextProp('shadowColor', this.value)" style="width:32px;height:27px;border:1px solid #e4e4e7;border-radius:5px;background:white;padding:1px;cursor:pointer;">
                 </div>` : ''}
                 <div style="display:grid;grid-template-columns:1fr 32px;gap:6px;align-items:end;margin-bottom:8px;">
                   <label style="font-size:10px;color:#71717a;">Outline
@@ -3508,7 +3486,50 @@ function renderLayers() {
     </div>`;
 }
 
+/** Category slug → heading for "My Designs". */
+function mdCategoryLabel(slug) {
+  if (!slug) return 'Other';
+  return String(slug).replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
+/** Earlier AI designs, grouped by the product category they were made for (this product's first). */
+function renderMyAiDesigns() {
+  if (!getCustomerAccessToken()) return '';
+  if (ai2.past === null) { setTimeout(ai2LoadPast, 0); return `<div style="font-size:12px;color:#a1a1aa;padding:10px 0;">Loading your AI designs…</div>`; }
+  const rows = ai2.past || [];
+  if (!rows.length) return '';
+  const here = designerCurrentRecord()?.category || null;
+  const groups = new Map();
+  for (const r of rows) {
+    const key = r.product_category || '';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  }
+  const order = [...groups.keys()].sort((a, b) => (b === here) - (a === here) || mdCategoryLabel(a).localeCompare(mdCategoryLabel(b)));
+  const tile = (r) => `
+    <div style="border:1px solid #e4e4e7;border-radius:8px;overflow:hidden;background:#fafafa;">
+      <img src="${escapeHtml(r.image_url)}" alt="AI design for ${escapeHtml(r.product_name || 'a product')}" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:contain;display:block;background:white;"/>
+      <div style="padding:5px;">
+        <div style="font-size:10px;color:#71717a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:4px;">${escapeHtml(r.product_name || 'Design')} · ${escapeHtml(new Date(r.created_at).toLocaleDateString())}</div>
+        <button type="button" onclick="mdUseAiDesign('${escapeHtml(r.id)}')" class="mk-small" style="width:100%;">Use on this design</button>
+      </div>
+    </div>`;
+  return `
+    <div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin:16px 0 4px;">AI designs</div>
+    ${order.map(key => `
+      <div style="font-size:11.5px;font-weight:700;color:#18181b;margin:10px 0 6px;">${escapeHtml(mdCategoryLabel(key))}${key && key === here ? ' <span style="font-weight:500;color:#71717a;">· this product</span>' : ''} <span style="font-weight:500;color:#a1a1aa;">(${groups.get(key).length})</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${groups.get(key).map(tile).join('')}</div>`).join('')}`;
+}
+
+/** Put an earlier AI design on the canvas from My Designs (it becomes a version in AI Design). */
+async function mdUseAiDesign(id) {
+  await ai2UsePast(id);
+  dnToast('Added to your design. Open AI Design to adjust it.', 'success');
+  if (currentTool === 'saved') setTool('saved');
+}
+
 function renderSaved() {
+  ensureMockupDom();
   return `
     <div style="padding:12px;border-bottom:1px solid #f0f0f0;">
       <div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">Save current design</div>
@@ -3516,7 +3537,7 @@ function renderSaved() {
       <button onclick="saveDesign()" style="width:100%;padding:8px;border-radius:6px;font-size:13px;font-weight:700;background:#2563eb;color:white;border:none;cursor:pointer;">SAVE TO DASHBOARD</button>
     </div>
     <div style="padding:10px 12px;flex:1;overflow-y:auto;" class="thin-scroll">
-      <div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">Saved</div>
+      <div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">Saved designs</div>
       <div id="saved-list">${savedDesigns.length===0?`<div style="font-size:12px;color:#a1a1aa;padding:16px 0;text-align:center;">No saved designs yet.</div>`:savedDesigns.map(d=>`
         <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #f4f4f5;">
           <div style="width:30px;height:30px;border-radius:5px;background:#f4f4f5;border:1px solid #e4e4e7;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
@@ -3525,6 +3546,7 @@ function renderSaved() {
           <div style="flex:1;min-width:0;"><div style="font-size:12.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(d.title || 'Untitled design')}</div><div style="font-size:10.5px;color:#a1a1aa;">${escapeHtml(d.product_label || d.product_key || 'Design draft')}</div></div>
           <button onclick="loadSavedDesign('${String(d.id || '').replace(/'/g, "\\'")}')" title="Continue editing" style="padding:4px;border:none;background:none;cursor:pointer;color:#a1a1aa;" onmouseover="this.style.color='#18181b'" onmouseout="this.style.color='#a1a1aa'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 7L14.5 12L9.5 17" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>`).join('')}</div>
+      ${renderMyAiDesigns()}
     </div>`;
 }
 
@@ -4398,6 +4420,7 @@ function restoreDesign(snapshot) {
     return { ...item.meta, el };
   });
   selLayer = Math.min(snapshot.selLayer ?? -1, layers.length - 1);
+  layers.forEach(l => { if (l.type === 'text') dnEnsureFont(l.fontFamily); });
   layers.forEach((layer, index) => registerLayerElement(layer, index));
   syncLayerStack();
   updateHistoryButtons();
@@ -4474,126 +4497,346 @@ function applyDesign(templateId) {
 // opts.ai: an AI Design layout. Its layers are tagged _aiLayout (not _tpl), so a
 // new AI version replaces only the earlier AI layout and keeps template layers.
 // opts.keepTool: stay on the current panel instead of opening Layers.
-function _applyTemplate(tpl, opts = {}) {
-  const g = document.getElementById('canvas-design');
-  if (!g) return;
-  saveHistory();
-  // Remove any existing template layers, preserve user-added layers
-  const tag = opts.ai ? '_aiLayout' : '_tpl';
-  layers.filter(l => l[tag]).forEach(l => { try { l.el?.parentNode?.removeChild(l.el); } catch(e){} });
-  layers = layers.filter(l => !l[tag]);
-  const { ax, ay, aw, ah } = getPrintAreaBounds();
-  const ns = 'http://www.w3.org/2000/svg';
-  const newLayers = [];
-  for (const el of (tpl.elements || [])) {
-    const cx = ax + (el.xr ?? .5) * aw;
-    const cy = ay + (el.yr ?? .5) * ah;
-    let wrapper = null, layer = null;
-    if (el.type === 'text') {
-      const fontSize = Math.max(8, aw * (el.sizer ?? .04));
-      const t = document.createElementNS(ns, 'text');
-      t.setAttribute('x', '0'); t.setAttribute('y', '0');
-      t.setAttribute('text-anchor', el.align === 'right' ? 'end' : el.align === 'left' ? 'start' : 'middle');
-      t.setAttribute('font-family', el.font || 'Inter, sans-serif');
-      t.setAttribute('font-size', String(fontSize));
-      t.setAttribute('fill', el.color || '#18181b');
-      t.setAttribute('dominant-baseline', 'middle');
-      if (el.bold) t.setAttribute('font-weight', '700');
-      if (el.italic) t.setAttribute('font-style', 'italic');
-      if (el.letterSpacing) t.setAttribute('letter-spacing', String(el.letterSpacing));
-      const dispText = el.uppercase ? (el.text||'').toUpperCase() : (el.text||'');
-      t.textContent = dispText;
-      wrapper = document.createElementNS(ns, 'g');
-      wrapper.appendChild(t); g.appendChild(wrapper);
-      layer = { name: el.name || dispText.slice(0,22), type:'text', color: el.color||'#18181b', visible:true, el:wrapper, x:cx, y:cy, w: fontSize * dispText.length * 0.55, h: fontSize * 1.4, scale:1, text: dispText, fontFamily: (el.font||'Inter').split(',')[0].trim().replace(/['"]/g,''), fontSize, align: el.align||'center', letterSpacing: el.letterSpacing||0, opacity:1, rotation:0, bold:!!el.bold, italic:!!el.italic, underline:false, uppercase:!!el.uppercase, lineHeight:1.25, arch:'none', archBend:55, shadow:false, shadowBlur:3, shadowOffset:2, outlineWidth:0, outlineColor:'#ffffff', background:false, backgroundColor:'#ffffff', backgroundPadding:8, _tpl:true };
-    } else if (el.type === 'rule') {
-      const rw = aw * (el.wr ?? .4), thick = el.thick ?? 1;
-      const rect = document.createElementNS(ns, 'rect');
-      rect.setAttribute('x', String(-rw/2)); rect.setAttribute('y', String(-thick/2));
-      rect.setAttribute('width', String(rw)); rect.setAttribute('height', String(thick));
-      rect.setAttribute('fill', el.color||'#e4e4e7'); rect.setAttribute('rx', '.5');
-      wrapper = document.createElementNS(ns, 'g'); wrapper.appendChild(rect); g.appendChild(wrapper);
-      layer = { name: el.name||'Rule', type:'shape', color: el.color||'#e4e4e7', visible:true, el:wrapper, x:cx, y:cy, w:rw, h:thick, scale:1, scaleX:1, scaleY:1, opacity:1, rotation:0, _tpl:true };
-    } else if (el.type === 'rect') {
-      const rw = aw * (el.wr ?? .6), rh = ah * (el.hr ?? .15);
-      const rect = document.createElementNS(ns, 'rect');
-      rect.setAttribute('x', String(-rw/2)); rect.setAttribute('y', String(-rh/2));
-      rect.setAttribute('width', String(rw)); rect.setAttribute('height', String(rh));
-      rect.setAttribute('fill', el.color||'#18181b');
-      if (el.rx) rect.setAttribute('rx', String(aw * el.rx));
-      wrapper = document.createElementNS(ns, 'g'); wrapper.appendChild(rect); g.appendChild(wrapper);
-      layer = { name: el.name||'Background', type:'shape', color: el.color||'#18181b', visible:true, el:wrapper, x:cx, y:cy, w:rw, h:rh, scale:1, scaleX:1, scaleY:1, opacity:1, rotation:0, _tpl:true };
-    }
-    if (layer && opts.ai) { delete layer._tpl; layer._aiLayout = true; }
-    if (layer) newLayers.push(layer);
+// ─── Fonts (library in /designer/js/fonts.js) ───────────────────────────────
+// A family's stylesheet is added the first time a layer uses it; SVG text
+// redraws by itself once the font arrives.
+const DN_FONT_INDEX = (() => {
+  const m = new Map();
+  for (const [group, list] of Object.entries(window.DN_FONT_GROUPS || {})) for (const [name, weights] of list) m.set(name.toLowerCase(), { name, weights, group });
+  return m;
+})();
+const DN_WEIGHT_LABELS = { 100: 'Thin', 200: 'Extra light', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' };
+function dnFamilyName(family) { return String(family || '').split(',')[0].replace(/["']/g, '').trim(); }
+function dnFontInfo(family) { return DN_FONT_INDEX.get(dnFamilyName(family).toLowerCase()) || null; }
+function dnFontWeights(family) { return dnFontInfo(family)?.weights || [400, 700]; }
+function dnNearestWeight(family, want) {
+  const ws = dnFontWeights(family);
+  return ws.reduce((best, w) => (Math.abs(w - want) < Math.abs(best - want) ? w : best), ws[0]);
+}
+function dnFontFallback(family) {
+  const g = dnFontInfo(family)?.group || '';
+  if (/script|handwritten/i.test(g)) return 'cursive';
+  if (/serif|slab|western/i.test(g) && !/sans/i.test(g)) return 'serif';
+  if (/mono/i.test(g)) return 'monospace';
+  return /georgia|times/i.test(family) ? 'serif' : /courier/i.test(family) ? 'monospace' : 'sans-serif';
+}
+function dnFamilyParam(info, weights) {
+  const fam = encodeURIComponent(info.name).replace(/%20/g, '+');
+  const use = (weights || info.weights).filter(w => info.weights.includes(w));
+  const list = use.length ? use : [info.weights.includes(400) ? 400 : info.weights[0]];
+  return list.length === 1 && list[0] === 400 ? `family=${fam}` : `family=${fam}:wght@${list.join(';')}`;
+}
+const dnLoadedFonts = new Set();
+function dnEnsureFont(family) {
+  const info = dnFontInfo(family);
+  if (!info || dnLoadedFonts.has(info.name)) return;
+  dnLoadedFonts.add(info.name);
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = `https://fonts.googleapis.com/css2?${dnFamilyParam(info)}&display=swap`;
+  document.head.appendChild(link);
+}
+/** Small preview stylesheet: only the letters shown (Google's text= subset). */
+const dnPreviewLinks = new Set();
+function dnPreviewFonts(specs, text) {
+  const params = [];
+  const seen = new Set();
+  for (const [family, weights] of specs) {
+    const info = dnFontInfo(family);
+    if (!info || seen.has(info.name)) continue;
+    seen.add(info.name);
+    params.push(dnFamilyParam(info, weights));
   }
-  // Insert in reverse so newLayers[0] (back) ends deepest in array; newLayers[last] (front) is layers[0]
-  for (let i = newLayers.length - 1; i >= 0; i--) layers.unshift(newLayers[i]);
+  if (!params.length) return;
+  const chars = [...new Set(String(text))].join('');
+  const href = `https://fonts.googleapis.com/css2?${params.join('&')}&text=${encodeURIComponent(chars)}&display=swap`;
+  if (dnPreviewLinks.has(href)) return;
+  dnPreviewLinks.add(href);
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = href;
+  document.head.appendChild(link);
+}
+function dnAllFonts() { return [...DN_FONT_INDEX.values()].map(f => f.name); }
+/** <option>s for a font <select>, grouped by look. */
+function dnFontOptions(current) {
+  const cur = dnFamilyName(current);
+  const known = DN_FONT_INDEX.has(cur.toLowerCase()) || (window.DN_SYSTEM_FONTS || []).includes(cur);
+  let html = !known && cur ? `<option value="${escAttr(cur)}" selected>${escapeHtml(cur)}</option>` : '';
+  for (const [group, list] of Object.entries(window.DN_FONT_GROUPS || {})) {
+    html += `<optgroup label="${escAttr(group)}">${list.map(([name]) => `<option value="${escAttr(name)}" ${name === cur ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('')}</optgroup>`;
+  }
+  html += `<optgroup label="Standard">${(window.DN_SYSTEM_FONTS || []).map(name => `<option value="${escAttr(name)}" ${name === cur ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('')}</optgroup>`;
+  return html;
+}
+
+// ─── Layered elements → layers ──────────────────────────────────────────────
+// Templates, styles, text styles and AI layouts all describe a design as
+// elements placed by fractions of the print area:
+//   common: xr, yr (centre), rot (deg), opacity, name
+//   text:   text, sizer (font size ÷ print width), font, weight, italic,
+//           uppercase, underline, align, color, tracking (em), lineHeight,
+//           arch ('over'|'under') + bend (× font size), outline (× font size)
+//           + outlineColor, shadow + shadowColor/shadowBlur/shadowOffset,
+//           bg + bgColor/bgPad (× font size). Legacy: bold, letterSpacing (px).
+//   rect:   wr, hr, color, rx (× print width), stroke, sw (× print width)
+//   rule:   wr, thick (px), color
+//   ellipse: wr, hr, color, stroke, sw
+//   path:   d (drawn in a 100×100 box), wr, hr, color, stroke, sw
+//   icon:   key (an Icons-tool icon), wr (size), color, solid
+// Every element becomes a normal, editable layer.
+const TEXT_LAYER_DEFAULTS = { name: 'Text Layer', color: '#18181b', visible: true, scale: 1, text: 'Your Text Here', fontFamily: 'Inter', align: 'center', letterSpacing: 0, opacity: 1, rotation: 0, bold: false, italic: false, underline: false, uppercase: false, lineHeight: 1.25, arch: 'none', archBend: 55, shadow: false, shadowBlur: 3, shadowOffset: 2, outlineWidth: 0, outlineColor: '#ffffff', background: false, backgroundColor: '#ffffff', backgroundPadding: 8 };
+
+/** A text layer drawn on the canvas (not yet in the layer list). */
+function dnMakeTextLayer(props) {
+  const g = document.getElementById('canvas-design');
+  const ns = 'http://www.w3.org/2000/svg';
+  const t = document.createElementNS(ns, 'text');
+  t.setAttribute('x', '0'); t.setAttribute('y', '0');
+  t.setAttribute('dominant-baseline', 'middle');
+  const wrapper = document.createElementNS(ns, 'g');
+  wrapper.appendChild(t);
+  g.appendChild(wrapper);
+  const clean = Object.fromEntries(Object.entries(props).filter(([, v]) => v !== undefined));
+  const layer = { ...TEXT_LAYER_DEFAULTS, ...clean, type: 'text', el: wrapper };
+  layer.name = props.name || String(layer.text || '').split('\n')[0].trim().slice(0, 24) || 'Text Layer';
+  updateTextLayerMetrics(layer);
+  applyTextLayerStyle(layer);
+  return layer;
+}
+
+function dnElementToLayer(el, bounds) {
+  const { ax, ay, aw, ah } = bounds;
+  const cx = ax + (el.xr ?? .5) * aw;
+  const cy = ay + (el.yr ?? .5) * ah;
+  const ns = 'http://www.w3.org/2000/svg';
+  const common = { x: cx, y: cy, rotation: Number(el.rot || 0), opacity: el.opacity ?? 1 };
+  if (el.type === 'text') {
+    const fontSize = Math.max(6, aw * (el.sizer ?? .05));
+    const family = dnFamilyName(el.font || 'Inter') || 'Inter';
+    const weight = el.weight != null ? Number(el.weight) : (el.bold ? 700 : null);
+    return dnMakeTextLayer({
+      ...common, name: el.name, text: String(el.text ?? ''), fontSize, fontFamily: family,
+      fontWeight: weight || undefined, bold: (weight || 0) >= 700,
+      italic: !!el.italic, uppercase: !!el.uppercase, underline: !!el.underline,
+      align: el.align === 'left' || el.align === 'right' ? el.align : 'center',
+      color: el.color || '#18181b',
+      letterSpacing: el.tracking != null ? Number(el.tracking) * fontSize : Number(el.letterSpacing || 0),
+      lineHeight: el.lineHeight || 1.2,
+      arch: el.arch === 'over' || el.arch === 'under' ? el.arch : 'none',
+      archBend: el.bend != null ? Number(el.bend) * fontSize : 55,
+      outlineWidth: el.outline ? Number(el.outline) * fontSize : 0, outlineColor: el.outlineColor || '#ffffff',
+      shadow: !!el.shadow, shadowColor: el.shadowColor, shadowBlur: el.shadowBlur ?? 3, shadowOffset: el.shadowOffset ?? 2,
+      background: !!el.bg, backgroundColor: el.bgColor || '#ffffff', backgroundPadding: el.bgPad != null ? Number(el.bgPad) * fontSize : 8,
+    });
+  }
+  const fill = el.color || (el.type === 'rule' ? '#e4e4e7' : '#18181b');
+  const stroke = el.stroke && el.stroke !== 'none' ? el.stroke : null;
+  const sw = stroke ? Math.max(.5, aw * (el.sw ?? .006)) : 0;
+  let child = null, w = 0, h = 0, name = el.name;
+  if (el.type === 'rule') {
+    w = aw * (el.wr ?? .4); h = el.thick ?? 1;
+    child = document.createElementNS(ns, 'rect');
+    child.setAttribute('x', String(-w / 2)); child.setAttribute('y', String(-h / 2));
+    child.setAttribute('width', String(w)); child.setAttribute('height', String(h));
+    child.setAttribute('fill', fill); child.setAttribute('rx', '.5');
+    name = name || 'Rule';
+  } else if (el.type === 'rect') {
+    w = aw * (el.wr ?? .6); h = ah * (el.hr ?? .15);
+    child = document.createElementNS(ns, 'rect');
+    child.setAttribute('x', String(-w / 2)); child.setAttribute('y', String(-h / 2));
+    child.setAttribute('width', String(w)); child.setAttribute('height', String(h));
+    child.setAttribute('fill', fill);
+    if (el.rx) child.setAttribute('rx', String(aw * el.rx));
+    name = name || (el.wr >= .95 && el.hr >= .95 ? 'Background' : 'Box');
+  } else if (el.type === 'ellipse') {
+    w = aw * (el.wr ?? .3); h = el.hr != null ? ah * el.hr : w;
+    child = document.createElementNS(ns, 'ellipse');
+    child.setAttribute('cx', '0'); child.setAttribute('cy', '0');
+    child.setAttribute('rx', String(w / 2)); child.setAttribute('ry', String(h / 2));
+    child.setAttribute('fill', fill);
+    name = name || 'Circle';
+  } else if (el.type === 'path' && typeof el.d === 'string') {
+    w = aw * (el.wr ?? .3); h = el.hr != null ? ah * el.hr : w;
+    child = document.createElementNS(ns, 'path');
+    child.setAttribute('d', el.d);
+    child.setAttribute('transform', `translate(${-w / 2},${-h / 2}) scale(${w / 100},${h / 100})`);
+    child.setAttribute('vector-effect', 'non-scaling-stroke');
+    child.setAttribute('fill', fill);
+    name = name || 'Shape';
+  } else if (el.type === 'icon') {
+    const icon = iconTypes.find(([key]) => key === el.key);
+    if (!icon) return null;
+    w = h = aw * (el.wr ?? .15);
+    child = document.createElementNS(ns, 'path');
+    child.setAttribute('d', icon[2]);
+    child.setAttribute('transform', `translate(${-w / 2},${-h / 2}) scale(${w / 24})`);
+    child.setAttribute('stroke-linecap', 'round'); child.setAttribute('stroke-linejoin', 'round');
+    if (el.solid) { child.setAttribute('fill', fill); child.setAttribute('stroke', 'none'); }
+    else { child.setAttribute('fill', 'none'); child.setAttribute('stroke', fill); child.setAttribute('stroke-width', '2.2'); }
+    name = name || `${icon[1]} Icon`;
+    const g = document.getElementById('canvas-design');
+    const wrapper = document.createElementNS(ns, 'g');
+    wrapper.appendChild(child); g.appendChild(wrapper);
+    return { ...common, name, type: 'shape', color: fill, strokeColor: fill, visible: true, el: wrapper, w, h, scale: 1, scaleX: 1, scaleY: 1, iconKey: el.key };
+  } else {
+    return null;
+  }
+  if (stroke && child) { child.setAttribute('stroke', stroke); child.setAttribute('stroke-width', String(sw)); }
+  else if (child && el.type !== 'rule') child.setAttribute('stroke', 'none');
+  const g = document.getElementById('canvas-design');
+  const wrapper = document.createElementNS(ns, 'g');
+  wrapper.appendChild(child); g.appendChild(wrapper);
+  return { ...common, name, type: 'shape', color: fill, strokeColor: stroke || fill, visible: true, el: wrapper, w, h, scale: 1, scaleX: 1, scaleY: 1 };
+}
+
+/**
+ * Add elements (listed back to front) as layers. opts.tag marks the layers
+ * ('_tpl' template, '_aiLayout' AI layout, '_style' style); opts.replace first
+ * removes earlier layers with that tag. One undo step. Returns the new layers.
+ */
+function dnAddElements(elements, opts = {}) {
+  const g = document.getElementById('canvas-design');
+  if (!g) return [];
+  if (!opts.noHistory) saveHistory();
+  if (opts.tag && opts.replace) {
+    layers.filter(l => l[opts.tag]).forEach(l => { try { l.el?.parentNode?.removeChild(l.el); } catch {} });
+    layers = layers.filter(l => !l[opts.tag]);
+  }
+  const bounds = getPrintAreaBounds();
+  const added = [];
+  for (const el of elements || []) {
+    let layer = null;
+    try { layer = dnElementToLayer(el, bounds); } catch (error) { console.warn('Skipped a design element.', error); }
+    if (!layer) continue;
+    if (opts.tag) layer[opts.tag] = true;
+    if (opts.group) layer._group = opts.group;
+    added.push(layer);
+  }
+  // Layer 0 is the front: the last element listed ends up on top, as drawn.
+  for (const layer of added) layers.unshift(layer);
   refreshLayerIndexes();
-  newLayers.forEach(layer => { const idx = layers.indexOf(layer); registerLayerElement(layer, idx); applyLayerTransform(layer); });
+  added.forEach(layer => { registerLayerElement(layer, layers.indexOf(layer)); applyLayerTransform(layer); });
   document.getElementById('btn-undo').disabled = false;
   hideProductPlaceholder();
-  selectLayer(0, !opts.keepTool);
+  if (added.length && opts.select !== false) selectLayer(0, !opts.keepTool);
+  return added;
+}
+
+// ─── Add Text panel ─────────────────────────────────────────────────────────
+const dnTextUi = { group: 'All', search: '' };
+const DN_TEXT_QUICK = {
+  heading: { type: 'text', text: 'Add a heading', sizer: .085, font: 'Inter', weight: 800 },
+  subheading: { type: 'text', text: 'Add a subheading', sizer: .05, font: 'Inter', weight: 600 },
+  body: { type: 'text', text: 'Add a little bit of body text', sizer: .032, font: 'Inter', weight: 400 },
+};
+function dnAddQuickText(kind) {
+  const el = DN_TEXT_QUICK[kind];
+  if (el) dnAddElements([{ ...el, xr: .5, yr: .5, color: '#18181b' }]);
+}
+function dnAddTextStyle(id) {
+  const style = (window.DN_TEXT_STYLES || []).find(s => s.id === id);
+  if (style) dnAddElements(style.elements);
+}
+/** Click a font: restyle the selected text, or add a text layer in it. */
+function dnPickFont(name) {
+  const l = layers[selLayer];
+  if (l && l.type === 'text' && !l.locked) {
+    setSelectedTextProp('fontFamily', name);
+    dnToast(`Font changed to ${name}.`, 'success', 1800);
+    dnRenderFontList();
+    return;
+  }
+  dnAddElements([{ type: 'text', text: name, xr: .5, yr: .5, sizer: .07, font: name, color: '#18181b' }]);
+}
+function dnFilteredFonts() {
+  const q = dnTextUi.search.trim().toLowerCase();
+  const out = [];
+  for (const [group, list] of Object.entries(window.DN_FONT_GROUPS || {})) {
+    if (dnTextUi.group !== 'All' && dnTextUi.group !== group) continue;
+    for (const [name, weights] of list) if (!q || name.toLowerCase().includes(q) || group.toLowerCase().includes(q)) out.push({ name, weights, group });
+  }
+  return out;
+}
+function dnFontListHtml() {
+  const fonts = dnFilteredFonts();
+  dnPreviewFonts(fonts.map(f => [f.name, [f.weights.includes(400) ? 400 : f.weights[0]]]), fonts.map(f => f.name).join(''));
+  const sel = layers[selLayer];
+  const cur = sel && sel.type === 'text' ? dnFamilyName(sel.fontFamily) : '';
+  if (!fonts.length) return `<div style="padding:14px 4px;font-size:12px;color:#a1a1aa;text-align:center;">No fonts match.</div>`;
+  return fonts.map(f => `<button type="button" onclick="dnPickFont('${escAttr(f.name)}')" title="${escAttr(f.group)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:8px 10px;border:1px solid ${f.name === cur ? '#18181b' : '#f0f0f0'};border-radius:7px;background:${f.name === cur ? '#f4f4f5' : 'white'};cursor:pointer;text-align:left;margin-bottom:5px;">
+      <span style="font-family:'${escAttr(f.name)}',${dnFontFallback(f.name)};font-size:19px;line-height:1.2;color:#18181b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(f.name)}</span>
+      <span style="font-size:10px;color:#a1a1aa;white-space:nowrap;">${f.weights.length > 1 ? `${f.weights.length} weights` : ''}</span>
+    </button>`).join('');
+}
+function dnRenderFontList() {
+  const list = document.getElementById('dn-font-list');
+  if (list) list.innerHTML = dnFontListHtml();
+}
+function dnSetFontGroup(group) {
+  dnTextUi.group = group;
+  document.querySelectorAll('[data-font-group]').forEach(b => {
+    const on = b.dataset.fontGroup === group;
+    b.style.background = on ? '#18181b' : 'white'; b.style.color = on ? 'white' : '#52525b'; b.style.borderColor = on ? '#18181b' : '#e4e4e7';
+  });
+  dnRenderFontList();
+}
+function dnTextStyleCard(style) {
+  const lines = style.elements.filter(e => e.type === 'text').map(e => {
+    const size = Math.max(10, Math.min(30, (e.sizer || .05) * 230));
+    const css = [
+      `font-family:'${escAttr(e.font)}',${dnFontFallback(e.font)}`, `font-size:${size}px`, `line-height:1.15`,
+      `font-weight:${e.weight || (e.bold ? 700 : 400)}`, e.italic ? 'font-style:italic' : '',
+      `letter-spacing:${(e.tracking || 0)}em`, `color:${e.color || '#18181b'}`,
+      e.outline ? `-webkit-text-stroke:${Math.max(1, e.outline * size)}px ${e.outlineColor || '#fff'};paint-order:stroke fill` : '',
+      e.shadow ? `text-shadow:${e.shadowOffset ?? 2}px ${e.shadowOffset ?? 2}px ${e.shadowBlur ?? 3}px ${e.shadowColor || 'rgba(0,0,0,.35)'}` : '',
+      e.rot ? `transform:rotate(${e.rot}deg)` : '',
+    ].filter(Boolean).join(';');
+    return `<div style="${css};white-space:nowrap;overflow:hidden;text-overflow:clip;max-width:100%;">${escapeHtml(e.uppercase ? e.text.toUpperCase() : e.text)}</div>`;
+  }).join('');
+  const dark = style.elements.some(e => e.color === '#ffffff' && !e.outline) || style.id === 'neon-glow';
+  return `<button type="button" onclick="dnAddTextStyle('${escAttr(style.id)}')" title="${escAttr(style.name)}" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:82px;padding:6px;border:1px solid #e4e4e7;border-radius:8px;background:${dark ? '#18181b' : 'white'};cursor:pointer;overflow:hidden;text-align:center;">${lines}</button>`;
+}
+function renderText() {
+  const styles = window.DN_TEXT_STYLES || [];
+  const specs = [];
+  let chars = '';
+  for (const s of styles) for (const e of s.elements) if (e.type === 'text') { specs.push([e.font, [e.weight || 400]]); chars += e.uppercase ? e.text.toUpperCase() : e.text; }
+  // One weight per family in the preview request (a family listed twice fails it).
+  const byFamily = new Map();
+  for (const [fam, ws] of specs) byFamily.set(fam, [...new Set([...(byFamily.get(fam) || []), ...ws])].sort((a, b) => a - b));
+  dnPreviewFonts([...byFamily.entries()], chars);
+  const lbl = (t) => `<div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin:14px 0 7px;">${t}</div>`;
+  const quick = (kind, label, size, weight) => `<button type="button" onclick="dnAddQuickText('${kind}')" style="display:block;width:100%;padding:9px 11px;margin-bottom:6px;border:1px solid #e4e4e7;border-radius:8px;background:white;cursor:pointer;text-align:left;font-family:Inter,sans-serif;font-size:${size}px;font-weight:${weight};color:#18181b;">${label}</button>`;
+  const groups = ['All', ...Object.keys(window.DN_FONT_GROUPS || {})];
+  const sel = layers[selLayer];
+  const editing = sel && sel.type === 'text';
+  return `
+    <div style="padding:12px;overflow-y:auto;flex:1;" class="thin-scroll">
+      ${quick('heading', 'Add a heading', 20, 800)}
+      ${quick('subheading', 'Add a subheading', 15, 600)}
+      ${quick('body', 'Add a little bit of body text', 12.5, 400)}
+      ${lbl('Text styles')}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">${styles.map(dnTextStyleCard).join('')}</div>
+      ${lbl(`Fonts · ${dnAllFonts().length}`)}
+      <div style="font-size:11px;color:#71717a;margin:-3px 0 8px;line-height:1.4;">${editing ? `Click a font to change <b>${escapeHtml(String(sel.text || '').slice(0, 24))}</b>.` : 'Click a font to add text in it, or select a text layer first to change its font.'}</div>
+      <div style="display:flex;align-items:center;gap:6px;border:1px solid #e4e4e7;border-radius:6px;padding:6px 10px;margin-bottom:8px;">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a1a1aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input value="${escAttr(dnTextUi.search)}" oninput="dnTextUi.search=this.value;dnRenderFontList();" placeholder="Search fonts…" aria-label="Search fonts" style="border:none;outline:none;font-size:12px;color:#52525b;width:100%;background:none;"/>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px;">
+        ${groups.map(gname => { const on = dnTextUi.group === gname; return `<button type="button" data-font-group="${escAttr(gname)}" onclick="dnSetFontGroup('${escAttr(gname)}')" style="padding:4px 8px;border:1px solid ${on ? '#18181b' : '#e4e4e7'};border-radius:99px;background:${on ? '#18181b' : 'white'};color:${on ? 'white' : '#52525b'};font-size:10.5px;cursor:pointer;white-space:nowrap;">${escapeHtml(gname)}</button>`; }).join('')}
+      </div>
+      <div id="dn-font-list">${dnFontListHtml()}</div>
+    </div>`;
+}
+
+function _applyTemplate(tpl, opts = {}) {
+  dnAddElements(tpl.elements || [], { tag: opts.ai ? '_aiLayout' : '_tpl', replace: true, keepTool: opts.keepTool });
 }
 
 function addTextLayer() {
-  const g = document.getElementById('canvas-design');
-  if (!g) return;
-  saveHistory();
-  const { ax, ay, aw, ah } = getPrintAreaBounds();
-  const cx = ax + aw / 2;
-  const cy = ay + ah / 2;
-  const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-  t.setAttribute('x', '0'); t.setAttribute('y', '0');
-  t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-family', 'Inter,sans-serif');
-  t.setAttribute('font-size', String(Math.max(8, aw * 0.04))); t.setAttribute('fill', '#18181b');
-  t.setAttribute('dominant-baseline', 'middle');
-  t.textContent = 'Your Text Here';
-  const wrapper = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-  wrapper.appendChild(t);
-  g.appendChild(wrapper);
-  const fontSize = Math.max(8, aw * 0.04);
-  const layer = {
-    name: 'Text Layer',
-    type: 'text',
-    color: '#18181b',
-    visible: true,
-    el: wrapper,
-    x: cx,
-    y: cy,
-    w: fontSize * 7.8,
-    h: fontSize * 1.4,
-    scale: 1,
-    text: 'Your Text Here',
-    fontFamily: 'Inter',
-    fontSize,
-    align: 'center',
-    letterSpacing: 0,
-    opacity: 1,
-    rotation: 0,
-    bold: false,
-    italic: false,
-    underline: false,
-    uppercase: false,
-    lineHeight: 1.25,
-    arch: 'none',
-    archBend: 55,
-    shadow: false,
-    shadowBlur: 3,
-    shadowOffset: 2,
-    outlineWidth: 0,
-    outlineColor: '#ffffff',
-    background: false,
-    backgroundColor: '#ffffff',
-    backgroundPadding: 8
-  };
-  layers.unshift(layer);
-  refreshLayerIndexes();
-  registerLayerElement(layer, 0);
-  applyLayerTransform(layer);
-  document.getElementById('btn-undo').disabled = false;
-  hideProductPlaceholder();
-  selectLayer(0);
+  dnAddElements([{ type: 'text', text: 'Your Text Here', xr: .5, yr: .5, sizer: .04, font: 'Inter', color: '#18181b' }]);
 }
 
 function triggerImageUpload() {
@@ -4885,9 +5128,10 @@ function applyTextLayerStyle(layer) {
   }
 
   textEl.setAttribute('text-anchor', anchor);
-  textEl.setAttribute('font-family', `"${layer.fontFamily || 'Inter'}", sans-serif`);
+  dnEnsureFont(layer.fontFamily);
+  textEl.setAttribute('font-family', `"${dnFamilyName(layer.fontFamily) || 'Inter'}", ${dnFontFallback(layer.fontFamily || 'Inter')}`);
   textEl.setAttribute('font-size', String(fontSize));
-  textEl.setAttribute('font-weight', layer.bold ? '800' : '500');
+  textEl.setAttribute('font-weight', String(layer.fontWeight ? Number(layer.fontWeight) : layer.bold ? 800 : dnNearestWeight(layer.fontFamily || 'Inter', 500)));
   textEl.setAttribute('font-style', layer.italic ? 'italic' : 'normal');
   textEl.setAttribute('text-decoration', layer.underline ? 'underline' : 'none');
   textEl.setAttribute('letter-spacing', String(Number(layer.letterSpacing || 0)));
@@ -4909,7 +5153,7 @@ function applyTextLayerStyle(layer) {
   if (layer.shadow) {
     const offset = Number(layer.shadowOffset ?? 2);
     const blur = Number(layer.shadowBlur ?? 3);
-    textEl.style.filter = `drop-shadow(${offset}px ${offset}px ${blur}px rgba(0,0,0,.35))`;
+    textEl.style.filter = `drop-shadow(${offset}px ${offset}px ${blur}px ${layer.shadowColor || 'rgba(0,0,0,.35)'})`;
   } else {
     textEl.style.filter = '';
   }
@@ -4923,12 +5167,13 @@ function setSelectedTextProp(prop, value) {
   if (prop === 'boxWidth') {
     layer.boxWidth = Math.max(20, Number(value) || 20);
     layer.manualWidth = true;
-  } else if (['fontSize','letterSpacing','opacity','rotation','shadowBlur','shadowOffset','outlineWidth','lineHeight','archBend','backgroundPadding'].includes(prop)) {
+  } else if (['fontSize','letterSpacing','opacity','rotation','shadowBlur','shadowOffset','outlineWidth','lineHeight','archBend','backgroundPadding','fontWeight'].includes(prop)) {
     layer[prop] = Number(value);
   } else {
     layer[prop] = value;
   }
   if (prop === 'content') layer.text = value;
+  if (prop === 'fontFamily' && layer.fontWeight) layer.fontWeight = dnNearestWeight(value, Number(layer.fontWeight));
   updateTextLayerMetrics(layer);
   applyTextLayerStyle(layer);
   applyLayerTransform(layer);
@@ -4943,6 +5188,7 @@ function toggleSelectedTextStyle(prop) {
   if (layer.locked) return;
   saveHistory();
   layer[prop] = !layer[prop];
+  if (prop === 'bold') delete layer.fontWeight;
   updateTextLayerMetrics(layer);
   applyTextLayerStyle(layer);
   applyLayerTransform(layer);
@@ -8188,7 +8434,7 @@ async function ai2LoadPast() {
   if (!token) return;
   ai2.pastLoading = true;
   try {
-    const res = await fetch('/api/designer/mockup?kind=ai_design&limit=8', { headers: { Authorization: `Bearer ${token}` } });
+    const res = await fetch('/api/designer/mockup?kind=ai_design&limit=48', { headers: { Authorization: `Bearer ${token}` } });
     const data = await res.json().catch(() => ({}));
     ai2.past = res.ok && Array.isArray(data.mockups) ? data.mockups.filter(m => m.image_url) : [];
     if ('remaining_today' in data && data.remaining_today !== null) ai2.remaining = data.remaining_today;
@@ -8197,6 +8443,7 @@ async function ai2LoadPast() {
   } catch { ai2.past = []; }
   ai2.pastLoading = false;
   ai2Render();
+  if (currentTool === 'saved') setTool('saved');
 }
 
 const AI2_SUGGESTIONS = ['Change the colors', 'Make the headline bigger', 'Simpler background', 'Fewer words', 'More modern', 'Fix the spelling'];
@@ -8296,7 +8543,7 @@ function renderAiVersionsList(lbl) {
     </div>`;
   let html = '';
   if (mine.length) html += `${lbl('Your AI designs')}<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${mine.map(({ v, i }) => tile(v.kind === 'layout' ? v.thumb : v.url, `v${i + 1}`, `ai2Use(${i})`, v.kind !== 'layout' ? `<a href="${escapeHtml(v.url)}" target="_blank" rel="noopener" download class="mk-small" aria-label="Download">↓</a>` : '')).join('')}</div>`;
-  if (past.length) html += `${lbl('Recent AI designs')}<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${past.map(r => tile(r.image_url, 'this', `ai2UsePast('${r.id}')`)).join('')}</div>`;
+  if (past.length) html += `<button type="button" onclick="setTool('saved')" style="margin-top:12px;width:100%;padding:9px 10px;border:1px solid #e4e4e7;border-radius:8px;background:white;cursor:pointer;font-size:12px;color:#18181b;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:8px;"><span>Your earlier AI designs (${(ai2.past || []).length}) are in <b>My Designs</b></span><span aria-hidden="true">→</span></button>`;
   return html;
 }
 
@@ -8681,13 +8928,14 @@ async function inlineSvgFonts(root) {
   const families = new Set();
   root.querySelectorAll('[font-family]').forEach(el => String(el.getAttribute('font-family')).split(',').forEach(f => families.add(f.replace(/["']/g, '').trim())));
   root.querySelectorAll('[style*="font-family"]').forEach(el => String(el.style.fontFamily || '').split(',').forEach(f => families.add(f.replace(/["']/g, '').trim())));
-  const wanted = [...families].filter(f => f && !SYSTEM_FONTS.includes(f.toLowerCase())).slice(0, 6);
+  const wanted = [...families].filter(f => f && !SYSTEM_FONTS.includes(f.toLowerCase()) && !/^(cursive|fantasy)$/i.test(f)).slice(0, 10);
   if (!wanted.length) return;
   const css = [];
   await Promise.all(wanted.map(async family => {
     const fam = encodeURIComponent(family).replace(/%20/g, '+');
     let text = '';
-    for (const url of [`https://fonts.googleapis.com/css2?family=${fam}:ital,wght@0,400;0,500;0,700;0,800;1,500;1,800&display=swap`, `https://fonts.googleapis.com/css2?family=${fam}&display=swap`]) {
+    const info = dnFontInfo(family);
+    for (const url of [...(info ? [`https://fonts.googleapis.com/css2?${dnFamilyParam(info)}&display=swap`] : []), `https://fonts.googleapis.com/css2?family=${fam}:ital,wght@0,400;0,500;0,700;0,800;1,500;1,800&display=swap`, `https://fonts.googleapis.com/css2?family=${fam}&display=swap`]) {
       try { const r = await fetch(url); if (r.ok) { text = await r.text(); break; } } catch { /* try the next form */ }
     }
     if (!text) return;

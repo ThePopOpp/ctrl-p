@@ -216,8 +216,16 @@ export async function GET(request: Request) {
 
   const [list, quota] = await Promise.all([query, mockupQuota(actor).catch(() => null)]);
   if (list.error) return jsonError(list.error.message, 500);
+  // The product each one was made for, so "My Designs" can group them by category.
+  const rows = list.data ?? [];
+  const productIds = [...new Set(rows.map((r) => r.product_id).filter((id): id is string => typeof id === "string"))];
+  const products = new Map<string, { name: string; category: string | null }>();
+  if (productIds.length) {
+    const found = await actor.db.from("products").select("id, name, category").in("id", productIds);
+    for (const p of found.data ?? []) products.set(p.id, { name: p.name, category: p.category });
+  }
   return NextResponse.json({
-    mockups: list.data ?? [],
+    mockups: rows.map((r) => ({ ...r, product_name: products.get(r.product_id)?.name ?? null, product_category: products.get(r.product_id)?.category ?? null })),
     ...(quota ? quotaPayload(quota) : { remaining_today: null, daily_limit: null, unlimited: false, resets_at: null }),
   });
 }
