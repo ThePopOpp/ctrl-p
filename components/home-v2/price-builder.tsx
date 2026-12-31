@@ -1,10 +1,26 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { BOARD_COLORS, BoardArt, GRAPHICS, GraphicThumb, LAYOUTS, SizeLabel, TeeArt, type Graphic, type Layout } from "@/components/home-v2/builder-art";
-import { chip, cx, h2, keyBtn, moneyCents, sectionY, wrap } from "@/components/home-v2/ui";
+import { BOARD_COLORS, BoardArt, GRAPHICS, GraphicThumb, LAYOUTS, SizeLabel, TeeArt, teeInk, type Graphic, type Layout } from "@/components/home-v2/builder-art";
+import {
+  HOME_DESIGN_KEY,
+  boardDesign,
+  boardSummary,
+  builderCartItem,
+  homeHandoff,
+  teeDesign,
+  teeSizeSplit,
+  teeSummary,
+  withHomeFlag,
+  type HomeDesign,
+} from "@/components/home-v2/builder-design";
+import { renderBuilderPreview, type FontMap } from "@/components/home-v2/builder-preview";
+import { chip, cx, h2, inkBtn, keyBtn, moneyCents, sectionY, wrap } from "@/components/home-v2/ui";
 import { designerLink } from "@/components/shop/configurator/options";
+import { CartProvider, useCart, type CartItem } from "@/lib/cart/cart-context";
+import { colorImage } from "@/lib/products/garment-colors";
 import { quoteProductPrice, type PriceConfig, type RetailMatrix } from "@/lib/pricing/product-price";
 import type { V2Builder } from "@/lib/home/home-v2";
 
@@ -68,10 +84,68 @@ function Swatch({ name, hex, selected, onPick }: { name: string; hex: string; se
   );
 }
 
+/** The cart lives in localStorage; re-read it when another tab or the designer changed it (or Back restored this page). */
+function CartScope({ children }: { children: React.ReactNode }) {
+  const [epoch, setEpoch] = useState(0);
+  useEffect(() => {
+    const bump = () => setEpoch((e) => e + 1);
+    const onStorage = (e: StorageEvent) => { if (!e.key || e.key === "ctrlp_cart") bump(); };
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) bump(); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, []);
+  return <CartProvider key={epoch}>{children}</CartProvider>;
+}
+
+/** "Add to cart" for the current selection, with "Added" feedback until the selection changes. */
+function AddToCart({ selection, makeItem, disabled }: { selection: string; makeItem: () => Promise<CartItem>; disabled: boolean }) {
+  const { addItem, itemCount } = useCart();
+  const [state, setState] = useState<{ status: "idle" | "busy" | "added" | "error"; selection: string }>({ status: "idle", selection });
+  const status = state.selection === selection ? state.status : "idle";
+
+  async function add() {
+    if (disabled || status === "busy") return;
+    setState({ status: "busy", selection });
+    try {
+      addItem(await makeItem());
+      setState({ status: "added", selection });
+    } catch {
+      setState({ status: "error", selection });
+    }
+  }
+
+  return (
+    <>
+      <button type="button" onClick={add} disabled={disabled || status === "busy"} className={cx(inkBtn, "disabled:cursor-not-allowed disabled:opacity-50")}>
+        {status === "busy" ? "Adding…" : status === "added" ? "Add another" : "Add to cart"}
+      </button>
+      <div aria-live="polite" className="basis-full text-sm empty:hidden">
+        {status === "added" && (
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="font-semibold text-emerald-700 dark:text-emerald-400">Added to cart.</span>
+            <span className="text-zinc-600 dark:text-zinc-400">{itemCount.toLocaleString()} item{itemCount === 1 ? "" : "s"} in your cart.</span>
+            <Link href="/cart" className="font-semibold underline underline-offset-4 hover:decoration-2">View cart</Link>
+          </span>
+        )}
+        {status === "error" && <span className="font-semibold text-red-700 dark:text-red-400">We couldn&apos;t add that to your cart. Please try again.</span>}
+      </div>
+    </>
+  );
+}
+
+/** Garment photo framing in TeeArt: the print area's spot on the 1200 × 1373 photo. */
+const TEE_PHOTO = { aspect: 1200 / 1373, box: { left: 0.267, top: 0.192, width: 0.466 } };
+
 /**
  * "Build it here. Watch the price move." Pick a product, type a message, and
  * the price is quoted live from the product's real retail matrix with the same
- * function checkout uses. The button opens the online designer on that setup.
+ * function checkout uses. "Add to cart" adds that exact configuration (checkout
+ * re-prices it from the same config); "Customize" opens the online designer on
+ * the same product, options and design (builder-design.ts hands the layers over).
  */
 export function PriceBuilder({ builder }: { builder: V2Builder }) {
   const kinds = (["tee", "sign", "banner"] as Kind[]).filter((k) => builder[k]);
@@ -88,6 +162,7 @@ export function PriceBuilder({ builder }: { builder: V2Builder }) {
   const [signSize, setSignSize] = useState(1);
   const [bannerSize, setBannerSize] = useState(1);
   const [boardColor, setBoardColor] = useState(BOARD_COLORS[0]);
+  const sectionRef = useRef<HTMLElement>(null);
 
   const current = builder[kind];
   const result = useMemo(() => {
@@ -108,11 +183,50 @@ export function PriceBuilder({ builder }: { builder: V2Builder }) {
   const message = typed ?? product.message;
   const board = (kind === "banner" ? BANNER_SIZES : SIGN_SIZES)[kind === "banner" ? bannerSize : signSize];
   const stock = current.matrix.stocks[0];
-  const designHref = designerLink(current.slug, result.cfg);
+  // Apparel: the designer takes a quantity per size; it gets the whole quantity in the chosen band.
+  const sizeSplit = kind === "tee" ? teeSizeSplit(teeBands, band || null, qty[kind]) : null;
+  const designHref = withHomeFlag(designerLink(current.slug, sizeSplit ? { ...result.cfg, size_qty: sizeSplit } : result.cfg));
   const msgId = "v2-builder-message";
+  const sizeName = kind === "tee" ? (band ? sizeLabel(band) : null) : board.label;
+  const colorName = kind === "tee" ? prettyColor(teeColor.name) : boardColor.name;
+  const design = (): HomeDesign =>
+    kind === "tee" ? teeDesign(graphic, message, teeInk(teeColor)) : boardDesign(layout, message, boardColor, board.w, board.h);
+  const summary = kind === "tee" ? teeSummary(graphic, message, colorName, sizeName) : boardSummary(board.label, layout, colorName, message);
+
+  /** The designer picks these layers up once (public/designer.html, ?from=home). */
+  const handOff = () => {
+    try {
+      localStorage.setItem(HOME_DESIGN_KEY, JSON.stringify(homeHandoff(current.slug, `${product.tab} design`, design())));
+    } catch {
+      // Storage full or blocked: the designer still opens on the product and options.
+    }
+  };
+
+  const fonts = (): FontMap => {
+    const cs = sectionRef.current ? getComputedStyle(sectionRef.current) : null;
+    const v = (name: string, fallback: string) => cs?.getPropertyValue(name).trim() || fallback;
+    return {
+      "Alfa Slab One": v("--font-alfa", "'Alfa Slab One', serif"),
+      Anton: v("--font-anton", "Anton, sans-serif"),
+      Pacifico: v("--font-pacifico", "Pacifico, cursive"),
+      Inter: cs?.fontFamily || "Inter, sans-serif",
+    };
+  };
+
+  const cartProduct = current.product;
+  const quoted = result.quote.ok ? result.quote : null;
+  const makeItem = async (): Promise<CartItem> => {
+    if (!cartProduct || !quoted) throw new Error("Not priced");
+    const photo = kind === "tee" ? colorImage(teeColor, stock ?? null) : null;
+    const image = await renderBuilderPreview(design(), {
+      fonts: fonts(),
+      ...(kind === "tee" ? { garment: { src: photo, hex: teeColor.hex, ...TEE_PHOTO } } : {}),
+    }).catch(() => null);
+    return builderCartItem({ product: cartProduct, config: result.cfg, total: quoted.total, summary, image: image ?? photo });
+  };
 
   return (
-    <section id="customize" className="scroll-mt-20 bg-[#f1f3ec] dark:bg-zinc-900">
+    <section ref={sectionRef} id="customize" className="scroll-mt-20 bg-[#f1f3ec] dark:bg-zinc-900">
       <div className={cx(wrap, sectionY)}>
         <h2 className={h2}>Build it here. Watch the price move.</h2>
         <p className="mb-[34px] mt-4 text-lg text-zinc-700 [text-wrap:pretty] dark:text-zinc-300">
@@ -244,7 +358,16 @@ export function PriceBuilder({ builder }: { builder: V2Builder }) {
                   <div className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">{result.quote.error}</div>
                 )}
               </div>
-              <a href={designHref} className={keyBtn()}>Customize this {product.noun}</a>
+              <div className="flex flex-wrap items-center gap-3 max-md:w-full">
+                {cartProduct && (
+                  <CartScope>
+                    <AddToCart selection={`${kind}|${JSON.stringify(result.cfg)}|${summary}`} makeItem={makeItem} disabled={!quoted} />
+                  </CartScope>
+                )}
+                <a href={designHref} onClick={handOff} onAuxClick={handOff} onContextMenu={handOff} className={cx(keyBtn(), "order-first")}>
+                  Customize this {product.noun}
+                </a>
+              </div>
             </div>
           </div>
         </div>

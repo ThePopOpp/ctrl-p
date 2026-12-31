@@ -37,10 +37,13 @@ export type V2Product = {
 
 export type V2Popular = HomeProduct & { designHref: string | null };
 
+/** The catalog product a builder tab sells: "Add to cart" puts this product in the cart. */
+export type V2BuilderProduct = { id: string; name: string; sku: string };
+
 export type V2Builder = {
-  tee: { slug: string; matrix: RetailMatrix; colors: GarmentColor[] } | null;
-  sign: { slug: string; matrix: RetailMatrix } | null;
-  banner: { slug: string; matrix: RetailMatrix } | null;
+  tee: { slug: string; matrix: RetailMatrix; colors: GarmentColor[]; product: V2BuilderProduct | null } | null;
+  sign: { slug: string; matrix: RetailMatrix; product: V2BuilderProduct | null } | null;
+  banner: { slug: string; matrix: RetailMatrix; product: V2BuilderProduct | null } | null;
 };
 
 export type HomeV2Data = {
@@ -75,7 +78,7 @@ const WALL_ART_TILE = { key: "wall-art", title: "Wall Art", categories: ["wall-a
 
 const designerHref = (slug: string) => `/designer.html?product=${encodeURIComponent(slug)}`;
 
-type Row = { id: string; slug: string; category: string | null; status: string | null; designer_surfaces: unknown; attributes: unknown };
+type Row = { id: string; slug: string; name: string | null; sku: string | null; category: string | null; status: string | null; designer_surfaces: unknown; attributes: unknown };
 
 async function settle<T>(p: Promise<T>, fallback: T, label: string): Promise<T> {
   try {
@@ -86,11 +89,13 @@ async function settle<T>(p: Promise<T>, fallback: T, label: string): Promise<T> 
   }
 }
 
-async function loadProducts(): Promise<{ products: Record<string, V2Product>; designable: Set<string>; wallArt: HomeCategory | null; teeColors: GarmentColor[] }> {
+type BuilderProducts = Partial<Record<(typeof BUILDER_SLUGS)[keyof typeof BUILDER_SLUGS], V2BuilderProduct>>;
+
+async function loadProducts(): Promise<{ products: Record<string, V2Product>; designable: Set<string>; wallArt: HomeCategory | null; teeColors: GarmentColor[]; builderProducts: BuilderProducts }> {
   const db = adminDb();
   const { data, error } = await db
     .from("products")
-    .select("id, slug, category, status, designer_surfaces, attributes")
+    .select("id, slug, name, sku, category, status, designer_surfaces, attributes")
     .eq("active", true)
     .is("deleted_at", null);
   if (error) throw new Error(error.message);
@@ -124,18 +129,24 @@ async function loadProducts(): Promise<{ products: Record<string, V2Product>; de
     : null;
 
   const teeColors = garmentColors(bySlug.get(BUILDER_SLUGS.tee)?.attributes);
-  return { products, designable, wallArt, teeColors };
+  // Active products only (rows above), so a line added from the builder passes checkout.
+  const builderProducts: BuilderProducts = {};
+  for (const slug of Object.values(BUILDER_SLUGS)) {
+    const row = bySlug.get(slug);
+    if (row?.id) builderProducts[slug] = { id: row.id, name: row.name || slug, sku: row.sku || slug };
+  }
+  return { products, designable, wallArt, teeColors, builderProducts };
 }
 
-async function loadBuilder(teeColors: GarmentColor[]): Promise<V2Builder> {
+async function loadBuilder(teeColors: GarmentColor[], products: BuilderProducts): Promise<V2Builder> {
   const db = adminDb();
   const [tee, sign, banner] = await Promise.all(
     [BUILDER_SLUGS.tee, BUILDER_SLUGS.sign, BUILDER_SLUGS.banner].map((slug) => settle(loadRetailMatrix(db, slug), null, `${slug} pricing`)),
   );
   return {
-    tee: tee && tee.lines.length ? { slug: BUILDER_SLUGS.tee, matrix: tee, colors: teeColors } : null,
-    sign: sign && sign.lines.length ? { slug: BUILDER_SLUGS.sign, matrix: sign } : null,
-    banner: banner && banner.lines.length ? { slug: BUILDER_SLUGS.banner, matrix: banner } : null,
+    tee: tee && tee.lines.length ? { slug: BUILDER_SLUGS.tee, matrix: tee, colors: teeColors, product: products[BUILDER_SLUGS.tee] ?? null } : null,
+    sign: sign && sign.lines.length ? { slug: BUILDER_SLUGS.sign, matrix: sign, product: products[BUILDER_SLUGS.sign] ?? null } : null,
+    banner: banner && banner.lines.length ? { slug: BUILDER_SLUGS.banner, matrix: banner, product: products[BUILDER_SLUGS.banner] ?? null } : null,
   };
 }
 
@@ -154,12 +165,12 @@ function pickShowcase(items: GalleryShowcase[]): GalleryShowcase[] {
 export async function loadHomeV2(): Promise<HomeV2Data> {
   const [catalog, extra, studio, gallery, reviews] = await Promise.all([
     loadHomeCatalog(),
-    settle(loadProducts(), { products: {}, designable: new Set<string>(), wallArt: null, teeColors: [] }, "products"),
+    settle(loadProducts(), { products: {}, designable: new Set<string>(), wallArt: null, teeColors: [], builderProducts: {} }, "products"),
     settle(loadStudioCatalog().then((c) => c.products), [], "Wall Studio"),
     settle(loadHomeLibrary(), { ...buildLibraryPicks(HOME_PICKS, []), showcase: [] }, "design library"),
     loadBusinessReviews(),
   ]);
-  const builder = await settle(loadBuilder(extra.teeColors), { tee: null, sign: null, banner: null }, "price builder");
+  const builder = await settle(loadBuilder(extra.teeColors, extra.builderProducts), { tee: null, sign: null, banner: null }, "price builder");
 
   const wall = wallScene(studio);
 
