@@ -14,6 +14,7 @@ import {
 import { customerMockupPrompt, isMockupScene } from "@/lib/ai/mockup-prompts";
 import { normalizeSurfaces } from "@/lib/designer/designer-products";
 import { mockupQuota, verifyMockupUser } from "@/lib/designer/mockup-auth";
+import { garmentColors, photoUrl } from "@/lib/products/garment-colors";
 
 // Photorealistic mockups of a customer's design on a product (Gemini image
 // model). Signed-in users only; AI_MOCKUP_DAILY_LIMIT per rolling 24 h for
@@ -36,6 +37,8 @@ type Body = {
   /** Optional: chosen material/stock and a short spec summary, to describe the product accurately. */
   material?: string | null;
   summary?: string | null;
+  /** Apparel: the chosen color's photo (one of the product's garment color photos) as the product reference. */
+  base_image_url?: string | null;
 };
 
 const clip = (v: unknown, n = 200) => {
@@ -89,7 +92,7 @@ export async function POST(request: Request) {
 
   const productResult = await db
     .from("products")
-    .select("id, name, category, image_url, mockup_base_image_url, designer_surfaces, active, deleted_at")
+    .select("id, name, category, image_url, mockup_base_image_url, designer_surfaces, attributes, active, deleted_at")
     .eq("id", productId)
     .maybeSingle();
   if (productResult.error) return jsonError(productResult.error.message, 500);
@@ -108,8 +111,12 @@ export async function POST(request: Request) {
   const height = Number(body.size?.height) > 0 ? Number(body.size?.height) : surface?.height ?? null;
 
   const references: InlineImage[] = [design];
-  if (product.mockup_base_image_url) {
-    const base = await fetchImageAsInline(product.mockup_base_image_url);
+  // Only a photo listed on the product (a garment color's image) may stand in for the base image.
+  const wanted = photoUrl(body.base_image_url);
+  const colorPhoto = wanted && garmentColors(product.attributes).some((c) => c.image === wanted || Object.values(c.images).includes(wanted)) ? wanted : null;
+  const baseUrl = colorPhoto ?? product.mockup_base_image_url;
+  if (baseUrl) {
+    const base = await fetchImageAsInline(baseUrl);
     if (base) references.push(base);
   }
 

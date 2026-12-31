@@ -503,7 +503,7 @@
     <!-- Zoom controls -->
     <div id="zoom-control" style="position:absolute;right:18px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;background:rgba(255,255,255,0.94);border:1px solid #e4e4e7;border-radius:10px;padding:10px 7px;box-shadow:0 6px 18px rgba(0,0,0,0.1);z-index:12;">
       <button onclick="zoomCanvas(0.15)" title="Zoom in" style="width:24px;height:24px;border-radius:6px;border:none;background:#f4f4f5;cursor:pointer;font-size:16px;line-height:1;color:#18181b;display:flex;align-items:center;justify-content:center;padding:0;">+</button>
-      <input id="zoom-slider" type="range" min="25" max="400" value="100" orient="vertical" oninput="setZoom(this.value/100)" aria-label="Zoom" style="writing-mode:vertical-lr;direction:rtl;appearance:auto;width:20px;height:136px;margin:0;padding:0;accent-color:#18181b;cursor:pointer;">
+      <input id="zoom-slider" type="range" min="10" max="400" value="100" orient="vertical" oninput="setZoom(this.value/100)" aria-label="Zoom" style="writing-mode:vertical-lr;direction:rtl;appearance:auto;width:20px;height:136px;margin:0;padding:0;accent-color:#18181b;cursor:pointer;">
       <button onclick="zoomCanvas(-0.15)" title="Zoom out" style="width:24px;height:24px;border-radius:6px;border:none;background:#f4f4f5;cursor:pointer;font-size:16px;line-height:1;color:#18181b;display:flex;align-items:center;justify-content:center;padding:0;">−</button>
       <span id="zoom-label" onclick="resetZoom()" title="Reset zoom" style="font-size:10.5px;font-weight:700;color:#18181b;cursor:pointer;min-width:36px;text-align:center;">100%</span>
     </div>
@@ -519,14 +519,10 @@
 const SLUG_TO_PRODUCT = {
   // A-Frame
   'a-frame-signs': 'af', 'a-frame': 'af',
-  // Banners
-  'banners': 'bn', 'vinyl-banners': 'bn', 'mesh-banners': 'bn',
-  'step-repeat-banner': 'bn', 'retractable-banner-stands': 'bn',
-  'tension-fabric-display': 'bn', 'x-stand-banner': 'bn',
-  'tabletop-display': 'bn', 'pop-up-display': 'bn', 'pole-banner-set': 'bn',
-  // Rigid signs & yard signs
-  // (Yard signs use the generic designer: the product's real sizes, options and prices.)
-  'rigid-signs': 'rs', 'foam-board-signs': 'rs',
+  // Banners, banner stands, rigid signs and yard signs use the generic designer
+  // (designer_key "generic"): the product's real sizes, options and prices, drawn
+  // by genBannerView / genBoardView / genYardSignView. Old drafts made on the
+  // legacy bn / rs templates move over in genAdoptLegacyDraft.
   // Flags
   'flags': 'fl', 'feather-flags': 'fl',
   // Wall art
@@ -542,7 +538,7 @@ const SLUG_TO_PRODUCT = {
 let currentProduct = null; // resolved from URL param; null shows the product picker
 let canvasZoom = 1.0;
 function setZoom(level) {
-  canvasZoom = Math.max(0.25, Math.min(4, level));
+  canvasZoom = Math.max(0.1, Math.min(4, level)); // 10%: a long banner still fits a phone
   document.getElementById('card-wrapper').style.transform = `scale(${canvasZoom})`;
   document.getElementById('zoom-label').textContent = Math.round(canvasZoom * 100) + '%';
   const slider = document.getElementById('zoom-slider');
@@ -5203,6 +5199,7 @@ function restoreDesignerState(state) {
   if (state.bb) Object.assign(bb, state.bb);
   if (state.gen) Object.assign(gen, state.gen, { surfaceSnapshots: state.gen.surfaceSnapshots || {}, addons: state.gen.addons || {} });
   if (state.productRecordId) activeProductRecord = designerProducts.find(p => p.id === state.productRecordId) || activeProductRecord;
+  const legacyArea = genAdoptLegacyDraft(state); // an old banner / rigid-sign template draft → generic designer
   if (isGeneric(currentProduct)) {
     if (!genRecord()) {
       currentProduct = null;
@@ -5215,6 +5212,7 @@ function restoreDesignerState(state) {
   canvasZoom = Number(state.canvasZoom || 1);
   buildCanvas();
   restoreDesign({ layers: state.layers || [], selLayer: state.selLayer ?? -1 });
+  if (legacyArea) genRescaleLayers(legacyArea, getGenericPrintArea());
   ai2RestoreState(state.ai2);
   setZoom(canvasZoom);
   updatePrice();
@@ -5749,6 +5747,9 @@ function genHasLines(m = genMatrix()) { return m.method !== 'flat' && m.lines.le
 
 function genBaseSurfaces(rec = genRecord()) {
   const list = (rec?.surfaces || []).filter(s => s && Number(s.width) > 0 && Number(s.height) > 0).map(s => ({ ...s, width: Number(s.width), height: Number(s.height) }));
+  // A style with its own front area (beanie: the front cuff) replaces the product's front.
+  const own = rec && rec.id === gen.productId ? genStyleFrontArea(genApparelKind(rec), gen.stock) : null;
+  if (own && list.length) return list.map(s => s.key === 'front' ? { ...s, width: own.w, height: own.h, label: own.label, min_width: undefined, max_width: undefined, min_height: undefined, max_height: undefined } : s);
   if (list.length) return list;
   let w = 12, h = 18;
   const m = genMatrix(rec);
@@ -5795,6 +5796,37 @@ function genColor(rec = genRecord()) {
   const list = genColors(rec);
   const want = String(gen.color || '').toLowerCase();
   return list.find(c => c.name.toLowerCase() === want) || list[0] || null;
+}
+// The photo of this color in this style (its style photo, else its default
+// photo), or null to draw it. Mirrors colorImage() in lib/products/garment-colors.ts.
+function genColorImage(color = genColor(), style = gen.stock) {
+  if (!color) return null;
+  const s = String(style || '').trim().toLowerCase();
+  const images = color.images || {};
+  const own = s ? Object.keys(images).find(k => k.toLowerCase() === s) : null;
+  return (own ? images[own] : null) || color.image || null;
+}
+// Where the front print area sits on our blank apparel photos: photo size (px),
+// photo px per inch, and the print area's center (px). Mirrors
+// lib/products/apparel-photos.ts (APPAREL_PHOTO_FRAMES, photoFrame, styleFrontArea).
+const APPAREL_PHOTO_FRAMES = {
+  'tee': { w: 1200, h: 1373, ppi: 30.5, cx: 598, cy: 494 },
+  'flat-bill': { w: 1000, h: 850, ppi: 113, cx: 500, cy: 455 },
+  'dad-hat': { w: 1000, h: 966, ppi: 118, cx: 500, cy: 478 },
+  'trucker': { w: 1000, h: 959, ppi: 113, cx: 500, cy: 470 },
+  'beanie': { w: 1000, h: 1114, ppi: 115, cx: 498, cy: 864 },
+};
+function genPhotoFrame(kind, style) {
+  if (!kind) return null;
+  if (kind === 'garment') return APPAREL_PHOTO_FRAMES['tee'];
+  const s = String(style || '');
+  if (/beanie/i.test(s)) return APPAREL_PHOTO_FRAMES['beanie'];
+  if (/dad|unstructured/i.test(s)) return APPAREL_PHOTO_FRAMES['dad-hat'];
+  if (/trucker|mesh/i.test(s)) return APPAREL_PHOTO_FRAMES['trucker'];
+  return APPAREL_PHOTO_FRAMES['flat-bill'];
+}
+function genStyleFrontArea(kind, style) {
+  return kind === 'hat' && /beanie/i.test(String(style || '')) ? { w: 4.5, h: 2, label: 'Front cuff' } : null;
 }
 // Mirrors colorLabel() in lib/products/garment-colors.ts.
 function genColorLabel(rec = genRecord()) {
@@ -6072,6 +6104,54 @@ function selectDesignerProduct(id) {
   genStart(rec);
 }
 
+// Banners and rigid signs moved from the bespoke bn / rs templates to the
+// generic designer. A draft (or ?key=bn / rs link) made on those templates opens
+// on its product's generic designer instead: size, quantity, sides and finish
+// carry over where the product offers them (legacyPriceConfig maps them, then
+// genEnsureValid corrects the rest). Returns the old print area so the caller
+// can scale the layers to the new canvas; null leaves the draft as it was
+// (catalog not loaded, or the product is still on a legacy template).
+const LEGACY_GENERIC_SLUG = { bn: 'banners', rs: 'rigid-signs' };
+function genAdoptLegacyDraft(state = null) {
+  const key = currentProduct;
+  if (!LEGACY_GENERIC_SLUG[key]) return null;
+  const rec = (state?.productRecordId && designerProducts.find(p => p.id === state.productRecordId))
+    || designerRecordForKey(key)
+    || designerProducts.find(p => p.slug === LEGACY_GENERIC_SLUG[key]);
+  if (!rec || legacyKeyFor(rec)) return null;
+  let from = null, config = null;
+  try {
+    from = key === 'bn' ? getBnPrintArea() : getRsPrintArea();
+    config = legacyPriceConfig(key, rec).config;
+  } catch (error) { console.warn('Could not read the old design settings.', error); }
+  Object.assign(gen, { productId: rec.id, surfaceKey: null, width: null, height: null, stock: null, colorspec: null, size: null, qty: null, addons: {}, turnaround: null, color: null, sizeQty: null, surfaceSnapshots: {} });
+  activeProductRecord = rec;
+  currentProduct = 'gen';
+  if (config) genApplyConfig(config);
+  // The old banner finish → the matching real option (the word match above can pick "No Grommets").
+  const want = key === 'bn' ? { grommets: [/grommet/i, /corner/i], hemmed: [/^hems?$/i, /all/i], 'pole-pocket': [/pole|pocket/i, /top/i] }[bn.finish] : null;
+  const line = want ? pxPickLine(genMatrix(), genLineConfig()) : null;
+  const finish = line && typeof line === 'object' ? line.addons.find(a => want[0].test(a.group) && want[1].test(a.label)) : null;
+  if (finish) { gen.addons = { ...gen.addons, [finish.group]: finish.key }; genEnsureValid(); }
+  if (state) dnToast(`${rec.name} now uses our live sizes and prices. Check the size and options before ordering.`, 'info', 6000);
+  return from;
+}
+/** Move and scale layers from one print area to another (an old template's canvas → the generic one). */
+function genRescaleLayers(from, to) {
+  if (!from || !to || !from.iw || !from.ih) return;
+  const sx = to.iw / from.iw, sy = to.ih / from.ih;
+  layers.forEach(layer => {
+    if (!layer.el) return;
+    layer.x = to.ox + ((layer.x - from.ox) / from.iw) * to.iw;
+    layer.y = to.oy + ((layer.y - from.oy) / from.ih) * to.ih;
+    layer.scaleX = (layer.scaleX ?? layer.scale ?? 1) * sx;
+    layer.scaleY = (layer.scaleY ?? layer.scale ?? 1) * sy;
+    layer.scale = Math.sqrt(layer.scaleX * layer.scaleY);
+    applyLayerTransform(layer);
+  });
+  updateSelectionBox();
+}
+
 // Switch the canvas to another print surface, keeping each surface's layers.
 function genSetSurface(key) {
   if (!isGeneric(currentProduct) || key === gen.surfaceKey) return;
@@ -6182,10 +6262,15 @@ function genGeometry() {
   const { w, h } = genDims();
   const maxW = 460, maxH = 330;
   const outline = genOutline(genSurface(), w, h);
-  const ppi = outline
-    ? Math.min(620 / (outline.maxX - outline.minX), 540 / (outline.maxY - outline.minY))
+  let ppi = outline
+    ? outline.ppi || Math.min(620 / (outline.maxX - outline.minX), 540 / (outline.maxY - outline.minY))
     : Math.min(maxW / w, maxH / h);
-  const cw = Math.max(40, Math.round(w * ppi)), ch = Math.max(40, Math.round(h * ppi));
+  // Very long pieces (banners up to 1:150): lengthen the canvas so the short side
+  // stays workable, keeping the true proportions; genAutoFit zooms it to fit.
+  const long = !outline && Math.min(w, h) * ppi < 40;
+  if (long) ppi = Math.min(40 / Math.min(w, h), 1840 / Math.max(w, h));
+  const minPx = long ? 4 : 40;
+  const cw = Math.max(minPx, Math.round(w * ppi)), ch = Math.max(minPx, Math.round(h * ppi));
   const c = rec?.constraints || { bleed_in: 0.125, safe_in: 0.125, min_dpi: 150 };
   const bleed = c.bleed_in > 0 ? Math.max(2, c.bleed_in * ppi) : 0;
   const safe = c.safe_in > 0 ? Math.max(2, Math.min(c.safe_in * ppi, Math.min(cw, ch) / 3)) : 0;
@@ -6220,6 +6305,22 @@ function genMaterialLook(rec) {
 // design sits. Screen-only: every element is a .dz-guide, which exports and
 // print files strip (rasterizeDesignPng also crops to the print area).
 // Shapes are in inches with the print area at (0,0)–(w,h).
+// When the color has a photo for this style (garment_colors image / images),
+// the front shows that photo instead, placed by APPAREL_PHOTO_FRAMES so the
+// print area sits on the chest / front panel / cuff. Front and back use one
+// scale per kind, so switching style or color keeps the design where it was.
+const APPAREL_CANVAS_PPI = { garment: 15.5, hat: 80 };
+// Fetch the other colors' photos for this style ahead, so switching color doesn't flash.
+const genPreloadedPhotos = new Set();
+function genPreloadColorPhotos(style) {
+  genColors().forEach(c => {
+    const url = genColorImage(c, style);
+    if (!url || genPreloadedPhotos.has(url)) return;
+    genPreloadedPhotos.add(url);
+    const img = new Image();
+    img.src = url;
+  });
+}
 function genOutline(surface, w, h) {
   const kind = genApparelKind();
   if (!kind || !surface) return null;
@@ -6227,6 +6328,15 @@ function genOutline(surface, w, h) {
   const cx = w / 2;
   const style = String(gen.stock || '');
   const color = genColor();
+  const fixedPpi = key === 'front' || key === 'back' ? APPAREL_CANVAS_PPI[kind] : null;
+  const href = key === 'front' ? genColorImage(color, style) : null;
+  const frame = href ? genPhotoFrame(kind, style) : null;
+  if (frame) {
+    genPreloadColorPhotos(style);
+    const pw = frame.w / frame.ppi, ph = frame.h / frame.ppi;
+    const x = w / 2 - frame.cx / frame.ppi, y = h / 2 - frame.cy / frame.ppi;
+    return { photo: { href, x, y, w: pw, h: ph }, shapes: [], ppi: fixedPpi, minX: Math.min(0, x), maxX: Math.max(w, x + pw), minY: Math.min(0, y), maxY: Math.max(h, y + ph) };
+  }
   const main = color?.hex || (kind === 'hat' ? '#f4f4f5' : '#ffffff');
   const second = color?.hex2 || main;
   const light = genIsLight(main);
@@ -6303,13 +6413,15 @@ function genOutline(surface, w, h) {
     for (let i = 1; i + 1 < seg.length; i += 2) { xs.push(seg[i]); ys.push(seg[i + 1]); }
   }));
   xs.push(0, w); ys.push(0, h);
-  return { shapes, minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  return { shapes, ppi: fixedPpi, minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
 }
 function genOutlineMarkup(outline, ppi) {
   const f = n => +(n * ppi).toFixed(1);
   const path = d => d.map(seg => seg[0] === 'A'
     ? `A${f(seg[1])} ${f(seg[2])} ${seg[3]} ${seg[4]} ${seg[5]} ${f(seg[6])} ${f(seg[7])}`
     : seg[0] + seg.slice(1).map(f).join(' ')).join(' ');
+  const p = outline.photo;
+  if (p) return `<image class="dz-guide" href="${escapeHtml(p.href)}" x="${f(p.x)}" y="${f(p.y)}" width="${f(p.w)}" height="${f(p.h)}" preserveAspectRatio="none"/>`;
   return outline.shapes.map(s => `<path class="dz-guide" d="${path(s.d)}" fill="${s.fill}" stroke="${s.stroke}" stroke-width="${s.width}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`).join('');
 }
 
@@ -6322,8 +6434,8 @@ function genAutoFit(key, w, h) {
   requestAnimationFrame(() => {
     const area = document.getElementById('card-svg')?.closest('.canvas-bg');
     if (!area || !area.clientWidth) return;
-    const fit = Math.min(1, (area.clientWidth - 110) / w, (area.clientHeight - 90) / h); // room for the zoom bar
-    setZoom(Math.max(0.25, Math.floor(fit * 100) / 100));
+    const fit = Math.min(1, (area.clientWidth - (area.clientWidth < 600 ? 150 : 110)) / w, (area.clientHeight - 90) / h); // room for the zoom bar (centred, so twice its width on phones)
+    setZoom(Math.max(0.1, Math.floor(fit * 100) / 100));
   });
 }
 
@@ -6365,6 +6477,187 @@ function genYardSignView(g, rec = genRecord()) {
   return view;
 }
 
+// ── Banners & rigid signs ──
+// Drawn from the product's data, so every banner or board product gets them:
+// the size typed in, the material (stock) picked and the finishing add-ons
+// (grommets, hems, pole pockets, round corners, holes / stand-offs). All of it
+// is screen-only (.dz-guide): print files get the design on plain white.
+// Banner vinyl: the inside of our blank-banner photos (public/designer/banner/),
+// the closest shape picked and mirrored end to end along very long banners.
+const BANNER_TEXTURES = [
+  { src: '/designer/banner/vinyl-1x1.jpg', aspect: 1 },
+  { src: '/designer/banner/vinyl-1.6x1.jpg', aspect: 1.629 },
+  { src: '/designer/banner/vinyl-2x1.jpg', aspect: 2.153 },
+  { src: '/designer/banner/vinyl-3.7x1.jpg', aspect: 3.666 },
+];
+function genIsBanner(rec = genRecord()) {
+  if (!rec || genApparelKind(rec)) return false;
+  if (String(rec.category || '') === 'banners') return true;
+  const words = `${rec.name || ''} ${String(rec.slug || '').replace(/-/g, ' ')}`;
+  return /\bbanners?\b/i.test(words) && !/stand|display|frame|pole|retractable|tabletop/i.test(words);
+}
+/** The board a rigid sign is cut from, by its material (stock) and name; null = not a board. */
+function genBoardMaterial(rec = genRecord()) {
+  if (!rec || genApparelKind(rec) || genIsBanner(rec) || genIsYardSign(rec)) return null;
+  if (/floor|window|magnet|decal|sticker|poster|label/i.test(`${rec.category || ''} ${rec.name || ''}`)) return null;
+  const stock = String(gen.stock || '').toLowerCase();
+  const words = `${stock} ${String(rec.name || '').toLowerCase()}`;
+  if (/acrylic|plexi/.test(words)) return /full white/.test(words) ? 'acrylic-white' : 'acrylic';
+  if (/dry.?erase/.test(words)) return 'white';
+  if (/alumin|acm|dibond|metal/.test(words)) return /white/.test(stock) ? 'metal-white' : 'metal';
+  if (/coroplast|corrugated/.test(words)) return 'coroplast';
+  if (/pvc|sintra|foam|gator|styrene|eco ?board/.test(words)) return /black/.test(stock) ? 'black' : 'white';
+  return null;
+}
+/** The add-ons chosen on the current price line (not "No …" / "None"). */
+function genChosenAddons() {
+  const line = pxPickLine(genMatrix(), genLineConfig());
+  if (!line || typeof line !== 'object') return [];
+  return Object.entries(gen.addons || {})
+    .map(([group, key]) => line.addons.find(a => a.group === group && a.key === key))
+    .filter(a => a && !/^(no|none)\b/i.test(String(a.label).trim()));
+}
+/** Which edges an option covers: "All 4 Sides" → trbl, "Top & Bottom Only" → tb… */
+function genEdgeSides(label) {
+  const L = String(label || '').toLowerCase();
+  if (/all\s*(4|four)\s*sides|all sides/.test(L)) return 'trbl';
+  if (/top\s*(&|and)\s*bottom/.test(L)) return 'tb';
+  if (/left\s*(&|and)\s*right/.test(L)) return 'lr';
+  if (/top only/.test(L)) return 't';
+  return '';
+}
+const genInchesIn = s => { const m = /(\d+)\s*\/\s*(\d+)|(\d+(?:\.\d+)?)\s*(?:in\b|"|”|-?inch)/i.exec(String(s || '')); return m ? (m[1] ? Number(m[1]) / Number(m[2]) : Number(m[3])) : null; };
+/** Grommet / hole / stand-off centres in inches from the top-left: "Corners Only", "Top Corners Only", "Every 2 ft.", "4 Corners & Center Top and Bottom"… */
+function genHardwarePoints(label, w, h, inset) {
+  const L = String(label || '').toLowerCase();
+  const pts = [];
+  const add = (x, y) => { if (!pts.some(p => Math.abs(p[0] - x) < 0.01 && Math.abs(p[1] - y) < 0.01)) pts.push([x, y]); };
+  const along = (len, step) => { const span = Math.max(0, len - 2 * inset); const n = Math.max(1, Math.round(span / step)); return Array.from({ length: n + 1 }, (_, i) => inset + (span * i) / n); };
+  const every = /every\s*(\d+(?:\.\d+)?)\s*(ft|foot|feet|in|"|”)/.exec(L);
+  if (every) {
+    const step = Math.max(2, Number(every[1]) * (/^f/.test(every[2]) ? 12 : 1));
+    const sides = genEdgeSides(L) || 'trbl';
+    along(w, step).forEach(x => { if (sides.includes('t')) add(x, inset); if (sides.includes('b')) add(x, h - inset); });
+    along(h, step).forEach(y => { if (sides.includes('l')) add(inset, y); if (sides.includes('r')) add(w - inset, y); });
+    return pts;
+  }
+  if (/top corners/.test(L)) { add(inset, inset); add(w - inset, inset); }
+  else if (/corner/.test(L)) [[inset, inset], [w - inset, inset], [inset, h - inset], [w - inset, h - inset]].forEach(p => add(p[0], p[1]));
+  if (/center top/.test(L)) { add(w / 2, inset); add(w / 2, h - inset); }
+  return pts;
+}
+/** Grommets (banner metal rings), drilled holes and stand-off caps for the chosen add-ons. */
+function genHardwareMarkup(g, addons) {
+  const { w, h, ppi, cw, ch } = g;
+  let out = '';
+  addons.forEach(a => {
+    if (!/grommet|hole|stand.?off|drill|d.?ring/i.test(`${a.group} ${a.label}`)) return;
+    const kind = /stand.?off/i.test(a.label) ? 'standoff' : /hole|drill/i.test(`${a.group} ${a.label}`) ? 'hole' : 'grommet';
+    const rIn = kind === 'standoff' ? 0.375 : kind === 'hole' ? 0.125 : 0.4; // a #2 grommet is about 0.8" across
+    const r = Math.max(kind === 'hole' ? 1.6 : 3.2, Math.min(rIn * ppi, Math.min(cw, ch) / 7));
+    const inset = Math.max(kind === 'standoff' ? 1 : 0.75, (r + 2) / ppi);
+    genHardwarePoints(/d.?ring/i.test(a.group) ? `${a.label} corners` : a.label, w, h, inset).forEach(([x, y]) => {
+      const cx = +(x * ppi).toFixed(1), cy = +(y * ppi).toFixed(1);
+      if (kind === 'hole') out += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#c9cdd2" stroke="rgba(0,0,0,.35)" stroke-width=".6"/>`;
+      else if (kind === 'standoff') out += `<circle cx="${cx + 0.8}" cy="${cy + 1.2}" r="${r}" fill="rgba(0,0,0,.18)"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#gen-hw-metal)" stroke="rgba(0,0,0,.3)" stroke-width=".6"/><circle cx="${cx}" cy="${cy}" r="${(r * 0.62).toFixed(2)}" fill="none" stroke="rgba(255,255,255,.7)" stroke-width=".6"/>`;
+      else out += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#gen-hw-metal)" stroke="rgba(0,0,0,.4)" stroke-width=".6"/><circle cx="${cx}" cy="${cy}" r="${(r * 0.5).toFixed(2)}" fill="#c9cdd2" stroke="rgba(0,0,0,.45)" stroke-width=".6"/>`;
+    });
+  });
+  return out ? `<defs><radialGradient id="gen-hw-metal" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#fbfbfb"/><stop offset=".5" stop-color="#c3c7cc"/><stop offset="1" stop-color="#7f848b"/></radialGradient></defs>${out}` : '';
+}
+function genBannerView(g, rec = genRecord()) {
+  if (!genIsBanner(rec) || g.outline || (g.shape && g.shape !== 'rect')) return null;
+  const { cw, ch, ppi } = g;
+  const mesh = /mesh/i.test(`${gen.stock || ''} ${rec.name || ''}`);
+  const addons = genChosenAddons();
+  // Vinyl photo: the closest-shaped blank, copies mirrored end to end along long banners.
+  const land = cw >= ch, L = land ? cw : ch, S = land ? ch : cw, A = L / S;
+  const tex = BANNER_TEXTURES.reduce((b, t) => Math.abs(Math.log(t.aspect / A)) < Math.abs(Math.log(b.aspect / A)) ? t : b);
+  const n = Math.max(1, Math.round(A / tex.aspect));
+  const seg = L / n;
+  const tiles = Array.from({ length: n }, (_, i) => i % 2
+    ? `<image href="${tex.src}" x="${-(i + 1) * seg}" y="0" width="${seg}" height="${S}" preserveAspectRatio="none" transform="scale(-1 1)"/>`
+    : `<image href="${tex.src}" x="${i * seg}" y="0" width="${seg + (i < n - 1 ? 0.5 : 0)}" height="${S}" preserveAspectRatio="none"/>`).join('');
+  const photo = `<g${land ? '' : ` transform="translate(${cw} 0) rotate(90)"`}>${tiles}</g>`;
+  const meshDefs = mesh ? `<pattern id="gen-mesh" width="3" height="3" patternUnits="userSpaceOnUse"><rect x=".8" y=".8" width="1.4" height="1.4" fill="rgba(70,78,88,.32)"/></pattern>` : '';
+  // Hems, rope / velcro hems and pole pockets: a folded band with a stitch line.
+  const bands = {};
+  addons.forEach(a => {
+    const sides = genEdgeSides(a.label);
+    if (!sides) return;
+    const pocket = /pole|pocket/i.test(a.group);
+    if (!pocket && !/hem|rope|velcro/i.test(`${a.group} ${a.label}`)) return;
+    const inches = pocket ? (genInchesIn(a.label) || 3) : 1;
+    sides.split('').forEach(s => { bands[s] = Math.max(bands[s] || 0, inches); });
+  });
+  let hems = '';
+  Object.entries(bands).forEach(([s, inches]) => {
+    const t = Math.max(2.5, Math.min(inches * ppi, Math.min(cw, ch) / 4));
+    const st = inches > 1 ? t : t * 0.7; // hems are stitched just inside the fold, pockets at their edge
+    const rect = { t: [0, 0, cw, t], b: [0, ch - t, cw, t], l: [0, 0, t, ch], r: [cw - t, 0, t, ch] }[s];
+    const line = { t: [0, st, cw, st], b: [0, ch - st, cw, ch - st], l: [st, 0, st, ch], r: [cw - st, 0, cw - st, ch] }[s];
+    hems += `<rect x="${rect[0]}" y="${rect[1]}" width="${rect[2]}" height="${rect[3]}" fill="rgba(0,0,0,${inches > 1 ? '.07' : '.05'})"/><line x1="${line[0]}" y1="${line[1]}" x2="${line[2]}" y2="${line[3]}" stroke="rgba(0,0,0,.4)" stroke-width=".7" stroke-dasharray="2.5 1.6"/>`;
+  });
+  return {
+    fill: '#ffffff',
+    dark: false,
+    edge: '#d4d4d4',
+    under: '',
+    // Over the artwork (so it shows on full-bleed designs too): the vinyl's folds as a multiply
+    // (gen-bn-shade turns the photo's greys into black of matching transparency), mesh holes,
+    // hems and pockets, then grommets.
+    over: `<g class="dz-guide" pointer-events="none" clip-path="url(#gen-clip)"><defs><filter id="gen-bn-shade" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -1 0 0 0 1"/></filter>${meshDefs}</defs><g filter="url(#gen-bn-shade)" opacity="${mesh ? '.6' : '.85'}">${photo}</g>${mesh ? `<rect width="${cw}" height="${ch}" fill="url(#gen-mesh)"/>` : ''}${hems}</g><g class="dz-guide" pointer-events="none">${genHardwareMarkup(g, addons)}</g>`,
+  };
+}
+function genBoardView(g, rec = genRecord()) {
+  const mat = genBoardMaterial(rec);
+  if (!mat || g.outline) return null;
+  const { cw, ch, ppi } = g;
+  const addons = genChosenAddons();
+  // Round corners: "1” Round Corners: Yes", "Round Corners: 1/4""…
+  const corner = addons.find(a => /corner/i.test(a.group) && !/grommet|hole|stand|ring/i.test(a.group));
+  const rIn = corner ? (genInchesIn(corner.label) ?? genInchesIn(corner.group) ?? 0.25) : 0;
+  const r = rIn > 0 && (!g.shape || g.shape === 'rect') ? Math.min(rIn * ppi, Math.min(cw, ch) / 2) : 0;
+  const d = r > 0 ? `M${r},0 H${cw - r} A${r},${r} 0 0 1 ${cw},${r} V${ch - r} A${r},${r} 0 0 1 ${cw - r},${ch} H${r} A${r},${r} 0 0 1 0,${ch - r} V${r} A${r},${r} 0 0 1 ${r},0 Z` : null;
+  const path = d || genShapePath(g.shape, cw, ch);
+  const clear = mat === 'acrylic';
+  const thick = clear || mat === 'acrylic-white' ? 3 : 1.6; // the board's edge, offset down-right
+  const edgeFill = { white: '#c9c9c6', black: '#050505', coroplast: '#c4c4c4', metal: '#8f959b', 'metal-white': '#a3a8ae', acrylic: 'rgba(120,165,180,.45)', 'acrylic-white': 'rgba(120,165,180,.5)' }[mat];
+  const grad = (id, stops, x2 = '100%', y2 = '100%') => `<linearGradient id="${id}" x1="0%" y1="0%" x2="${x2}" y2="${y2}">${stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join('')}</linearGradient>`;
+  const glare = `<linearGradient id="gen-bd-glare" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".38" stop-color="#fff" stop-opacity="0"/><stop offset=".46" stop-color="#fff" stop-opacity=".55"/><stop offset=".54" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`;
+  let defs = '', face = '';
+  if (mat === 'coroplast') face = `<image href="${YARD_SIGN.board.white}" x="0" y="0" width="${cw}" height="${ch}" preserveAspectRatio="none"/>`;
+  else if (mat === 'metal') {
+    defs = grad('gen-bd-face', [[0, '#dfe2e5'], [0.35, '#f5f6f7'], [0.62, '#c6cace'], [1, '#e8eaec']])
+      + `<filter id="gen-bd-brush" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.004 0.9" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .38  0 0 0 0 .40  0 0 0 0 .43  .9 0 0 0 -.25"/></filter>`;
+    face = `<rect width="${cw}" height="${ch}" fill="url(#gen-bd-face)"/><rect width="${cw}" height="${ch}" filter="url(#gen-bd-brush)" opacity=".55"/>`;
+  } else if (mat === 'metal-white') {
+    defs = grad('gen-bd-face', [[0, '#ffffff'], [0.5, '#f4f5f6'], [1, '#e9ebed']]);
+    face = `<rect width="${cw}" height="${ch}" fill="url(#gen-bd-face)"/>`;
+  } else if (mat === 'black') {
+    defs = grad('gen-bd-face', [[0, '#2b2b2e'], [1, '#141416']]);
+    face = `<rect width="${cw}" height="${ch}" fill="url(#gen-bd-face)"/>`;
+  } else if (clear) {
+    defs = grad('gen-bd-face', [[0, 'rgba(236,246,249,.7)'], [1, 'rgba(214,232,238,.55)']]) + glare;
+    face = `<rect width="${cw}" height="${ch}" fill="url(#gen-bd-face)"/><rect width="${cw}" height="${ch}" fill="url(#gen-bd-glare)"/>`;
+  } else {
+    defs = grad('gen-bd-face', [[0, '#ffffff'], [1, '#f1f1ef']]) + (mat === 'acrylic-white' ? glare : '');
+    face = `<rect width="${cw}" height="${ch}" fill="url(#gen-bd-face)"/>`;
+  }
+  const shiny = clear || mat === 'acrylic-white' || mat === 'metal';
+  if (shiny && !defs.includes('gen-bd-glare')) defs += glare;
+  return {
+    d,
+    fill: clear || mat === 'metal' ? 'none' : mat === 'black' ? '#1d1d1f' : '#ffffff',
+    dark: mat === 'black',
+    edge: clear ? 'rgba(255,255,255,.95)' : mat === 'metal' ? '#9aa0a6' : '#d0d0d0',
+    back: `<path class="dz-guide" d="${path}" transform="translate(${thick * 0.8} ${thick})" fill="${edgeFill}"/>`,
+    under: `<g class="dz-guide" clip-path="url(#gen-clip)"><defs>${defs}</defs>${face}</g>`,
+    // Acrylic and metal catch the light over the print; then holes, stand-offs and grommets.
+    over: `<g class="dz-guide" pointer-events="none">${shiny ? `<path d="${path}" fill="url(#gen-bd-glare)" opacity="${clear || mat === 'acrylic-white' ? '.55' : '.3'}"/>` : ''}${clear ? `<path d="${path}" fill="none" stroke="rgba(110,150,165,.55)" stroke-width="1.2"/>` : ''}${genHardwareMarkup(g, addons)}</g>`,
+  };
+}
+
 function getGenericPrintArea() {
   const g = genGeometry();
   return { ox: 0, oy: 0, ix: 0, iy: 0, iw: g.cw, ih: g.ch };
@@ -6373,9 +6666,10 @@ function buildGenericSVG(surface = genSurface()) {
   const rec = genRecord();
   const g = genGeometry();
   const { cw, ch, bleed, safe, pad } = g;
-  const d = genShapePath(g.shape, cw, ch);
   const look = genMaterialLook(rec);
   const ys = genYardSignView(g, rec);
+  const sv = ys ? null : genBannerView(g, rec) || genBoardView(g, rec); // banners & rigid signs
+  const d = sv?.d || genShapePath(g.shape, cw, ch);
   const svgEl = document.getElementById('card-svg');
   // Apparel: the garment around the print area widens the view box (yard signs: the stake lengthens it).
   const o = g.outline;
@@ -6396,16 +6690,17 @@ function buildGenericSVG(surface = genSurface()) {
     ${o ? genOutlineMarkup(o, g.ppi) : ''}
     ${ys?.stake ? `<image class="dz-guide" href="${YARD_SIGN.stake}" x="${ys.stake.x}" y="${ys.stake.y}" width="${ys.stake.w}" height="${ys.stake.h}" preserveAspectRatio="none"/>` : ''}
     ${bleed ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, bleed)}" fill="#ffd7d7" opacity=".28"/>` : ''}
-    ${o ? `<path class="dz-guide" d="${d}" fill="#3b82f6" fill-opacity=".04" stroke="#60a5fa" stroke-width="1" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>` : `<path d="${d}" fill="${ys ? ys.fill : look.fill}"/>`}
-    ${ys ? `<image class="dz-guide" href="${ys.board}" x="0" y="0" width="${cw}" height="${ch}" preserveAspectRatio="none" clip-path="url(#gen-clip)"/>` : look.defs.includes('gen-tex') ? `<path d="${d}" fill="url(#gen-tex)"/>` : ''}
+    ${o ? `<path class="dz-guide" d="${d}" fill="#3b82f6" fill-opacity=".04" stroke="#60a5fa" stroke-width="1" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>` : `${sv?.back || ''}<path d="${d}" fill="${ys ? ys.fill : sv ? sv.fill : look.fill}"/>`}
+    ${ys ? `<image class="dz-guide" href="${ys.board}" x="0" y="0" width="${cw}" height="${ch}" preserveAspectRatio="none" clip-path="url(#gen-clip)"/>` : sv ? sv.under : look.defs.includes('gen-tex') ? `<path d="${d}" fill="url(#gen-tex)"/>` : ''}
     ${bleed ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, bleed)}" fill="none" stroke="#ff9999" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" opacity=".7"/>` : ''}
     ${safe ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, -safe)}" fill="none" stroke="#93c5fd" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" opacity=".8"/>` : ''}
     <g id="canvas-design" clip-path="url(#${bleed ? 'gen-clip-bleed' : 'gen-clip'})"></g>
     <g id="gen-placeholder">
-      <text x="${cw / 2}" y="${ch / 2 - 8}" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(10, Math.min(16, cw * .065))}" fill="${ys?.dark ? '#8a8a8a' : '#b0b0b0'}" font-weight="500">Add your design</text>
-      <text x="${cw / 2}" y="${ch / 2 + 12}" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(8, Math.min(12, cw * .04))}" fill="${ys?.dark ? '#6f6f6f' : '#c8c8c8'}">${escapeHtml(sub)}</text>
+      <text x="${cw / 2}" y="${ch / 2 - 8}" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(10, Math.min(16, cw * .065))}" fill="${(ys || sv)?.dark ? '#8a8a8a' : '#b0b0b0'}" font-weight="500">Add your design</text>
+      <text x="${cw / 2}" y="${ch / 2 + 12}" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(8, Math.min(12, cw * .04))}" fill="${(ys || sv)?.dark ? '#6f6f6f' : '#c8c8c8'}">${escapeHtml(sub)}</text>
     </g>
-    ${o ? '' : `<path class="dz-guide" d="${d}" fill="none" stroke="${ys?.dark ? '#0a0a0a' : '#d0d0d0'}" stroke-width="1"/>`}`;
+    ${sv?.over || ''}
+    ${o ? '' : `<path class="dz-guide" d="${d}" fill="none" stroke="${(ys || sv)?.dark ? '#0a0a0a' : sv?.edge || '#d0d0d0'}" stroke-width="1"/>`}`;
   updateSizeLabel();
   genAutoFit(`${rec?.id}:${surface?.key}:${vbW}x${vbH}`, vbW, vbH);
 }
@@ -6798,7 +7093,8 @@ async function designerAddLegacyToCart(key, item) {
 function designerMockupSpec() {
   if (isGeneric(currentProduct)) {
     const d = genDims();
-    return { size: { width: d.w, height: d.h }, material: gen.stock || null, summary: genSummary() };
+    // Apparel: the photo of the chosen color is the product reference (else products.mockup_base_image_url).
+    return { size: { width: d.w, height: d.h }, material: gen.stock || null, summary: genSummary(), photo: genApparelKind() ? genColorImage() : null };
   }
   const sel = legacySelection(currentProduct);
   return {
@@ -6821,6 +7117,9 @@ async function initDesignerCatalog() {
     activeProductRecord = rec;
     if (!key) { genStart(rec, genUrlConfig()); return; }
     if (currentProduct !== key) { selectProduct(key); return; }
+  } else if (LEGACY_GENERIC_SLUG[currentProduct]) { // ?key=bn / rs
+    genAdoptLegacyDraft();
+    if (isGeneric(currentProduct)) { genStart(genRecord()); return; }
   }
   if (currentTool === 'swap') setTool('swap');
 }
@@ -7911,7 +8210,7 @@ async function generateMockup() {
     const res = await fetch('/api/designer/mockup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ product_id: rec.id, design_draft_id: draftId, scene: mockupState.scene, design_png: png, size: spec.size, material: spec.material, summary: spec.summary }),
+      body: JSON.stringify({ product_id: rec.id, design_draft_id: draftId, scene: mockupState.scene, design_png: png, size: spec.size, material: spec.material, summary: spec.summary, base_image_url: spec.photo || null }),
       signal: ctrl.signal
     });
     const payload = await res.json().catch(() => ({}));

@@ -34,8 +34,8 @@ export type HomeProduct = {
 
 /** Tiles, in order. `cover`: the product whose photo the tile uses (first that's live). */
 const TILES: { key: string; title: string; categories: string[]; detail: string; href: string; cover: string[] }[] = [
-  { key: "signs", title: "Signs", categories: ["rigid-signs", "signage", "real-estate", "yard-signs"], detail: "Acrylic · Aluminum · Coroplast", href: "/shop?category=signage", cover: ["a-frame-signs", "yard-signs", "aluminum-composite-signs"] },
-  { key: "banners", title: "Banners", categories: ["banners", "banner-stands"], detail: "Vinyl · Mesh · Fabric · Retractable", href: "/shop?category=banners", cover: ["vinyl-banners", "mesh-banners", "13oz-banners"] },
+  { key: "signs", title: "Signs", categories: ["rigid-signs", "signage", "real-estate", "yard-signs"], detail: "Acrylic · Aluminum · Coroplast", href: "/shop?category=signage", cover: ["yard-signs", "a-frame-signs", "aluminum-composite-signs"] },
+  { key: "banners", title: "Banners", categories: ["banners", "banner-stands"], detail: "Vinyl · Mesh · Fabric · Retractable", href: "/shop?category=banners", cover: ["vinyl-banners", "banners", "mesh-banners"] },
   { key: "cards", title: "Business Cards", categories: ["print"], detail: "Standard · Die-cut · Ultra thick", href: "/shop?category=print", cover: ["business-cards", "die-cut-business-cards"] },
   { key: "flags", title: "Flags", categories: ["flags"], detail: "Feather · Teardrop", href: "/shop?category=flags", cover: ["flags", "teardrop-flags"] },
   { key: "displays", title: "Displays & Tents", categories: ["displays", "tents", "table-covers"], detail: "Event tents · Tabletop · Fabric", href: "/shop?category=displays", cover: ["retractable-banner-stands", "event-tents", "tension-fabric-display"] },

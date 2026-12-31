@@ -8,9 +8,12 @@ import type { TabProps } from "./types";
 // Shirt / hat colors (products.attributes.garment_colors; lib/products/garment-colors.ts).
 // Lives inside the Advanced "attributes" JSON, so this edits that text: other
 // keys in it are kept. Customers see these as swatches on the product page and
-// in the designer; checkout only accepts a listed color.
+// in the designer; checkout only accepts a listed color. Fields this table
+// doesn't edit (the color's photos: image / images per style) ride along in
+// `extra` and are written back unchanged.
 
-type ColorRow = { id: string; name: string; hex: string; hex2: string; styles: string };
+type ColorRow = { id: string; name: string; hex: string; hex2: string; styles: string; extra: Record<string, unknown> };
+const EDITED = new Set(["name", "hex", "hex2", "styles"]);
 
 const HEX = /^#[0-9a-f]{6}$/i;
 // Position-based ids: rows are re-read from the JSON on every keystroke, so ids must not change.
@@ -37,12 +40,21 @@ function toRows(attrs: Record<string, unknown>): ColorRow[] {
       hex: typeof o.hex === "string" ? o.hex : "",
       hex2: typeof o.hex2 === "string" ? o.hex2 : "",
       styles: Array.isArray(o.styles) ? o.styles.filter((s) => typeof s === "string").join(", ") : "",
+      extra: Object.fromEntries(Object.entries(o).filter(([k]) => !EDITED.has(k))),
     };
   });
 }
 
+/** The color's photos (garment-colors.ts image / images), for the preview. */
+function rowPhotos(r: ColorRow): string[] {
+  const own = typeof r.extra.image === "string" ? [r.extra.image] : [];
+  const map = r.extra.images && typeof r.extra.images === "object" && !Array.isArray(r.extra.images) ? Object.values(r.extra.images as Record<string, unknown>) : [];
+  return [...new Set([...own, ...map].filter((u): u is string => typeof u === "string" && u.startsWith("https://")))];
+}
+
 function fromRows(rows: ColorRow[]) {
   return rows.map((r) => ({
+    ...r.extra,
     name: r.name.trim(),
     hex: r.hex.trim(),
     ...(r.hex2.trim() ? { hex2: r.hex2.trim() } : {}),
@@ -67,7 +79,7 @@ export function GarmentColorsSection({ form, update, openTab }: Pick<TabProps, "
   return (
     <Section
       title="Garment colors"
-      description="Shirt or hat colors customers pick from (swatches on the product page and in the designer). Colors don't change the price. Second color = two-tone (e.g. trucker mesh). Styles limits a color to some garments / hat styles; leave blank for all."
+      description="Shirt or hat colors customers pick from (swatches on the product page and in the designer). Colors don't change the price. Second color = two-tone (e.g. trucker mesh). Styles limits a color to some garments / hat styles; leave blank for all. Photos of each color (image / images per style) are set in Advanced → attributes and kept when you edit here."
     >
       {!attrs ? (
         <p className="text-xs text-destructive">
@@ -85,22 +97,26 @@ export function GarmentColorsSection({ form, update, openTab }: Pick<TabProps, "
               { key: "hex2", label: "Second color", placeholder: "optional", className: "sm:col-span-2" },
               { key: "styles", label: "Only for styles", placeholder: "e.g. Trucker (Mesh Back)", className: "sm:col-span-5" },
             ]}
-            blank={() => ({ id: rowId(rows.length), name: "", hex: "#ffffff", hex2: "", styles: "" })}
+            blank={() => ({ id: rowId(rows.length), name: "", hex: "#ffffff", hex2: "", styles: "", extra: {} })}
             addLabel="Add color"
             empty="No colors yet. Customers won't be asked to pick one."
             itemName="Color"
           />
           {rows.length > 0 && (
             <div className="flex flex-wrap gap-2" aria-label="Color preview">
-              {rows.map((r) => (
-                <span key={r.id} title={r.name} className="inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-xs">
+              {rows.map((r) => {
+                const photos = rowPhotos(r);
+                return (
+                <span key={r.id} title={photos.length ? `${r.name} · ${photos.length} photo${photos.length === 1 ? "" : "s"}` : r.name} className="inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-xs">
+                  {photos[0] && <img src={photos[0]} alt="" className="h-6 w-6 rounded bg-muted object-contain" />}
                   <span
                     className="h-4 w-4 rounded-full border"
                     style={{ background: HEX.test(r.hex2.trim()) ? `linear-gradient(135deg, ${r.hex} 50%, ${r.hex2} 50%)` : HEX.test(r.hex.trim()) ? r.hex : "transparent" }}
                   />
                   {r.name || "Unnamed"}
                 </span>
-              ))}
+                );
+              })}
             </div>
           )}
           {invalid.length > 0 && (

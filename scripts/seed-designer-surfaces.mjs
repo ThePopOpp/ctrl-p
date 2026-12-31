@@ -4,7 +4,8 @@
 // For every product whose slug the designer already knows (the legacy keys
 // hat/bc/wa/bn/rs/af/fl/po/bb), sets:
 //   customizer_enabled = true
-//   designer_key       = the legacy key (keeps the bespoke designer flow)
+//   designer_key       = the legacy key (keeps the bespoke designer flow), or
+//                        "generic" for banners, banner stands, rigid and yard signs
 //   designer_surfaces  = print areas in inches, from designer.html's size tables
 //   designer_constraints = { bleed_in, safe_in, min_dpi }
 // Products that already have surfaces (e.g. from the 4over import) are skipped
@@ -26,7 +27,9 @@ if (!SB_URL || !SB_KEY) throw new Error("NEXT_PUBLIC_SUPABASE_URL and SUPABASE_S
 
 const headers = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, "Content-Type": "application/json" };
 
-// Same slug map as designer.html's fallback SLUG_TO_PRODUCT.
+// Slug → the legacy template whose sizes seed the surfaces (designer.html's old
+// SLUG_TO_PRODUCT). Banners, banner stands, rigid signs and yard signs now run
+// on the generic designer, so they get designer_key "generic" (GENERIC_SLUGS).
 const SLUG_TO_KEY = {
   "a-frame-signs": "af", "a-frame": "af",
   "banners": "bn", "vinyl-banners": "bn", "mesh-banners": "bn",
@@ -41,6 +44,11 @@ const SLUG_TO_KEY = {
   "posters": "po", "poster-printing": "po", "flyers": "po",
   "tundra-bike-bottle": "bb", "bike-bottle": "bb", "aluminum-bike-bottle": "bb",
 };
+const GENERIC_SLUGS = new Set([
+  "banners", "vinyl-banners", "mesh-banners", "step-repeat-banner", "retractable-banner-stands",
+  "tension-fabric-display", "x-stand-banner", "tabletop-display", "pop-up-display", "pole-banner-set",
+  "rigid-signs", "yard-signs", "foam-board-signs",
+]);
 
 const surface = (key, label, width, height, extra = {}) => ({ key, label, width, height, unit: "in", shape: "rect", ...extra });
 const SMALL = { bleed_in: 0.125, safe_in: 0.125, min_dpi: 300 };
@@ -99,7 +107,7 @@ for (const p of base.body) {
   plan.push({
     product: p,
     current_key: keyById.get(p.id) ?? null,
-    update: { customizer_enabled: true, designer_key: key, designer_surfaces: def.surfaces, designer_constraints: def.constraints },
+    update: { customizer_enabled: true, designer_key: GENERIC_SLUGS.has(p.slug) ? "generic" : key, designer_surfaces: def.surfaces, designer_constraints: def.constraints },
   });
 }
 

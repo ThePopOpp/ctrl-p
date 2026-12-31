@@ -11,14 +11,14 @@ import { ReviewsSection, StarRow, reviewCountText } from "@/components/reviews/r
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ProductConfigurator, type PackOption } from "@/components/shop/configurator/product-configurator";
+import { ProductConfigurator, type ApparelPreview, type PackOption } from "@/components/shop/configurator/product-configurator";
+import { ProductGallery } from "@/components/shop/product-gallery";
 import { QuoteRequestForm } from "@/components/shop/quote-request-form";
 import { isQuoteOnly } from "@/lib/products/quote-only";
 import { garmentColors } from "@/lib/products/garment-colors";
 import { readPrintAreas, readPrintConstraints } from "@/components/shop/configurator/options";
 import { addonGroups, colorspecLabel, parseSizeInches, printGuides, uniq } from "@/components/shop/configurator/options";
 import { categoryLabel } from "@/components/shop/shop-categories";
-import { cn } from "@/lib/utils";
 
 // ─── Types ────────────────────────────────────────────────
 type Product = {
@@ -159,7 +159,8 @@ function ProductDetailContent({ slug, reviews }: { slug: string; reviews: Review
   const [related, setRelated] = useState<RelatedProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [activeImg, setActiveImg] = useState(0);
+  // Apparel: the configurator's color / style / artwork choice, shown in the gallery.
+  const [apparelPreview, setApparelPreview] = useState<ApparelPreview | null>(null);
 
   useEffect(() => {
     fetch(`/api/products?slug=${encodeURIComponent(slug)}`)
@@ -276,40 +277,7 @@ function ProductDetailContent({ slug, reviews }: { slug: string; reviews: Review
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)]">
           {/* ── Left: gallery, pinned beside the order form on large screens ── */}
           <div className="min-w-0 space-y-6 lg:sticky lg:top-24 lg:self-start">
-            <div className="flex gap-3">
-              {images.length > 1 && (
-                <div className="hidden shrink-0 flex-col gap-2 sm:flex">
-                  {images.slice(0, 6).map((img, i) => (
-                    <button key={i} type="button" onClick={() => setActiveImg(i)} aria-label={`Show image ${i + 1}`}
-                      className={cn("h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 transition-colors", activeImg === i ? "border-zinc-900 dark:border-zinc-100" : "border-zinc-200 opacity-60 hover:opacity-100 dark:border-zinc-700")}>
-                      <img src={img} alt="" className="h-full w-full object-cover" />
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="relative flex-1">
-                {product.featured && (
-                  <span className="absolute left-3 top-3 z-10 inline-flex items-center rounded-full bg-emerald-500 px-2.5 py-0.5 text-xs font-semibold text-white">Best Seller</span>
-                )}
-                <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-xl border bg-zinc-50 dark:bg-zinc-900">
-                  {images.length ? (
-                    <img src={images[activeImg] ?? images[0]} alt={product.name} className="h-full w-full object-cover" />
-                  ) : (
-                    <svg className="h-16 w-16 text-muted-foreground/30" fill="none" stroke="currentColor" strokeWidth={1.5} viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M9 21V9" /></svg>
-                  )}
-                </div>
-                {images.length > 1 && (
-                  <div className="mt-2 flex gap-2 overflow-x-auto sm:hidden">
-                    {images.slice(0, 6).map((img, i) => (
-                      <button key={i} type="button" onClick={() => setActiveImg(i)} aria-label={`Show image ${i + 1}`}
-                        className={cn("h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2", activeImg === i ? "border-zinc-900 dark:border-zinc-100" : "border-zinc-200 dark:border-zinc-700")}>
-                        <img src={img} alt="" className="h-full w-full object-cover" />
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
+            <ProductGallery images={images} name={product.name} featured={product.featured} preview={apparelPreview} />
 
           </div>
 
@@ -351,6 +319,7 @@ function ProductDetailContent({ slug, reviews }: { slug: string; reviews: Review
               }}
               matrix={m}
               packs={packs}
+              onPreview={setApparelPreview}
             />
             )}
 

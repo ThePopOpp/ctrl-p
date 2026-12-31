@@ -5,7 +5,8 @@ import { ArrowLeft, ArrowRight, Check, Clock, ExternalLink, Minus, Palette, Plus
 
 import { useCart, type CartArtworkRef } from "@/lib/cart/cart-context";
 import { cleanSizeQty, garmentSizes, quoteProductPrice, type PriceConfig, type PriceQuote, type RetailMatrix } from "@/lib/pricing/product-price";
-import { colorLabel, colorsForStyle, resolveColor, type GarmentColor } from "@/lib/products/garment-colors";
+import { styleFrontArea } from "@/lib/products/apparel-photos";
+import { colorImage, colorLabel, colorsForStyle, resolveColor, type GarmentColor } from "@/lib/products/garment-colors";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -72,6 +73,19 @@ export type ConfiguratorProduct = {
   /** Print areas in inches (products.designer_surfaces) and their bleed / safe margins. */
   printAreas?: PrintAreaSurface[];
   printConstraints?: { bleed: number; safe: number } | null;
+};
+
+/**
+ * Apparel: what the product photo gallery should show for the current choice —
+ * the chosen color's photo for this style (null: the normal gallery) and the
+ * customer's front artwork to place on it (an uploaded image, if any).
+ */
+export type ApparelPreview = {
+  kind: "hat" | "garment";
+  style: string | null;
+  photo: string | null;
+  artwork: string | null;
+  area: { w: number; h: number } | null;
 };
 
 /** Business-card style quantity packs (retail pack totals from /api/products/options). */
@@ -145,7 +159,13 @@ async function uploadArtwork(file: File, token: string): Promise<{ id: string; f
   return { id: done.artwork_file.id, filename: done.artwork_file.filename };
 }
 
-export function ProductConfigurator({ product, matrix, packs }: { product: ConfiguratorProduct; matrix: RetailMatrix; packs: PackOption[] }) {
+export function ProductConfigurator({ product, matrix, packs, onPreview }: {
+  product: ConfiguratorProduct;
+  matrix: RetailMatrix;
+  packs: PackOption[];
+  /** Apparel: called when the color / style / front artwork shown in the gallery should change. */
+  onPreview?: (preview: ApparelPreview | null) => void;
+}) {
   const { addItem } = useCart();
   const saved = useMemo(() => readDraft(product.slug), [product.slug]);
 
@@ -312,8 +332,10 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
 
   // Apparel prints in a fixed area (12×14 front on a tee); other products use their size.
   const kind = apparelKind(product.category, product.name);
+  // A style can have its own front area (beanie: the front cuff, 4.5×2).
+  const styleFront = (side: ArtworkSide) => (side === "front" ? styleFrontArea(kind, spec.resolved.stock) : null);
   const sideSize = (side: ArtworkSide) =>
-    kind ? printArea(product.printAreas ?? [], side, kind) ?? printSize : printSize ?? printArea(product.printAreas ?? [], side, null);
+    kind ? styleFront(side) ?? printArea(product.printAreas ?? [], side, kind) ?? printSize : printSize ?? printArea(product.printAreas ?? [], side, null);
   const sideGuides = kind ? product.printConstraints ?? undefined : undefined;
 
   const shippingOpts = shippingChoices(subtotal);
@@ -332,6 +354,19 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
   const artworkMode: "upload" | "later" | "design" | "hire" | null =
     allUploaded ? "upload" : uploadLater ? "later" : altMode;
   const step3Ok = !!artworkMode && !anyUploading;
+
+  // Apparel: the gallery shows the chosen color in this style, with the front artwork on it.
+  const front = slots.front;
+  const frontArt = front.status !== "idle" && front.status !== "error" ? front.previewUrl : null;
+  const frontArea = kind ? sideSize("front") : null;
+  const previewPhoto = kind ? colorImage(garment, spec.resolved.stock) : null;
+  const previewStyle = spec.resolved.stock ?? null;
+  const areaW = frontArea?.w ?? null;
+  const areaH = frontArea?.h ?? null;
+  useEffect(() => {
+    if (!onPreview) return;
+    onPreview(kind ? { kind, style: previewStyle, photo: previewPhoto, artwork: frontArt, area: areaW && areaH ? { w: areaW, h: areaH } : null } : null);
+  }, [onPreview, kind, previewStyle, previewPhoto, frontArt, areaW, areaH]);
 
   async function handleFile(side: ArtworkSide, file: File) {
     const previewUrl = isPreviewable(file) ? URL.createObjectURL(file) : null;
@@ -439,7 +474,7 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
       name: product.name,
       sku: product.sku,
       unit_price: Number((quote.total / qty).toFixed(2)),
-      image: product.image,
+      image: previewPhoto ?? product.image, // apparel: the chosen color's photo
       quantity: qty,
       line_id: cartLineId(product.id, config, summary, lockQty, artwork.map((a) => a.artwork_file_id)),
       config,
@@ -601,6 +636,7 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
                   <div role="radiogroup" aria-label={colorTitle} className="flex flex-wrap gap-2">
                     {colorChoices.map((c) => {
                       const active = c.name === garment.name;
+                      // Swatches look like fabric: the color sampled from its photo, with soft light and shade.
                       return (
                         <button
                           key={c.name}
@@ -614,7 +650,7 @@ export function ProductConfigurator({ product, matrix, packs }: { product: Confi
                             "relative h-9 w-9 overflow-hidden rounded-full border shadow-sm outline-none ring-offset-2 ring-offset-background transition focus-visible:ring-2 focus-visible:ring-ring",
                             active ? "ring-2 ring-zinc-900 dark:ring-zinc-100" : "hover:scale-105",
                           )}
-                          style={{ background: c.hex2 ? `linear-gradient(135deg, ${c.hex} 50%, ${c.hex2} 50%)` : c.hex }}
+                          style={{ background: `radial-gradient(circle at 32% 28%, rgba(255,255,255,.24), rgba(255,255,255,0) 55%), linear-gradient(to bottom, rgba(0,0,0,0) 55%, rgba(0,0,0,.14)), ${c.hex2 ? `linear-gradient(135deg, ${c.hex} 50%, ${c.hex2} 50%)` : c.hex}` }}
                         >
                           {active && <Check className={cn("absolute inset-0 m-auto h-4 w-4", isLight(c.hex) ? "text-zinc-900" : "text-white")} />}
                         </button>

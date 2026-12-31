@@ -111,6 +111,7 @@ const HAT_STYLES = [
   ["Dad Hat (Unstructured)", 0],
   ["Rope Hat", 3],
   ["Flexfit Fitted", 4],
+  ["Beanie", 0], // Dad Hat prices; decorated on the front cuff (no bill, so no under-bill print)
 ];
 const HAT_TIER_STEPS = [[1, 1], [6, 0.9], [12, 0.8], [24, 0.68], [48, 0.6], [144, 0.54]];
 const scaled = (single) => tiers(HAT_TIER_STEPS.map(([from, f]) => [from, from === 1 ? single : nine(single * f)]));
@@ -144,7 +145,7 @@ function hatLines() {
   for (const [style, styleUp] of HAT_STYLES)
     for (const d of HAT_DECORATIONS)
       for (const t of d.tiers)
-        lines.push({ size: null, stock: style, colorspec: d.name, from: t.from, to: t.to, retail: cents(t.price + styleUp), addons: hatAddons(t.from), turnaround: d.turnaround });
+        lines.push({ size: null, stock: style, colorspec: d.name, from: t.from, to: t.to, retail: cents(t.price + styleUp), addons: hatAddons(t.from).filter((a) => !(style === "Beanie" && a.group === "Under-Bill Print")), turnaround: d.turnaround });
   return lines;
 }
 

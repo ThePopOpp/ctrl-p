@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { colorLabel, colorsForStyle, garmentColors, resolveColor } from "./garment-colors";
+import { colorImage, colorLabel, colorsForStyle, garmentColors, photoUrl, resolveColor } from "./garment-colors";
 
 const attrs = {
   garment_colors: [
@@ -38,6 +38,38 @@ describe("colorsForStyle / resolveColor", () => {
     expect(resolveColor(c, "Trucker (Mesh Back)", "black / white")?.name).toBe("Black / White");
     expect(resolveColor(c, "Dad Hat (Unstructured)", "Black / White")?.name).toBe("Black");
     expect(resolveColor([], "x", "Black")).toBeNull();
+  });
+});
+
+describe("photos", () => {
+  const host = "https://example.supabase.co/storage/v1/object/public/artwork/products/apparel";
+  const tee = `${host}/tee-black.webp`;
+  const flat = `${host}/flat-bill-black.webp`;
+  const c = garmentColors({
+    garment_colors: [
+      { name: "Black", hex: "#111", image: tee, images: { "Flat Bill Snapback": flat, "Rope Hat": "http://insecure.test/x.png", "": `${host}/blank.webp` } },
+      { name: "White", hex: "#fff", image: "javascript:alert(1)", images: [`${host}/x.webp`] },
+      { name: "Red", hex: "#f00", image: `${host}/red"><script>.webp` },
+    ],
+  });
+  it("keeps https photos only", () => {
+    expect(c[0].image).toBe(tee);
+    expect(c[0].images).toEqual({ "Flat Bill Snapback": flat });
+    expect(c[1]).toMatchObject({ image: null, images: {} });
+    expect(c[2].image).not.toMatch(/["<>]/);
+    expect(photoUrl("/designer/tee.png")).toBeNull();
+    expect(photoUrl("https://user:pw@example.com/a.png")).toBeNull();
+    expect(photoUrl("https://example.com/a b.png")).toBeNull();
+  });
+  it("picks the style's photo, then the default, else null", () => {
+    expect(colorImage(c[0], "flat bill snapback")).toBe(flat);
+    expect(colorImage(c[0], "Dad Hat (Unstructured)")).toBe(tee);
+    expect(colorImage(c[0], null)).toBe(tee);
+    expect(colorImage(c[1], "Flat Bill Snapback")).toBeNull();
+    expect(colorImage(null, "x")).toBeNull();
+  });
+  it("colors without photos still validate", () => {
+    expect(garmentColors(attrs)[0]).toEqual({ name: "Black", hex: "#111111", hex2: null, styles: [], image: null, images: {} });
   });
 });
 
