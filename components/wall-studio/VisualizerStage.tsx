@@ -2,20 +2,23 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 
-import { DEMO_ROOM_SVG, SURFACE_H, SURFACE_W } from "@/lib/wall-studio/constants";
+import { SURFACE_H, SURFACE_W } from "@/lib/wall-studio/constants";
 import { buildMaskUrl, polyCentroid } from "@/lib/wall-studio/cutouts";
-import { estimatedSqft, quadArea } from "@/lib/wall-studio/geometry";
+import { estimatedSqft, muralCoverSize, quadArea } from "@/lib/wall-studio/geometry";
 import { matrix3dString, projection, type Point } from "@/lib/wall-studio/homography";
 import { money } from "@/lib/wall-studio/pricing";
+import { roomLayer, roomWallCorners, WALL_ROOMS, type WallRoom } from "@/lib/wall-studio/rooms";
 import { composeSnapshot } from "@/lib/wall-studio/snapshot";
 import { useWallStudio } from "@/lib/wall-studio/store";
-import { tileDataUri } from "@/lib/wall-studio/tiles";
+import { tileSrc } from "@/lib/wall-studio/tiles";
 import type { Corner, Cutout } from "@/lib/wall-studio/types";
 
 export type StageApi = {
   toggleCamera: () => void;
   capturePhoto: () => void;
   uploadPhoto: (file: File) => void;
+  /** Show one of the sample rooms (lib/wall-studio/rooms) and fit the quad to its wall. */
+  showRoom: (id: string) => void;
   snapshot: () => Promise<void>;
   getSnapshotBlob: () => Promise<Blob | null>;
   toggleCut: () => void;
@@ -24,28 +27,58 @@ export type StageApi = {
 };
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
+/** The stage is at most ~760px wide (drawer column), full width on phones. */
+const STAGE_SIZES = "(min-width: 1100px) 760px, 100vw";
 const ACCENT = "var(--ws-accent)";
 
 export const VisualizerStage = forwardRef<
   StageApi,
-  { onCameraChange?: (on: boolean) => void; onCuttingChange?: (on: boolean) => void }
->(function VisualizerStage({ onCameraChange, onCuttingChange }, ref) {
-  const { selected, corners, setCorner, cutouts, setCutouts, scale, opacity, dims, calibArea, recalibrate } =
+  { onCameraChange?: (on: boolean) => void; onCuttingChange?: (on: boolean) => void; onRoomChange?: (id: string | null) => void }
+>(function VisualizerStage({ onCameraChange, onCuttingChange, onRoomChange }, ref) {
+  const { selected, corners, setCorner, cutouts, setCutouts, scale, opacity, dims, calibArea, recalibrate, fitWall } =
     useWallStudio();
 
   const stageRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const shadowRef = useRef<HTMLImageElement>(null);
+  const topRef = useRef<HTMLImageElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [cameraOn, setCameraOn] = useState(false);
-  const [imageSrc, setImageSrc] = useState(tileDataUri(DEMO_ROOM_SVG));
+  // A sample room until the shopper brings their own photo (imageSrc).
+  const [room, setRoom] = useState<WallRoom | null>(WALL_ROOMS[0]);
+  const [imageSrc, setImageSrc] = useState<string | null>(null);
   const [cutting, setCutting] = useState<Cutout | null>(null);
   const [dragTip, setDragTip] = useState<{ x: number; y: number; text: string } | null>(null);
-  const [note, setNote] = useState("Demo room loaded — use your camera or upload a photo of your space");
+  const [note, setNote] = useState("Sample room — try another, or use your camera or a photo of your own wall");
+
+  // A one-piece mural keeps its own proportions on the wall (cropped to cover it).
+  const [muralAspect, setMuralAspect] = useState<number | null>(null);
+  useEffect(() => {
+    setMuralAspect(null);
+    if (!selected || selected.repeat_pattern) return;
+    let live = true;
+    const im = new Image();
+    im.onload = () => {
+      if (live && im.naturalHeight > 0) setMuralAspect(im.naturalWidth / im.naturalHeight);
+    };
+    im.src = tileSrc(selected);
+    return () => {
+      live = false;
+    };
+  }, [selected]);
+  const mural = muralAspect ? muralCoverSize(muralAspect, dims.w / dims.h, SURFACE_W, SURFACE_H) : null;
 
   useEffect(() => onCameraChange?.(cameraOn), [cameraOn, onCameraChange]);
+  useEffect(() => onRoomChange?.(room?.id ?? null), [room, onRoomChange]);
+
+  // Fit the quad to the opening sample room's wall.
+  useEffect(() => {
+    if (room) fitWall(roomWallCorners(room), room.feet);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => onCuttingChange?.(!!cutting), [cutting, onCuttingChange]);
 
   // Stop the camera when the stage unmounts (drawer close).
@@ -81,7 +114,7 @@ export const VisualizerStage = forwardRef<
   async function toggleCamera() {
     if (cameraOn) {
       stopCamera();
-      setNote("Camera off — demo room restored");
+      setNote(room ? `Camera off — back to the ${room.label.toLowerCase()}` : "Camera off — your photo is back");
       return;
     }
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
@@ -111,8 +144,19 @@ export const VisualizerStage = forwardRef<
       );
     }
   }
+  function showRoom(id: string) {
+    const r = WALL_ROOMS.find((x) => x.id === id);
+    if (!r) return;
+    stopCamera();
+    setRoom(r);
+    setImageSrc(null);
+    setCutouts([]);
+    fitWall(roomWallCorners(r), r.feet);
+    setNote(`Sample ${r.label.toLowerCase()} — the corners are fitted to its wall`);
+  }
   function uploadPhoto(file: File) {
     stopCamera();
+    setRoom(null);
     setImageSrc(URL.createObjectURL(file));
     setNote("Photo loaded — drag the corners to fit your wall");
   }
@@ -126,6 +170,7 @@ export const VisualizerStage = forwardRef<
     c.getContext("2d")?.drawImage(v, 0, 0);
     const url = c.toDataURL("image/png");
     stopCamera();
+    setRoom(null);
     setImageSrc(url);
     setNote("Photo captured — drag the corners to fit your wall");
   }
@@ -133,7 +178,14 @@ export const VisualizerStage = forwardRef<
     if (!selected) return null;
     const backdrop = cameraOn && videoRef.current ? videoRef.current : imgRef.current;
     if (!backdrop) return null;
-    return composeSnapshot({ backdrop, product: selected, corners, scale, opacity, cutouts });
+    const overlays =
+      room && !cameraOn && shadowRef.current && topRef.current
+        ? [
+            { img: shadowRef.current, blend: room.shadow === "multiply" ? ("multiply" as const) : ("source-over" as const) },
+            { img: topRef.current, blend: "source-over" as const },
+          ]
+        : [];
+    return composeSnapshot({ backdrop, product: selected, corners, scale, opacity, cutouts, overlays, wallAspect: dims.w / dims.h });
   }
   async function snapshot() {
     const blob = await composeBlob();
@@ -162,6 +214,7 @@ export const VisualizerStage = forwardRef<
     toggleCamera,
     capturePhoto,
     uploadPhoto,
+    showRoom,
     snapshot,
     getSnapshotBlob: composeBlob,
     toggleCut,
@@ -256,14 +309,14 @@ export const VisualizerStage = forwardRef<
     <div
       ref={stageRef}
       onPointerDown={onStageDown}
-      className="relative aspect-[4/3] w-full select-none overflow-hidden rounded-[10px] bg-zinc-300"
+      className={`relative w-full select-none overflow-hidden rounded-[10px] bg-zinc-300 ${room && !cameraOn ? "aspect-video" : "aspect-[4/3]"}`}
       style={{ touchAction: "none", cursor: cutting ? "crosshair" : "default" }}
     >
       {/* backdrop */}
       <img
         ref={imgRef}
-        src={imageSrc}
-        alt="Room preview"
+        {...(room ? { ...roomLayer(room, "bottom"), sizes: STAGE_SIZES } : { src: imageSrc ?? undefined, srcSet: undefined })}
+        alt={room ? `Sample room: ${room.alt}` : "Your photo"}
         crossOrigin="anonymous"
         className="absolute inset-0 h-full w-full object-cover"
         style={{ display: cameraOn ? "none" : "block" }}
@@ -299,9 +352,10 @@ export const VisualizerStage = forwardRef<
             height: SURFACE_H,
             transformOrigin: "0 0",
             transform: matrix3dString(Hmat),
-            backgroundImage: `url("${tileDataUri(selected.tile_svg ?? "")}")`,
+            backgroundImage: `url("${tileSrc(selected)}")`,
             backgroundRepeat: selected.repeat_pattern ? "repeat" : "no-repeat",
-            backgroundSize: selected.repeat_pattern ? `${scale}px` : "100% 100%",
+            backgroundSize: selected.repeat_pattern ? `${scale}px` : mural ? `${mural.w}px ${mural.h}px` : "100% 100%",
+            backgroundPosition: selected.repeat_pattern ? undefined : "center",
             mixBlendMode: selected.blend_mode,
             opacity,
             maskImage: maskUrl ?? undefined,
@@ -310,6 +364,28 @@ export const VisualizerStage = forwardRef<
             WebkitMaskSize: maskUrl ? "100% 100%" : undefined,
           }}
         />
+      )}
+
+      {/* sample room: its shadow pass and furniture sit over the design */}
+      {room && !cameraOn && (
+        <>
+          <img
+            ref={shadowRef}
+            {...roomLayer(room, "shadow")}
+            sizes={STAGE_SIZES}
+            alt=""
+            crossOrigin="anonymous"
+            className={`pointer-events-none absolute inset-0 h-full w-full ${room.shadow === "multiply" ? "mix-blend-multiply" : ""}`}
+          />
+          <img
+            ref={topRef}
+            {...roomLayer(room, "top")}
+            sizes={STAGE_SIZES}
+            alt=""
+            crossOrigin="anonymous"
+            className="pointer-events-none absolute inset-0 h-full w-full"
+          />
+        </>
       )}
 
       {/* cutouts */}

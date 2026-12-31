@@ -18,9 +18,9 @@ import type { RetailMatrix } from "@/lib/pricing/product-price";
 import { loadBusinessReviews } from "@/lib/reviews/public";
 import type { PublicReview } from "@/lib/reviews/review-input";
 import { loadStudioCatalog } from "@/lib/wall-studio/server";
-import { tileDataUri } from "@/lib/wall-studio/tiles";
-import type { WsProduct } from "@/lib/wall-studio/types";
-import { WALL_SCENE_EXTRAS } from "@/components/home-v2/wall-scene-extras";
+import { wallScene, type V2WallDesign } from "@/lib/home/wall-scene";
+
+export { wallScene, type V2WallDesign };
 
 export type V2Product = {
   slug: string;
@@ -34,24 +34,6 @@ export type V2Product = {
 };
 
 export type V2Popular = HomeProduct & { designHref: string | null };
-
-/**
- * A design for the wall scene. "studio" designs are live Wall Studio products
- * with their own per-sq-ft price; "sample" ones are the in-code extras
- * (components/home-v2/wall-scene-extras) priced "from" the lowest live price
- * of their kind, or null when there is none.
- */
-export type V2WallDesign = {
-  slug: string;
-  name: string;
-  kind: "wallpaper" | "wrap";
-  source: "studio" | "sample";
-  pricePerSqft: number | null;
-  tile: string;
-  repeat: boolean;
-  /** The pattern tile's own width in px (from the SVG), to scale it on the wall. */
-  tileWidth: number | null;
-};
 
 export type V2Style = { slug: string; name: string; look: string; image: string; href: string | null };
 
@@ -86,9 +68,6 @@ export const OCCASIONS: { key: string; label: string; slugs: string[]; cta: { la
 ];
 
 const BUILDER_SLUGS = { tee: "custom-t-shirts", sign: "yard-signs", banner: "vinyl-banners" } as const;
-
-/** Swatches per group (wall wraps, wallpaper) in the wall scene: live designs first, then samples. */
-const WALL_PER_KIND = 8;
 
 /** The Wall Art tile, which the shared homepage catalog doesn't carry. */
 const WALL_ART_TILE = { key: "wall-art", title: "Wall Art", categories: ["wall-art", "canvas"], href: "/shop?category=wall-art", cover: ["wall-art", "canvas-prints"] };
@@ -167,48 +146,6 @@ function pickShowcase(items: GalleryShowcase[]): GalleryShowcase[] {
     if (out.some((o) => family(o.product_slug) === family(s.product_slug))) continue;
     out.push(s);
     if (out.length === 3) break;
-  }
-  return out;
-}
-
-/** An SVG's own width attribute, or null (Storage images, unitless/percent widths). */
-function svgWidth(svg: string | null): number | null {
-  const m = svg?.match(/<svg\b[^>]*?\swidth="(\d+(?:\.\d+)?)(?:px)?"/);
-  const w = m ? Number(m[1]) : NaN;
-  return w > 0 ? w : null;
-}
-
-/**
- * Wall scene swatches: every live Wall Studio wall design (window film is
- * left out; it goes on glass, not walls), grouped by Wall Studio's own
- * category, then the in-code samples to fill each group up to WALL_PER_KIND.
- * Samples are priced "from" the cheapest live design of the same kind.
- */
-export function wallScene(studio: WsProduct[]): V2WallDesign[] {
-  const live = studio.flatMap<V2WallDesign>((p) => {
-    if (!p.active || p.category === "window_film") return [];
-    const tile = p.tile_svg ? tileDataUri(p.tile_svg) : p.tile_url;
-    if (!tile) return [];
-    const kind = p.category === "wall_wrap" ? "wrap" : "wallpaper";
-    return [{ slug: p.slug, name: p.name, kind, source: "studio", pricePerSqft: p.price_per_sqft, tile, repeat: p.repeat_pattern, tileWidth: svgWidth(p.tile_svg) }];
-  });
-
-  const out: V2WallDesign[] = [];
-  for (const kind of ["wrap", "wallpaper"] as const) {
-    const own = live.filter((d) => d.kind === kind);
-    const prices = own.map((d) => d.pricePerSqft).filter((n): n is number => n != null && Number.isFinite(n) && n > 0);
-    const from = prices.length ? Math.min(...prices) : null;
-    const samples = WALL_SCENE_EXTRAS.filter((x) => x.kind === kind && !own.some((d) => d.slug === x.slug)).map<V2WallDesign>((x) => ({
-      slug: x.slug,
-      name: x.name,
-      kind,
-      source: "sample",
-      pricePerSqft: from,
-      tile: tileDataUri(x.svg),
-      repeat: x.repeat,
-      tileWidth: svgWidth(x.svg),
-    }));
-    out.push(...[...own, ...samples].slice(0, WALL_PER_KIND));
   }
   return out;
 }

@@ -30,3 +30,16 @@ export function estimatedDims(area: number, calibArea: number | null, dims: { w:
   const ratio = Math.sqrt(area / (calibArea || area || 1));
   return { w: Math.round(dims.w * ratio * 10) / 10, h: Math.round(dims.h * ratio * 10) / 10 };
 }
+
+/**
+ * Size, in pattern-surface px, to draw a one-piece mural so it covers the
+ * surface and keeps its own proportions on the wall. The surface (e.g.
+ * 1200×900) is stretched onto a wall whose real width/height is `wallAspect`,
+ * so a box bw×bh on it shows on the wall at (bw/surfaceW · wallAspect) / (bh/surfaceH).
+ */
+export function muralCoverSize(imgAspect: number, wallAspect: number, surfaceW: number, surfaceH: number): { w: number; h: number } {
+  if (!(imgAspect > 0) || !(wallAspect > 0)) return { w: surfaceW, h: surfaceH };
+  const h = (wallAspect * surfaceH) / imgAspect; // full width
+  if (h >= surfaceH) return { w: surfaceW, h };
+  return { w: (surfaceW * imgAspect) / wallAspect, h: surfaceH };
+}

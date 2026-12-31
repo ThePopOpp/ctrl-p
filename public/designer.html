@@ -3226,6 +3226,7 @@ function renderDesigns() {
       </div>
     </div>
     <div style="padding:8px;overflow-y:auto;flex:1;" class="thin-scroll">
+      ${renderWallDesignsSection()}
       ${`
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
           ${list.map(tpl=>`
@@ -4650,7 +4651,8 @@ function addImageToCanvas(dataUrl, name, opts = {}) {
   saveHistory();
   const ns = 'http://www.w3.org/2000/svg';
   const img = document.createElementNS(ns, 'image');
-  img.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  // opts.cover: fill the whole print area out to the bleed, cropping the image (wall murals, wallpaper).
+  img.setAttribute('preserveAspectRatio', opts.cover ? 'xMidYMid slice' : 'xMidYMid meet');
   let ix = 0, iy = 0, iw = 100, ih = 100;
 
   if (currentProduct === 'hat') {
@@ -4673,6 +4675,7 @@ function addImageToCanvas(dataUrl, name, opts = {}) {
     const ph = document.getElementById('fl-placeholder'); if (ph) ph.setAttribute('display', 'none');
   } else if (isGeneric(currentProduct)) {
     const p = getGenericPrintArea(); ix = p.ox; iy = p.oy; iw = p.iw; ih = p.ih;
+    if (opts.cover) { const b = genGeometry().bleed || 0; ix -= b; iy -= b; iw += 2 * b; ih += 2 * b; }
     const ph = document.getElementById('gen-placeholder'); if (ph) ph.setAttribute('display', 'none');
   } else {
     const { cw, ch } = getCardDimensions(); ix = 0; iy = 0; iw = cw; ih = ch;
@@ -4690,6 +4693,7 @@ function addImageToCanvas(dataUrl, name, opts = {}) {
   const label = name ? name.replace(/\.[^.]+$/, '') : 'Image';
   const layer = { name: label, type: 'image', color: '#8b5cf6', opacity: 1, visible: true, scale: 1.0, el: wrapper, x: cx, y: cy, w: iw, h: ih };
   if (opts.ai) layer._ai = true; // AI Design artwork (replaced in place by new versions)
+  if (opts.meta) Object.assign(layer, opts.meta); // e.g. wallDesign: the shop design's slug, for production
   layers.unshift(layer);
   refreshLayerIndexes();
   registerLayerElement(layer, 0);
@@ -7202,8 +7206,203 @@ function renderGeneric() {
         ${breakdown}
       </div>
       <div style="padding:10px 12px 6px;"><button onclick="handleDone()" ${q.ok ? '' : 'disabled'} style="width:100%;padding:10px;border-radius:7px;font-size:13.5px;font-weight:700;background:${q.ok ? '#18181b' : '#a1a1aa'};color:white;border:none;cursor:${q.ok ? 'pointer' : 'not-allowed'};">Add to Cart${q.ok ? ` — ${designerMoney(q.total)}` : ''}</button></div>
+      ${genIsWallProduct(rec) ? `<div style="padding:0 12px 6px;display:grid;grid-template-columns:1fr 1fr;gap:6px;"><button onclick="openRoomPreview()" style="padding:9px;border-radius:7px;font-size:12.5px;font-weight:600;background:white;color:#18181b;border:1.5px solid #e4e4e7;cursor:pointer;">🛋 Preview in a room</button><button onclick="setTool('designs')" style="padding:9px;border-radius:7px;font-size:12.5px;font-weight:600;background:white;color:#18181b;border:1.5px solid #e4e4e7;cursor:pointer;">Wall designs</button></div>` : ''}
       <div style="padding:0 12px 16px;"><button onclick="openMockupPanel()" style="width:100%;padding:9px;border-radius:7px;font-size:12.5px;font-weight:600;background:white;color:#18181b;border:1.5px solid #e4e4e7;cursor:pointer;">✨ Photorealistic mockup</button></div>
     </div>`;
+}
+
+// ── Wall designs + room preview (wall products) ──
+// For the wall products: the shop's own mural / wall-wrap designs and Wall
+// Studio's wallpaper patterns as one-click backgrounds (Designs panel), and a
+// preview of the design on four photo rooms. The designs and rooms mirror
+// components/home-v2/wall-scene-extras.ts (WALL_WRAP_DESIGNS) and
+// lib/wall-studio/rooms.ts; their images live in public/home-v2/wall-scene.
+const WALL_PRODUCT_SLUGS = ['non-woven-wallpaper-murals', 'adhesive-wall-fabric', 'removable-wall-decals'];
+function genIsWallProduct(rec = genRecord()) { return !!rec && WALL_PRODUCT_SLUGS.includes(rec.slug); }
+const WALL_SCENE_DIR = '/home-v2/wall-scene';
+const WALL_MURALS = [
+  { slug: 'eucalyptus-watercolor', name: 'Eucalyptus Watercolor' },
+  { slug: 'navy-gold-geometric', name: 'Navy & Gold Geometric' },
+  { slug: 'lime-speed-stripes', name: 'Lime Speed Stripes' },
+  { slug: 'coffee-roastery-mural', name: 'Coffee Roastery Mural' },
+  { slug: 'terrazzo-confetti', name: 'Terrazzo Confetti' },
+  { slug: 'navy-deco-fans', name: 'Navy Deco Fans' },
+  { slug: 'sunset-ridges-mural', name: 'Sunset Ridges Mural' },
+];
+// Back walls as insets in % of each 16:9 photo, and their rough real size in feet.
+const WALL_ROOMS = [
+  { id: 'living-room', label: 'Living room', alt: 'Living room with a sofa, side table, olive tree and floor lamp', dir: WALL_SCENE_DIR, thumb: `${WALL_SCENE_DIR}/thumbs/scene-1.webp`, shadow: 'alpha', wall: { left: 2.98, top: 3.2, right: 0, bottom: 19.8 }, feet: { w: 20, h: 9 } },
+  { id: 'meeting-room', label: 'Meeting room', alt: 'Meeting room with a long wooden table and black mesh chairs', dir: `${WALL_SCENE_DIR}/scene-2`, thumb: `${WALL_SCENE_DIR}/thumbs/scene-2.webp`, shadow: 'multiply', wall: { left: 8.09, top: 5.1, right: 4.96, bottom: 22.61 }, feet: { w: 20, h: 9.5 } },
+  { id: 'gym', label: 'Gym', alt: 'Gym with a dumbbell rack, a weight bench and kettlebells', dir: `${WALL_SCENE_DIR}/scene-3`, thumb: `${WALL_SCENE_DIR}/thumbs/scene-3.webp`, shadow: 'multiply', wall: { left: 3.68, top: 12.88, right: 3.79, bottom: 19.02 }, feet: { w: 22, h: 9 } },
+  { id: 'cafe', label: 'Café', alt: 'Café with a wooden banquette, marble bistro tables and bentwood chairs', dir: `${WALL_SCENE_DIR}/scene-4`, thumb: `${WALL_SCENE_DIR}/thumbs/scene-4.webp`, shadow: 'multiply', wall: { left: 9.01, top: 1.83, right: 7.94, bottom: 20.2 }, feet: { w: 18, h: 9.5 } },
+];
+const WALL_PAPER_REPEAT_IN = 21; // a standard wallpaper pattern repeat
+const wallPapers = { status: 'idle', items: [] }; // Wall Studio's live wallpaper patterns
+
+async function loadWallPapers() {
+  if (wallPapers.status !== 'idle') return;
+  wallPapers.status = 'loading';
+  try {
+    const res = await fetch('/api/wall-studio/products');
+    const data = res.ok ? await res.json() : null;
+    wallPapers.items = (data?.products || []).filter(p => p.category === 'wallpaper' && p.repeat_pattern && (p.tile_svg || p.tile_url));
+    wallPapers.status = 'ready';
+  } catch { wallPapers.status = 'error'; }
+  const grid = document.getElementById('wall-papers-grid');
+  if (grid) grid.innerHTML = wallPapersGrid();
+}
+function wallPaperTileSrc(p) { return p.tile_url || 'data:image/svg+xml;utf8,' + encodeURIComponent(p.tile_svg); }
+const wallCardStyle = 'display:flex;flex-direction:column;gap:5px;padding:5px;border:1.5px solid #e4e4e7;border-radius:6px;background:white;cursor:pointer;text-align:left;';
+const wallCardLabel = 'font-size:10px;font-weight:500;color:#52525b;line-height:1.2;';
+function wallPapersGrid() {
+  const note = t => `<div style="grid-column:1/-1;font-size:11px;color:#a1a1aa;padding:4px 2px;">${t}</div>`;
+  if (wallPapers.status === 'idle' || wallPapers.status === 'loading') return note('Loading patterns…');
+  if (!wallPapers.items.length) return note('No wallpaper patterns right now.');
+  return wallPapers.items.map((p, i) => `<button type="button" onclick="addWallPaper(${i})" title="Fill with ${escAttr(p.name)}" style="${wallCardStyle}"><span aria-hidden="true" style="display:block;width:100%;aspect-ratio:16/9;border-radius:4px;background-image:url(&quot;${escAttr(wallPaperTileSrc(p))}&quot;);background-size:44px auto;"></span><span style="${wallCardLabel}">${escapeHtml(p.name)}</span></button>`).join('');
+}
+function renderWallDesignsSection() {
+  if (!isGeneric(currentProduct) || !genIsWallProduct()) return '';
+  loadWallPapers();
+  const head = (t, top = 4) => `<div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin:${top}px 2px 7px;">${t}</div>`;
+  const murals = WALL_MURALS.map(m => `<button type="button" onclick="addWallMural('${m.slug}')" title="Fill with ${escAttr(m.name)}" style="${wallCardStyle}"><img src="${WALL_SCENE_DIR}/designs/${m.slug}-thumb.webp" alt="" width="192" height="108" loading="lazy" style="display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:4px;"><span style="${wallCardLabel}">${escapeHtml(m.name)}</span></button>`).join('');
+  return `<div style="margin-bottom:14px;">
+      ${head('Wall murals')}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">${murals}</div>
+      ${head('Wallpaper patterns', 12)}
+      <div id="wall-papers-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">${wallPapersGrid()}</div>
+      <div style="font-size:10.5px;color:#71717a;margin:8px 2px 0;line-height:1.45;">Each fills the whole piece edge to edge, behind your text and logos; picking another swaps it. <button type="button" onclick="openRoomPreview()" style="border:none;background:none;padding:0;color:#2563eb;font-weight:600;font-size:10.5px;cursor:pointer;">Preview it in a room</button></div>
+      ${head('Layout templates', 14)}
+    </div>`;
+}
+/** One wall background at a time: a new pick replaces the last one and sits behind everything else. */
+function placeWallBackground(src, name, meta) {
+  const old = layers.filter(l => l.wallDesign || l.wallPattern);
+  addImageToCanvas(src, name, { cover: true, meta, keepTool: true });
+  old.forEach(l => l.el?.remove());
+  layers = layers.filter(l => !old.includes(l));
+  const [layer] = layers.splice(0, 1);
+  layers.push(layer);
+  syncLayerStack();
+  selectLayer(layers.length - 1, false);
+  hideProductPlaceholder();
+}
+function addWallMural(slug) {
+  const m = WALL_MURALS.find(x => x.slug === slug);
+  if (m) placeWallBackground(`${WALL_SCENE_DIR}/designs/${slug}.webp`, m.name, { wallDesign: slug });
+}
+/** A wallpaper pattern tiled at a real 21" repeat across the piece (bleed included), as one SVG image layer. */
+function addWallPaper(i) {
+  const p = wallPapers.items[i];
+  if (!p) return;
+  const d = genDims();
+  const bleed = Number(genRecord()?.constraints?.bleed_in) || 0;
+  const U = 10; // SVG units per inch
+  const W = (d.w + 2 * bleed) * U, H = (d.h + 2 * bleed) * U;
+  const m = /<svg\b[^>]*?\swidth="([\d.]+)[^>]*?\sheight="([\d.]+)/.exec(p.tile_svg || '');
+  const aspect = m && Number(m[1]) > 0 ? Number(m[2]) / Number(m[1]) : 1;
+  const tw = WALL_PAPER_REPEAT_IN * U, th = tw * aspect;
+  const src = escAttr(wallPaperTileSrc(p));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs><pattern id="wp" width="${tw}" height="${th}" patternUnits="userSpaceOnUse"><image href="${src}" xlink:href="${src}" width="${tw}" height="${th}" preserveAspectRatio="none"/></pattern></defs><rect width="${W}" height="${H}" fill="url(#wp)"/></svg>`;
+  placeWallBackground('data:image/svg+xml;utf8,' + encodeURIComponent(svg), p.name, { wallPattern: p.slug });
+}
+
+// Room preview: the design (rasterized) multiplied onto a room photo's back
+// wall, true to size or filling the wall, under the room's shadow pass and furniture.
+const roomPreview = { open: false, room: WALL_ROOMS[0].id, fit: 'actual', url: null, busy: false, error: null };
+function ensureRoomPreviewDom() {
+  if (document.getElementById('room-preview')) return;
+  const el = document.createElement('div');
+  el.id = 'room-preview';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-labelledby', 'room-preview-title');
+  el.style.cssText = 'position:fixed;inset:0;z-index:950;display:none;align-items:center;justify-content:center;background:rgba(9,9,11,.55);padding:16px;font-family:Inter,system-ui,sans-serif;';
+  el.addEventListener('click', e => { if (e.target === el) closeRoomPreview(); });
+  // Keep keys (Delete, arrows) away from the canvas shortcuts while this is open.
+  el.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') closeRoomPreview(); });
+  document.body.appendChild(el);
+}
+async function openRoomPreview() {
+  ensureRoomPreviewDom();
+  Object.assign(roomPreview, { open: true, busy: true, error: null });
+  if (roomPreview.url) { URL.revokeObjectURL(roomPreview.url); roomPreview.url = null; }
+  document.getElementById('room-preview').style.display = 'flex';
+  renderRoomPreview();
+  try {
+    if (layers.some(l => l.el && l.visible !== false)) {
+      const png = await rasterizeDesignPng(1600);
+      roomPreview.url = URL.createObjectURL(await (await fetch(png)).blob());
+    }
+  } catch (e) {
+    roomPreview.error = e?.message || 'Could not render the design.';
+  }
+  roomPreview.busy = false;
+  if (roomPreview.open) renderRoomPreview();
+}
+function closeRoomPreview() {
+  roomPreview.open = false;
+  const el = document.getElementById('room-preview');
+  if (el) { el.style.display = 'none'; el.innerHTML = ''; }
+  if (roomPreview.url) { URL.revokeObjectURL(roomPreview.url); roomPreview.url = null; }
+}
+function setRoomPreview(key, value) {
+  roomPreview[key] = value;
+  renderRoomPreview();
+  document.querySelector(`#room-preview [data-${key}="${value}"]`)?.focus();
+}
+/** Where the design sits on the room's wall, in % of the photo. */
+function roomDesignRect(room) {
+  const W = room.wall, wallW = 100 - W.left - W.right, wallH = 100 - W.top - W.bottom;
+  if (roomPreview.fit === 'fill') return { left: W.left, top: W.top, width: wallW, height: wallH, cropped: false };
+  const d = genDims();
+  const fw = d.w / (room.feet.w * 12), fh = d.h / (room.feet.h * 12);
+  const width = wallW * Math.min(1, fw), height = wallH * Math.min(1, fh);
+  return { left: W.left + (wallW - width) / 2, top: W.top + (wallH - height) / 2, width, height, cropped: fw > 1 || fh > 1 };
+}
+function renderRoomPreview() {
+  const el = document.getElementById('room-preview');
+  if (!el || !roomPreview.open) return;
+  const room = WALL_ROOMS.find(r => r.id === roomPreview.room) || WALL_ROOMS[0];
+  const rec = genRecord();
+  const d = genDims();
+  const r = roomDesignRect(room);
+  const pct = n => `${n.toFixed(3)}%`;
+  const full = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;';
+  const layer = (name, extra = '') => { const b = `${room.dir}/room-${name}`; return `<img src="${b}.webp" srcset="${b}-960.webp 960w, ${b}.webp 1920w" sizes="(min-width: 1000px) 928px, 100vw" alt="" style="${full}${extra}">`; };
+  const clip = `inset(${pct(r.top)} ${pct(100 - r.left - r.width)} ${pct(100 - r.top - r.height)} ${pct(r.left)})`;
+  const design = roomPreview.url
+    ? `<div style="position:absolute;left:${pct(r.left)};top:${pct(r.top)};width:${pct(r.width)};height:${pct(r.height)};background:url(&quot;${roomPreview.url}&quot;) center / ${r.cropped || roomPreview.fit === 'fill' ? 'cover' : '100% 100%'} no-repeat;mix-blend-mode:multiply;"></div>${layer('light', `mix-blend-mode:screen;clip-path:${clip};`)}`
+    : '';
+  const status = roomPreview.busy ? 'Rendering your design…' : roomPreview.error ? roomPreview.error : !roomPreview.url ? 'Add a design first; this is the bare room.' : '';
+  const size = `${+d.w.toFixed(1)}″ × ${+d.h.toFixed(1)}″`;
+  const caption = !roomPreview.url ? '' : roomPreview.fit === 'fill'
+    ? `Your ${size} design stretched to fill a ${room.feet.w} × ${room.feet.h} ft wall, to see the look.`
+    : `Your ${size} design at its real size on a ${room.feet.w} × ${room.feet.h} ft wall${r.cropped ? ' (it’s bigger than this wall, so the edges are cut off here)' : ''}.`;
+  const pill = (on, attr, onclick, label) => `<button type="button" ${attr} aria-pressed="${on}" onclick="${onclick}" style="padding:6px 12px;border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;border:1.5px solid ${on ? '#18181b' : '#e4e4e7'};background:${on ? '#18181b' : 'white'};color:${on ? 'white' : '#3f3f46'};">${label}</button>`;
+  el.innerHTML = `
+    <div style="background:white;border-radius:14px;width:min(960px,100%);max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 24px 64px rgba(0,0,0,.3);">
+      <div style="display:flex;align-items:center;gap:10px;padding:14px 16px 10px;">
+        <div style="min-width:0;flex:1;"><div id="room-preview-title" style="font-size:16px;font-weight:700;color:#18181b;">Preview in a room</div><div style="font-size:11.5px;color:#71717a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(rec?.name || '')}</div></div>
+        <button type="button" data-close onclick="closeRoomPreview()" aria-label="Close" style="width:32px;height:32px;border-radius:7px;border:none;background:none;cursor:pointer;color:#71717a;font-size:18px;">✕</button>
+      </div>
+      <div style="padding:0 16px 16px;">
+        <div role="group" aria-label="Room" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px;">
+          ${WALL_ROOMS.map(x => { const on = x.id === room.id; return `<button type="button" data-room="${x.id}" aria-pressed="${on}" onclick="setRoomPreview('room','${x.id}')" style="display:flex;flex-direction:column;gap:4px;min-width:0;padding:3px;border-radius:9px;border:2px solid ${on ? '#18181b' : '#e4e4e7'};background:white;cursor:pointer;text-align:left;"><img src="${x.thumb}" alt="" width="320" height="180" style="display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:6px;"><span style="font-size:11.5px;font-weight:600;color:#18181b;padding:0 3px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(x.label)}</span></button>`; }).join('')}
+        </div>
+        <div role="img" aria-label="${escAttr(`${room.alt}, with ${roomPreview.url ? 'your design on the back wall' : 'a bare back wall'}`)}" style="position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:10px;background:#e6e3dc;isolation:isolate;">
+          ${layer('bottom')}
+          ${design}
+          ${layer('shadow', room.shadow === 'multiply' ? 'mix-blend-mode:multiply;' : '')}
+          ${layer('top')}
+          ${status ? `<div style="position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:rgba(24,24,27,.82);color:white;font-size:12px;font-weight:600;padding:6px 12px;border-radius:999px;white-space:nowrap;">${escapeHtml(status)}</div>` : ''}
+        </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:10px;">
+          <div role="group" aria-label="Size on the wall" style="display:flex;gap:6px;">${pill(roomPreview.fit === 'actual', 'data-fit="actual"', "setRoomPreview('fit','actual')", 'Real size')}${pill(roomPreview.fit === 'fill', 'data-fit="fill"', "setRoomPreview('fit','fill')", 'Fill the wall')}</div>
+          <div style="font-size:11.5px;color:#71717a;flex:1;min-width:200px;">${escapeHtml(caption)}</div>
+        </div>
+      </div>
+    </div>`;
+  if (!el.contains(document.activeElement)) el.querySelector('[data-close]')?.focus();
 }
 
 // ── Data-driven product picker ──

@@ -47,7 +47,10 @@ type WallStudioContextType = {
   // Quad + calibration
   corners: Corner[];
   setCorner: (i: number, c: Corner) => void;
+  /** Back to the last fitted wall (a sample room's), or the default quad. */
   resetCorners: () => void;
+  /** Fit the quad to a known wall (a sample room) and calibrate to its real size. */
+  fitWall: (corners: Corner[], dims: { w: number; h: number }) => void;
   dims: { w: number; h: number };
   setDims: (d: { w?: number; h?: number }) => void;
   calibArea: number | null;
@@ -84,6 +87,7 @@ export function WallStudioProvider({
   const [bookingOpen, setBookingOpen] = useState(false);
 
   const [corners, setCornersState] = useState<Corner[]>(DEFAULT_CORNERS);
+  const [homeCorners, setHomeCorners] = useState<Corner[]>(DEFAULT_CORNERS);
   const cornersRef = useRef(corners);
   useEffect(() => {
     cornersRef.current = corners;
@@ -128,8 +132,15 @@ export function WallStudioProvider({
     setCalibArea(quadArea(cornersRef.current));
   }
   function resetCorners() {
-    setCornersState(DEFAULT_CORNERS);
-    setCalibArea(quadArea(DEFAULT_CORNERS));
+    setCornersState(homeCorners);
+    setCalibArea(quadArea(homeCorners));
+  }
+  function fitWall(next: Corner[], d: { w: number; h: number }) {
+    cornersRef.current = next;
+    setCornersState(next);
+    setHomeCorners(next);
+    setDimsState(d);
+    setCalibArea(quadArea(next));
   }
   function setDims(d: { w?: number; h?: number }) {
     setDimsState((prev) => ({ w: d.w ?? prev.w, h: d.h ?? prev.h }));
@@ -161,6 +172,7 @@ export function WallStudioProvider({
     corners,
     setCorner,
     resetCorners,
+    fitWall,
     dims,
     setDims,
     calibArea,

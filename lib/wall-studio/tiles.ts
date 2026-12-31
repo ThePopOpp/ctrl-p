@@ -11,3 +11,10 @@ export function tileBackgroundImage(p: Pick<WsProduct, "tile_url" | "tile_svg">)
   if (p.tile_svg) return `url("${tileDataUri(p.tile_svg)}")`;
   return "none";
 }
+
+/** A design's image as a plain URL (Storage image first, else the inline SVG), or "" when it has neither. */
+export function tileSrc(p: Pick<WsProduct, "tile_url" | "tile_svg">): string {
+  if (p.tile_url) return p.tile_url;
+  if (p.tile_svg) return tileDataUri(p.tile_svg);
+  return "";
+}

@@ -6,8 +6,9 @@
 
 import { SURFACE_H, SURFACE_W } from "@/lib/wall-studio/constants";
 import { surfacePolysForCutouts } from "@/lib/wall-studio/cutouts";
+import { muralCoverSize } from "@/lib/wall-studio/geometry";
 import { projection, projectPoint } from "@/lib/wall-studio/homography";
-import { tileDataUri } from "@/lib/wall-studio/tiles";
+import { tileSrc } from "@/lib/wall-studio/tiles";
 import type { Corner, Cutout, WsProduct } from "@/lib/wall-studio/types";
 
 export function drawTexturedTriangle(
@@ -46,6 +47,7 @@ export function drawTexturedTriangle(
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((res, rej) => {
     const im = new Image();
+    im.crossOrigin = "anonymous"; // Storage tiles: keep the canvas exportable
     im.onload = () => res(im);
     im.onerror = rej;
     im.src = src;
@@ -59,11 +61,15 @@ export type SnapshotOptions = {
   scale: number;
   opacity: number;
   cutouts: Cutout[];
+  /** Layers drawn over the design, full frame (a sample room's shadow pass and furniture). */
+  overlays?: { img: HTMLImageElement; blend: "source-over" | "multiply" }[];
+  /** The wall's real width / height: a mural keeps its proportions on it (cropped to cover). */
+  wallAspect?: number;
 };
 
 /** Compose the on-screen preview into a PNG blob. */
 export async function composeSnapshot(opts: SnapshotOptions): Promise<Blob | null> {
-  const { backdrop, product, corners, scale, opacity, cutouts } = opts;
+  const { backdrop, product, corners, scale, opacity, cutouts, overlays = [], wallAspect } = opts;
 
   // 1. base frame
   const isVideo = backdrop instanceof HTMLVideoElement;
@@ -77,7 +83,7 @@ export async function composeSnapshot(opts: SnapshotOptions): Promise<Blob | nul
   ctx.drawImage(backdrop, 0, 0, baseW, baseH);
 
   // 2. pattern surface canvas
-  const tileImg = await loadImage(tileDataUri(product.tile_svg ?? ""));
+  const tileImg = await loadImage(tileSrc(product));
   const pc = document.createElement("canvas");
   pc.width = SURFACE_W;
   pc.height = SURFACE_H;
@@ -94,6 +100,9 @@ export async function composeSnapshot(opts: SnapshotOptions): Promise<Blob | nul
       pctx.fillStyle = pattern;
       pctx.fillRect(0, 0, SURFACE_W, SURFACE_H);
     }
+  } else if (wallAspect && tileImg.naturalHeight) {
+    const m = muralCoverSize(tileImg.naturalWidth / tileImg.naturalHeight, wallAspect, SURFACE_W, SURFACE_H);
+    pctx.drawImage(tileImg, (SURFACE_W - m.w) / 2, (SURFACE_H - m.h) / 2, m.w, m.h);
   } else {
     pctx.drawImage(tileImg, 0, 0, SURFACE_W, SURFACE_H);
   }
@@ -135,6 +144,11 @@ export async function composeSnapshot(opts: SnapshotOptions): Promise<Blob | nul
     }
   }
   ctx.globalAlpha = 1;
+  for (const o of overlays) {
+    if (!o.img.complete || !o.img.naturalWidth) continue;
+    ctx.globalCompositeOperation = o.blend;
+    ctx.drawImage(o.img, 0, 0, baseW, baseH);
+  }
   ctx.globalCompositeOperation = "source-over";
 
   return new Promise((resolve) => cv.toBlob((b) => resolve(b), "image/png"));

@@ -2,8 +2,9 @@
 // Wall Studio's live catalog (ws_products) only has a handful of wall designs,
 // so these fill out the swatch row. They are previews of the kind of thing the
 // shop prints, not Wall Studio products: lib/home/home-v2.ts shows them after
-// the live designs, with the lowest live per-sq-ft price of their kind as a
-// "from" price, and drops them as the real catalog grows.
+// the live designs and the shop's own wrap designs (WALL_WRAP_DESIGNS below),
+// with the lowest live per-sq-ft price of their kind as a "from" price, and
+// drops them as the real catalog grows.
 
 export type WallSceneExtra = {
   slug: string;
@@ -13,6 +14,32 @@ export type WallSceneExtra = {
   repeat: boolean;
   svg: string;
 };
+
+/**
+ * The shop's own full-wall wrap designs (docs/products/Wall Wraps/Wall Wrap
+ * Scene/Wall-Wraps), as local WebPs in public/home-v2/wall-scene/designs:
+ * `<slug>.webp` (1600 wide) and `<slug>-thumb.webp` (swatch). Each has a
+ * ws_products row with the same slug and the same image in Storage
+ * (artwork/products/wall-wraps), added inactive. Until a row is activated in
+ * the Wall Studio admin, this local copy stands in for it on /home-2; once it
+ * is live, wallScene() shows the row (with its own price) and keeps only the
+ * local thumbnail for the swatch.
+ */
+export type WallWrapDesign = { slug: string; name: string };
+
+export const WALL_WRAP_DESIGNS: WallWrapDesign[] = [
+  { slug: "eucalyptus-watercolor", name: "Eucalyptus Watercolor" },
+  { slug: "navy-gold-geometric", name: "Navy & Gold Geometric" },
+  { slug: "lime-speed-stripes", name: "Lime Speed Stripes" },
+  { slug: "coffee-roastery-mural", name: "Coffee Roastery Mural" },
+  { slug: "terrazzo-confetti", name: "Terrazzo Confetti" },
+  { slug: "navy-deco-fans", name: "Navy Deco Fans" },
+  { slug: "sunset-ridges-mural", name: "Sunset Ridges Mural" },
+];
+
+const DESIGNS_DIR = "/home-v2/wall-scene/designs";
+export const wrapDesignImage = (slug: string) => `${DESIGNS_DIR}/${slug}.webp`;
+export const wrapDesignThumb = (slug: string) => `${DESIGNS_DIR}/${slug}-thumb.webp`;
 
 const svg = (w: number, h: number, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;

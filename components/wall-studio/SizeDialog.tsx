@@ -8,7 +8,7 @@ import { useCart } from "@/lib/cart/cart-context";
 import { estimatedDims, quadArea } from "@/lib/wall-studio/geometry";
 import { billedSqft, money, rawSqft } from "@/lib/wall-studio/pricing";
 import { useWallStudio } from "@/lib/wall-studio/store";
-import { tileDataUri } from "@/lib/wall-studio/tiles";
+import { tileSrc } from "@/lib/wall-studio/tiles";
 
 export function SizeDialog() {
   const { sizeDialog, closeSizeDialog, corners, calibArea, dims, rules } = useWallStudio();
@@ -46,7 +46,7 @@ export function SizeDialog() {
       sku: `WS-${product.slug.toUpperCase()}`,
       unit_price: Number(materials.toFixed(2)),
       quantity: 1,
-      image: product.tile_svg ? tileDataUri(product.tile_svg) : null,
+      image: tileSrc(product) || null,
       wallStudio: { kind: "wall_design", wsProductId: product.id, category: product.category, w, h, sqft: billed },
     });
     closeSizeDialog();

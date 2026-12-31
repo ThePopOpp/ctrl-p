@@ -21,6 +21,7 @@ export function VisualizerDrawer() {
   const stageRef = useRef<StageApi>(null);
   const [cameraOn, setCameraOn] = useState(false);
   const [cutting, setCutting] = useState(false);
+  const [roomId, setRoomId] = useState<string | null>(null);
 
   // The stage has zero size while the drawer is closed; recalibrate once it's
   // visible so the overlay + pricing reflect the real stage geometry.
@@ -55,14 +56,15 @@ export function VisualizerDrawer() {
 
           <div className="mx-auto max-w-[1100px] px-6 pb-8">
             <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-              <div className="rounded-xl border border-zinc-200 bg-white p-2.5 dark:border-zinc-800 dark:bg-zinc-900">
+              <div className="self-start rounded-xl border border-zinc-200 bg-white p-2.5 dark:border-zinc-800 dark:bg-zinc-900">
                 <VisualizerStage
                   ref={stageRef}
                   onCameraChange={setCameraOn}
                   onCuttingChange={setCutting}
+                  onRoomChange={setRoomId}
                 />
               </div>
-              <PreviewControls stageApi={stageRef} cameraOn={cameraOn} cutting={cutting} />
+              <PreviewControls stageApi={stageRef} cameraOn={cameraOn} cutting={cutting} roomId={roomId} />
             </div>
           </div>
         </Dialog.Content>

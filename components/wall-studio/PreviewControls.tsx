@@ -8,7 +8,8 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { estimatedDims, estimatedSqft, quadArea } from "@/lib/wall-studio/geometry";
 import { computeInstall, money } from "@/lib/wall-studio/pricing";
 import { useWallStudio } from "@/lib/wall-studio/store";
-import { tileDataUri } from "@/lib/wall-studio/tiles";
+import { WALL_ROOMS } from "@/lib/wall-studio/rooms";
+import { tileSrc } from "@/lib/wall-studio/tiles";
 import { WS_CATEGORY_LABEL } from "@/lib/wall-studio/types";
 import type { StageApi } from "@/components/wall-studio/VisualizerStage";
 
@@ -16,10 +17,13 @@ export function PreviewControls({
   stageApi,
   cameraOn,
   cutting,
+  roomId,
 }: {
   stageApi: RefObject<StageApi | null>;
   cameraOn: boolean;
   cutting: boolean;
+  /** The sample room on the stage, or null for the shopper's own photo / camera. */
+  roomId: string | null;
 }) {
   const { selected, corners, dims, calibArea, cutouts, scale, opacity, rules, factors, setDims, setScale, setOpacity, resetCorners, openSizeDialog } =
     useWallStudio();
@@ -97,7 +101,7 @@ export function PreviewControls({
         <div
           className="h-11 w-11 shrink-0 rounded-md"
           style={{
-            backgroundImage: `url("${tileDataUri(selected.tile_svg ?? "")}")`,
+            backgroundImage: `url("${tileSrc(selected)}")`,
             backgroundSize: selected.repeat_pattern ? "60px" : "cover",
             backgroundPosition: "center",
           }}
@@ -153,6 +157,33 @@ export function PreviewControls({
             </span>
           </>
         )}
+      </div>
+
+      {/* Sample rooms: photo rooms with a measured wall, before (or instead of) the shopper's own */}
+      <div role="group" aria-labelledby="ws-sample-rooms">
+        <span id="ws-sample-rooms" className="mb-1.5 block text-[12px] font-medium text-zinc-500">Sample rooms</span>
+        <div className="grid grid-cols-4 gap-1.5">
+          {WALL_ROOMS.map((r) => {
+            const on = !cameraOn && roomId === r.id;
+            return (
+              <button
+                key={r.id}
+                type="button"
+                aria-pressed={on}
+                title={r.label}
+                onClick={() => stageApi.current?.showRoom(r.id)}
+                className={cn(
+                  "flex min-w-0 flex-col gap-0.5 rounded-md border-2 p-0.5 text-left text-[11px] font-medium leading-tight text-zinc-700 dark:text-zinc-300",
+                  on ? "border-[color:var(--ws-accent)]" : "border-transparent hover:border-zinc-300 dark:hover:border-zinc-600",
+                )}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- 320×180 local WebP preview */}
+                <img src={r.thumb} alt="" width={320} height={180} className="aspect-video w-full rounded object-cover" />
+                <span className="truncate px-0.5">{r.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Source: see it in your own space */}
