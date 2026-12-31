@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { FINANCE_ROLES } from "@/lib/rbac/roles";
 import { PRESET_COLUMNS, presetCode, toMarkupPreset, validatePresetPatch } from "@/lib/products/markup-presets";
 
 export const dynamic = "force-dynamic";
 
 const STAFF_ROLES = ["super_admin", "admin", "employee", "staff", "production_manager"];
-const ADMIN_ROLES = ["super_admin", "admin"];
 
 // GET /api/admin/products/markup-presets[?all=1]
 // The pricing_tiers rows as markup presets for products. Staff only (tiers
@@ -28,7 +28,7 @@ export async function GET(request: Request) {
 // Owner/Admin only. Changes the preset; products that already used it keep
 // their own markup (a preset fills values, it is not a live link).
 export async function PATCH(request: Request) {
-  const verified = await verifyAdminRequest(request, ADMIN_ROLES);
+  const verified = await verifyAdminRequest(request, FINANCE_ROLES);
   if (verified.error) return verified.error;
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -53,7 +53,7 @@ export async function PATCH(request: Request) {
 
 // POST /api/admin/products/markup-presets  { name, markup_pct, rounding_rule?, min_margin_pct?, description? }
 export async function POST(request: Request) {
-  const verified = await verifyAdminRequest(request, ADMIN_ROLES);
+  const verified = await verifyAdminRequest(request, FINANCE_ROLES);
   if (verified.error) return verified.error;
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;

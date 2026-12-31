@@ -20,6 +20,7 @@ export const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
   "/api/admin/content": () => import("@/app/api/admin/content/route"),
   "/api/admin/coupons": () => import("@/app/api/admin/coupons/route"),
   "/api/admin/coupons/[couponId]/orders": () => import("@/app/api/admin/coupons/[couponId]/orders/route"),
+  "/api/admin/dashboard-data": () => import("@/app/api/admin/dashboard-data/route"),
   "/api/admin/dashboard-layout": () => import("@/app/api/admin/dashboard-layout/route"),
   "/api/admin/design": () => import("@/app/api/admin/design/route"),
   "/api/admin/design/brands/[id]": () => import("@/app/api/admin/design/brands/[id]/route"),

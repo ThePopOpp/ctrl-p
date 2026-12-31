@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
 import { PRODUCT_STATUSES, type ProductStatus } from "@/lib/products/admin-types";
+import { FINANCE_ROLES, roleIn } from "@/lib/rbac/roles";
 
 // Bulk actions from the products workspace's quick-action bar (and its board
 // drag-and-drop). Staff only. Every action answers per product, so the UI can
@@ -13,6 +14,8 @@ import { PRODUCT_STATUSES, type ProductStatus } from "@/lib/products/admin-types
 const STAFF_ROLES = ["super_admin", "admin", "employee", "staff", "production_manager"];
 const ACTIONS = ["status", "category", "markup", "sale", "end_sale", "designer", "duplicate", "archive", "delete"] as const;
 type BulkAction = (typeof ACTIONS)[number];
+/** Price-moving actions: FINANCE_ROLES only. */
+const PRICE_ACTIONS: readonly BulkAction[] = ["markup", "sale", "end_sale"];
 const MAX_IDS = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -90,11 +93,13 @@ export async function POST(request: Request) {
   if (verified.error) return verified.error;
   const { adminClient: db, actorId } = verified;
 
-  const body = (await request.json().catch(() => null)) as { ids?: unknown; action?: unknown; value?: unknown } | null;
-  if (!body || typeof body !== "object") return jsonError("A JSON body with ids and action is required.");
+  const body = (await request.json().catch(() => null)) as { ids?: unknown; action?: unknown; value?: unknown } | null;  if (!body || typeof body !== "object") return jsonError("A JSON body with ids and action is required.");
 
   const action = String(body.action ?? "") as BulkAction;
   if (!ACTIONS.includes(action)) return jsonError(`Unknown action. Use one of: ${ACTIONS.join(", ")}.`);
+  if (PRICE_ACTIONS.includes(action) && !roleIn(verified.actor.role, FINANCE_ROLES)) {
+    return jsonError("Only owners and admins can change markup or sale prices.", 403);
+  }
 
   const ids = Array.isArray(body.ids) ? [...new Set(body.ids.map((id) => String(id)))] : [];
   if (!ids.length) return jsonError("Pick at least one product.");

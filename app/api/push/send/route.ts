@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import webpush from "web-push";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { ACCOUNT_ADMIN_ROLES } from "@/lib/rbac/roles";
 
 type SendBody = {
   title?: string;
@@ -15,7 +16,7 @@ type SendBody = {
 type SubscriptionRow = { endpoint: string; p256dh: string; auth: string };
 
 export async function POST(request: Request) {
-  const verified = await verifyAdminRequest(request);
+  const verified = await verifyAdminRequest(request, ACCOUNT_ADMIN_ROLES);
   if (verified.error) return verified.error;
   const { adminClient } = verified;
 

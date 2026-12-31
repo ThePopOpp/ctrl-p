@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, serverEnv, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { FINANCE_ROLES } from "@/lib/rbac/roles";
 
 export async function GET(request: Request) {
-  const verified = await verifyAdminRequest(request);
+  const verified = await verifyAdminRequest(request, FINANCE_ROLES);
   if (verified.error) return verified.error;
 
   const environment = serverEnv("SQUARE_ENVIRONMENT").toLowerCase() === "production" ? "production" : "sandbox";

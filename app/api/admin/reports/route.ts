@@ -5,6 +5,7 @@ import { runReport, reportSources, type ReportInput, type ReportOrder } from "@/
 import { REPORTS, reportDef } from "@/lib/admin/reports/definitions";
 import { isRange, rangeDates, rangeInstants, todayIn } from "@/lib/admin/reports/ranges";
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { FINANCE_ROLES } from "@/lib/rbac/roles";
 
 // Admin -> Reports: runs one report over a date range.
 // GET ?kind=sales_by_period&range=90d (or range=custom&since=YYYY-MM-DD&until=YYYY-MM-DD)
@@ -99,7 +100,7 @@ async function loadInput(db: SupabaseClient, sources: (keyof ReportInput)[], fro
 }
 
 export async function GET(request: Request) {
-  const verified = await verifyAdminRequest(request);
+  const verified = await verifyAdminRequest(request, FINANCE_ROLES);
   if (verified.error) return verified.error;
 
   const url = new URL(request.url);

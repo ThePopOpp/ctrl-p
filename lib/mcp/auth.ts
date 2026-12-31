@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { AuthInfo, CallToolResult } from "@modelcontextprotocol/server";
-import { ADMIN_CONSOLE_ROLES } from "@/lib/rbac/roles";
+import { ACCOUNT_ADMIN_ROLES, OFFICE_STAFF_ROLES } from "@/lib/rbac/roles";
 import { siteOrigin } from "./urls";
 
 export type Risk = "read" | "write" | "high";
@@ -12,9 +12,11 @@ export type McpUser = {
   name: string | null;
   role: string;
   clientId: string;
-  // Active admin-console staff: gets the data tools.
+  // Active office staff (OFFICE_STAFF_ROLES): gets the data tools. Installers
+  // and production managers get only whoami: the record tools read every table.
   staff: boolean;
-  // super_admin / admin: may also delete and change users.
+  // super_admin / admin (FINANCE_ROLES = ACCOUNT_ADMIN_ROLES): may also delete,
+  // change users and money tables, and make invoices and payment links.
   admin: boolean;
 };
 
@@ -33,8 +35,8 @@ export type McpContext = {
   handlers: Map<string, (args: Record<string, unknown>) => Promise<CallToolResult>>;
 };
 
-const FULL_ADMIN_ROLES = new Set(["super_admin", "admin"]);
-const STAFF_ROLES = new Set<string>(ADMIN_CONSOLE_ROLES);
+const FULL_ADMIN_ROLES = new Set<string>(ACCOUNT_ADMIN_ROLES);
+const STAFF_ROLES = new Set<string>(OFFICE_STAFF_ROLES);
 
 export function serviceClient(): SupabaseClient {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {

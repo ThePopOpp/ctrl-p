@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { FINANCE_ROLES } from "@/lib/rbac/roles";
 import { computeVariantPricing } from "@/lib/pricing/calculate";
 import { ROUNDING_RULES, type RoundingRule } from "@/lib/pricing/types";
 import { loadCategories, loadInternalCards, loadTiers, recalcCardPricing, tierForCard } from "@/lib/products/queries";
@@ -11,7 +12,7 @@ import { loadCategories, loadInternalCards, loadTiers, recalcCardPricing, tierFo
 // without `apply: true` never writes. Repricing a whole category without seeing
 // the result first is how products quietly go out wrong (spec §7.7).
 export async function POST(request: Request) {
-  const verified = await verifyAdminRequest(request);
+  const verified = await verifyAdminRequest(request, FINANCE_ROLES);
   if (verified.error) return verified.error;
 
   let body: {

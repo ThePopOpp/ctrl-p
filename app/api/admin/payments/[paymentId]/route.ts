@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
+import { FINANCE_ROLES, roleIn } from "@/lib/rbac/roles";
+
 function env(name: string) {
   return process.env[name] || "";
 }
@@ -38,7 +40,7 @@ async function verifyAdmin(request: Request, supabaseUrl: string, publishableKey
 
   if (actorResult.error || !actorResult.data) return { error: jsonError("Could not verify admin profile.", 403) };
   const actor = actorResult.data;
-  if (!["super_admin", "admin", "employee", "staff", "customer_support"].includes(actor.role) || actor.status !== "active" || actor.deleted_at) {
+  if (!roleIn(actor.role, FINANCE_ROLES) || actor.status !== "active" || actor.deleted_at) {
     return { error: jsonError("Only active staff or admins can edit payments.", 403) };
   }
   return { actorId };

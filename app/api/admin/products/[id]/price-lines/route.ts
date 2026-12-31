@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { FINANCE_ROLES } from "@/lib/rbac/roles";
 
 // In-house price lines for one product (product_vendor_prices rows with
 // vendor "in_house"): add a size, change a line's cost, remove a line.
@@ -10,7 +11,6 @@ import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
 // price_each is COST, like every other price line; the editor converts the
 // retail price staff type into cost with the product's markup.
 
-const PRODUCT_ROLES = ["super_admin", "admin", "employee", "staff", "production_manager"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IN_HOUSE = "in_house";
 
@@ -67,7 +67,7 @@ async function loadLines(db: SupabaseClient, productId: string) {
 }
 
 async function context(request: Request, params: Promise<{ id: string }>) {
-  const verified = await verifyAdminRequest(request, PRODUCT_ROLES);
+  const verified = await verifyAdminRequest(request, FINANCE_ROLES);
   if (verified.error) return { error: verified.error };
   const { id } = await params;
   if (!UUID.test(id)) return { error: jsonError("Product not found.", 404) };

@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { ADMIN_PRODUCT_COLUMNS, PRODUCT_STATUSES } from "@/lib/products/admin-types";
 import { ROUNDING_RULES } from "@/lib/pricing/types";
+import { FINANCE_ROLES, roleIn } from "@/lib/rbac/roles";
 
 function env(name: string) {
   return process.env[name] || "";
@@ -62,7 +63,7 @@ async function verifyAdmin(request: Request, supabaseUrl: string, publishableKey
     return { error: jsonError("Only active staff or admins can manage products.", 403) };
   }
 
-  return { actorId };
+  return { actorId, role: String(actor.role) };
 }
 
 // ─── Payload ────────────────────────────────────────────────────────────────
@@ -385,6 +386,12 @@ export async function PATCH(request: Request) {
   // An unchanged status must not restamp archived_at.
   if (has(payload, "status") && payload.status === before.status) {
     delete payload.archived_at;
+  }
+
+  // Prices and markup are FINANCE_ROLES only; other edits stay open to catalog staff.
+  const priceChanged = PRICE_KEYS.some((key) => has(payload, key) && !samePriceValue(key, payload[key], before[key]));
+  if (priceChanged && !roleIn(verified.role, FINANCE_ROLES)) {
+    return jsonError("Only owners and admins can change prices or markup.", 403);
   }
 
   if (!Object.keys(payload).length) return NextResponse.json({ product: before });

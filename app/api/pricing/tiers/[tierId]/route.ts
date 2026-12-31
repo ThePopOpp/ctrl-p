@@ -3,14 +3,14 @@ import { NextResponse } from "next/server";
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
 import { ROUNDING_RULES } from "@/lib/pricing/types";
 import { recalcCardsForTier } from "@/lib/products/queries";
+import { FINANCE_ROLES } from "@/lib/rbac/roles";
 
-const ADMIN_ONLY = ["super_admin", "admin"];
 
 // PATCH /api/pricing/tiers/:tierId — only Owner/Admin may move tier defaults
 // (spec §14). Changing a tier reprices every card that inherits it, so the
 // cached retail columns are rebuilt before the response returns.
 export async function PATCH(request: Request, { params }: { params: Promise<{ tierId: string }> }) {
-  const verified = await verifyAdminRequest(request, ADMIN_ONLY);
+  const verified = await verifyAdminRequest(request, FINANCE_ROLES);
   if (verified.error) return verified.error;
 
   const { tierId } = await params;

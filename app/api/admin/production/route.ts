@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { PRODUCTION_ROLES } from "@/lib/rbac/roles";
 
 const PRODUCTION_STATUSES = new Set([
   "new",
@@ -32,7 +33,7 @@ function jobSelect() {
 }
 
 export async function POST(request: Request) {
-  const verified = await verifyAdminRequest(request, ["super_admin", "admin", "employee", "staff", "production_manager"]);
+  const verified = await verifyAdminRequest(request, PRODUCTION_ROLES);
   if (verified.error) return verified.error;
 
   const body = await request.json().catch(() => null) as {
@@ -125,7 +126,7 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const verified = await verifyAdminRequest(request, ["super_admin", "admin", "employee", "staff", "production_manager"]);
+  const verified = await verifyAdminRequest(request, PRODUCTION_ROLES);
   if (verified.error) return verified.error;
 
   const body = await request.json().catch(() => null) as {

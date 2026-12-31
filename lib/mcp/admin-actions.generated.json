@@ -646,6 +646,26 @@
       "multipart": false
     },
     {
+      "path": "/api/admin/dashboard-data",
+      "file": "app/api/admin/dashboard-data/route.ts",
+      "domain": "dashboard-data",
+      "description": "Recent orders (with staff-only internal notes) and the product list (with vendor cost, vendor and import sources) for the admin dashboard loader in lib/admin/admin-api.ts.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "orders",
+        "products"
+      ],
+      "multipart": false
+    },
+    {
       "path": "/api/admin/dashboard-layout",
       "file": "app/api/admin/dashboard-layout/route.ts",
       "domain": "dashboard-layout",
@@ -3174,6 +3194,7 @@
       "body_fields": [
         "markup_flat",
         "markup_pct",
+        "rounding_rule",
         "variants"
       ],
       "query_params": [],

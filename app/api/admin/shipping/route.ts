@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import twilio from "twilio";
 
 import { jsonError, serverEnv, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { ADMIN_CONSOLE_ROLES } from "@/lib/rbac/roles";
 import { isEmailConfigured, sendEmail } from "@/lib/email/mailer";
 
 const STATUSES = new Set(["label_created", "ready_to_ship", "shipped", "in_transit", "out_for_delivery", "delivered", "exception", "returned"]);
@@ -55,7 +56,7 @@ async function notifyCustomer(input: {
 }
 
 export async function POST(request: Request) {
-  const verified = await verifyAdminRequest(request);
+  const verified = await verifyAdminRequest(request, ADMIN_CONSOLE_ROLES);
   if (verified.error) return verified.error;
 
   const body = await request.json().catch(() => null) as {
@@ -153,7 +154,7 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const verified = await verifyAdminRequest(request);
+  const verified = await verifyAdminRequest(request, ADMIN_CONSOLE_ROLES);
   if (verified.error) return verified.error;
 
   const body = await request.json().catch(() => null) as {

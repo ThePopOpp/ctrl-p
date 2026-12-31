@@ -45,11 +45,11 @@ async function verifyAdmin(request: Request, supabaseUrl: string, publishableKey
 
   const actor = actorResult.data;
   if (
-    !["super_admin", "admin", "employee", "staff", "production_manager"].includes(actor.role) ||
+    !["super_admin", "admin"].includes(actor.role) ||
     actor.status !== "active" ||
     actor.deleted_at
   ) {
-    return { error: jsonError("Only active staff or admins can import products.", 403) };
+    return { error: jsonError("Only admins can import products (imports set prices).", 403) };
   }
 
   return { actorId };

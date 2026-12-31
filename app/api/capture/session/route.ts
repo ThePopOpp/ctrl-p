@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 
 import { createClient } from "@/lib/server";
+import { OFFICE_STAFF_ROLES, roleIn } from "@/lib/rbac/roles";
 
 export const dynamic = "force-dynamic";
 
-const ALLOWED_ROLES = ["super_admin", "admin", "employee", "staff", "production_manager", "customer_support"];
 
 // GET /api/capture/session
 //
@@ -37,7 +37,7 @@ export async function GET() {
       .eq("id", userData.user.id)
       .maybeSingle();
 
-    if (!profile || !ALLOWED_ROLES.includes(profile.role) || profile.status !== "active") {
+    if (!profile || !roleIn(profile.role, OFFICE_STAFF_ROLES) || profile.status !== "active") {
       return NextResponse.json(
         { authenticated: false, reason: "not_staff" },
         { status: 403, headers: cors() },

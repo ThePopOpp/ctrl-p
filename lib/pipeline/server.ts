@@ -14,7 +14,7 @@ import type {
 } from "@/lib/pipeline/types";
 import { permissionsForRole } from "@/lib/rbac/can";
 import { PERMISSIONS } from "@/lib/rbac/permissions";
-import { ADMIN_CONSOLE_ROLES } from "@/lib/rbac/roles";
+import { ADMIN_CONSOLE_ROLES, OFFICE_STAFF_ROLES } from "@/lib/rbac/roles";
 
 export type PipelineContext = {
   actorId: string;
@@ -33,7 +33,7 @@ export async function verifyPipelineRequest(
   request: Request,
   need: PipelineNeed,
 ): Promise<{ error: NextResponse; context?: undefined } | { error?: undefined; context: PipelineContext }> {
-  const verified = await verifyAdminRequest(request, [...ADMIN_CONSOLE_ROLES]);
+  const verified = await verifyAdminRequest(request, OFFICE_STAFF_ROLES);
   if (verified.error) return { error: verified.error };
   const { actorId, actor, adminClient } = verified;
 

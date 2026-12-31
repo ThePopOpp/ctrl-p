@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, serverEnv, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { FINANCE_ROLES } from "@/lib/rbac/roles";
 
 type SquareRefundResponse = {
   refund?: {
@@ -25,7 +26,7 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ paymentId: string }> },
 ) {
-  const verified = await verifyAdminRequest(request);
+  const verified = await verifyAdminRequest(request, FINANCE_ROLES);
   if (verified.error) return verified.error;
 
   const { paymentId } = await params;

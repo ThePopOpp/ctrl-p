@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { verifyAdminRequest } from "@/lib/admin/server-auth";
+import { ACCOUNT_ADMIN_ROLES } from "@/lib/rbac/roles";
 import { decryptValue, encryptValue, encryptionStatus } from "@/lib/integrations/crypto";
 import { OAUTH_PROVIDERS, refreshAccessToken } from "@/lib/integrations/oauth";
 import { ALL_FIELDS, OVERRIDABLE_KEYS, type KeyState, type OAuthProviderId } from "@/lib/integrations/registry";
@@ -9,7 +10,7 @@ import { getIntegrationValues, INTEGRATION_SETTINGS_TABLE } from "@/lib/integrat
 // Shared by the /api/admin/integrations/* routes. Server only.
 
 /** Owners and admins: the only roles that can see or change integrations. */
-export const INTEGRATION_MANAGER_ROLES = ["super_admin", "admin"];
+export const INTEGRATION_MANAGER_ROLES: readonly string[] = ACCOUNT_ADMIN_ROLES;
 export const INTEGRATION_CONNECTIONS_TABLE = "integration_connections";
 
 export function verifyIntegrationManager(request: Request) {

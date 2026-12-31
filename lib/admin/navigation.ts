@@ -34,6 +34,17 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
+import {
+  ACCOUNT_ADMIN_ROLES,
+  ADMIN_CONSOLE_ROLES,
+  CATALOG_ROLES,
+  FINANCE_ROLES,
+  OFFICE_STAFF_ROLES,
+  PRODUCTION_ROLES,
+  ROLES,
+  roleIn,
+} from "@/lib/rbac/roles";
+
 export type AdminNavItem = readonly [label: string, Icon: LucideIcon, href: string];
 
 export const adminNavGroups: readonly {
@@ -93,6 +104,40 @@ export const adminNavGroups: readonly {
     ],
   },
 ];
+
+// Who sees each sidebar item: the tier its page's API routes check (lib/rbac/roles.ts).
+// Unlisted items are OFFICE_STAFF_ROLES, so installers and production managers
+// only see the dashboard, production, projects, artwork, shipping, bookings and products.
+const NAV_ROLES: Record<string, readonly string[]> = {
+  "/admin": ADMIN_CONSOLE_ROLES,
+  "/admin/production": PRODUCTION_ROLES,
+  "/admin/production-schedule": ADMIN_CONSOLE_ROLES,
+  "/admin/artwork": ADMIN_CONSOLE_ROLES,
+  "/admin/shipments": ADMIN_CONSOLE_ROLES,
+  "/admin/bookings": [...OFFICE_STAFF_ROLES, ROLES.PRODUCTION_MANAGER],
+  "/admin/products": CATALOG_ROLES,
+  "/admin/products/compare": CATALOG_ROLES,
+  "/admin/payments": FINANCE_ROLES,
+  "/admin/coupons": FINANCE_ROLES,
+  "/admin/reports": FINANCE_ROLES,
+  "/admin/users": ACCOUNT_ADMIN_ROLES,
+  "/admin/settings": ACCOUNT_ADMIN_ROLES,
+  "/admin/agent": ACCOUNT_ADMIN_ROLES,
+  // /api/admin/content is owners and admins only.
+  "/admin/blog": ACCOUNT_ADMIN_ROLES,
+  "/admin/marketing": ACCOUNT_ADMIN_ROLES,
+};
+
+export function canSeeAdminNavItem(role: string | null | undefined, href: string) {
+  return roleIn(role, NAV_ROLES[href] ?? OFFICE_STAFF_ROLES);
+}
+
+/** The sidebar for one role: items it can't use are left out, and so are empty groups. */
+export function adminNavGroupsFor(role: string | null | undefined) {
+  return adminNavGroups
+    .map((group) => ({ ...group, items: group.items.filter(([, , href]) => canSeeAdminNavItem(role, href)) }))
+    .filter((group) => group.items.length > 0);
+}
 
 export function isAdminNavActive(label: string, pathname: string) {
   if (label === "Dashboard") return pathname === "/admin";

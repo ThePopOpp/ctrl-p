@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
+import { OFFICE_STAFF_ROLES } from "@/lib/rbac/roles";
+
 export function serverEnv(name: string) {
   return process.env[name] || "";
 }
@@ -25,7 +27,13 @@ export function getServerSupabaseConfig() {
   return { supabaseUrl, publishableKey, serviceRoleKey };
 }
 
-export async function verifyAdminRequest(request: Request, allowedRoles = ["super_admin", "admin", "employee", "staff", "customer_support"]) {
+/**
+ * Checks the bearer token and that the caller's role is in `allowedRoles`
+ * (default: OFFICE_STAFF_ROLES). Pass a tier from lib/rbac/roles.ts:
+ * FINANCE_ROLES for money, ACCOUNT_ADMIN_ROLES for users/settings,
+ * PRODUCTION_ROLES for shop-floor work.
+ */
+export async function verifyAdminRequest(request: Request, allowedRoles: readonly string[] = OFFICE_STAFF_ROLES) {
   const config = getServerSupabaseConfig();
   if (config.error) return { error: config.error };
 

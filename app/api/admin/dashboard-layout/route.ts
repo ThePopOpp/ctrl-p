@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { normalize } from "@/lib/admin/dashboard/layout";
 import { ADMIN_CARD_TYPES } from "@/lib/admin/dashboard/templates";
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { ADMIN_CONSOLE_ROLES } from "@/lib/rbac/roles";
 
 // Your own admin dashboard layout (one row per user in
 // admin_dashboard_layouts). Until that table's migration has run, both
@@ -20,7 +21,7 @@ function missingTable(error: { code?: string; message?: string } | null) {
 }
 
 export async function GET(request: Request) {
-  const verified = await verifyAdminRequest(request);
+  const verified = await verifyAdminRequest(request, ADMIN_CONSOLE_ROLES);
   if (verified.error) return verified.error;
 
   const { data, error } = await verified.adminClient.from(TABLE).select("layout, updated_at").eq("user_id", verified.actorId).maybeSingle();
@@ -33,7 +34,7 @@ export async function GET(request: Request) {
 }
 
 export async function PUT(request: Request) {
-  const verified = await verifyAdminRequest(request);
+  const verified = await verifyAdminRequest(request, ADMIN_CONSOLE_ROLES);
   if (verified.error) return verified.error;
 
   const body = (await request.json().catch(() => null)) as { layout?: unknown } | null;

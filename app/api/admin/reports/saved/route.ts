@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { reportDef } from "@/lib/admin/reports/definitions";
 import { isRange } from "@/lib/admin/reports/ranges";
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { FINANCE_ROLES } from "@/lib/rbac/roles";
 import { day, dbError, readJson, str, uuid } from "@/lib/admin/tools/server";
 
 // Saved reports (admin_saved_reports): your own plus ones shared with staff.
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 const TABLE = "admin_saved_reports";
 
 export async function GET(request: Request) {
-  const verified = await verifyAdminRequest(request);
+  const verified = await verifyAdminRequest(request, FINANCE_ROLES);
   if (verified.error) return verified.error;
   const { data, error } = await verified.adminClient
     .from(TABLE)
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const verified = await verifyAdminRequest(request);
+  const verified = await verifyAdminRequest(request, FINANCE_ROLES);
   if (verified.error) return verified.error;
   const body = await readJson(request);
   if (!body) return jsonError("Invalid request.");
@@ -51,7 +52,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const verified = await verifyAdminRequest(request);
+  const verified = await verifyAdminRequest(request, FINANCE_ROLES);
   if (verified.error) return verified.error;
   const id = uuid(new URL(request.url).searchParams.get("id"));
   if (!id) return jsonError("Missing report id.");

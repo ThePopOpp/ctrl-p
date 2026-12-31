@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { buildPaymentMessage, getPaymentDocumentUrl, loadPaymentDocument, type PaymentDocumentKind } from "@/lib/admin/payment-documents";
 import { normalizePhone, sendDocumentEmail as sendEmail, sendDocumentSms as sendSms } from "@/lib/admin/document-delivery";
 import { jsonError, serverEnv, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { FINANCE_ROLES } from "@/lib/rbac/roles";
 
 type DeliveryChannel = "email" | "sms" | "both";
 
@@ -17,7 +18,7 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ paymentId: string }> },
 ) {
-  const verified = await verifyAdminRequest(request);
+  const verified = await verifyAdminRequest(request, FINANCE_ROLES);
   if (verified.error) return verified.error;
 
   const { paymentId } = await context.params;

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { FINANCE_ROLES, roleIn } from "@/lib/rbac/roles";
 
 const ORDER_STATUSES = new Set([
   "new", "proof_pending", "proof_approved", "in_production", "shipped", "delivered", "cancelled", "refunded",
@@ -47,6 +48,9 @@ export async function POST(request: Request) {
   const productionStatus = body.production_status || "new";
   if (!ORDER_STATUSES.has(status)) return jsonError("Unsupported order status.");
   if (!PAYMENT_STATUSES.has(paymentStatus)) return jsonError("Unsupported payment status.");
+  if (paymentStatus !== "unpaid" && !roleIn(verified.actor.role, FINANCE_ROLES)) {
+    return jsonError("Only owners and admins can record an order as paid. Create it unpaid and take payment from Payments.", 403);
+  }
   if (!PRODUCTION_STATUSES.has(productionStatus)) return jsonError("Unsupported production status.");
 
   const productResult = await verified.adminClient
@@ -202,6 +206,9 @@ export async function PATCH(request: Request) {
   }
   if (body.payment_status) {
     if (!PAYMENT_STATUSES.has(body.payment_status)) return jsonError("Unsupported payment status.");
+    if (body.payment_status !== currentResult.data.payment_status && !roleIn(verified.actor.role, FINANCE_ROLES)) {
+      return jsonError("Only owners and admins can change an order's payment status.", 403);
+    }
     updates.payment_status = body.payment_status;
   }
   if (body.production_status) {

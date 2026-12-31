@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
 import { ROUNDING_RULES, type RoundingRule } from "@/lib/pricing/types";
+import { FINANCE_ROLES, roleIn } from "@/lib/rbac/roles";
 import { loadInternalCards, recalcCardPricing, recordCostChange, loadInternalCard } from "@/lib/products/queries";
 import { AiImportError } from "@/lib/products/ai-import";
 import { runCaptureImport, type CaptureSaveBody } from "@/lib/products/capture-import";
@@ -112,10 +113,14 @@ export async function POST(request: Request) {
     return jsonError(`rounding_rule must be one of: ${ROUNDING_RULES.join(", ")}.`);
   }
 
+  const markupOverridden = isNumber(body.markup_pct) || isNumber(body.markup_flat);
+  const variantMarkup = (body.variants ?? []).some((v) => isNumber(v.markup_pct) || isNumber(v.markup_flat));
+  if ((markupOverridden || variantMarkup) && !roleIn(verified.actor.role, FINANCE_ROLES)) {
+    return jsonError("Only owners and admins can set a markup override. Leave markup empty to use the tier.", 403);
+  }
+
   const db = verified.adminClient;
   const slug = await uniqueSlug(db, body.slug?.trim() || slugify(title));
-
-  const markupOverridden = isNumber(body.markup_pct) || isNumber(body.markup_flat);
 
   const insert = await db
     .from("product_cards")

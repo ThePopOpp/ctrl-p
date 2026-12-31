@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, serverEnv, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { FINANCE_ROLES } from "@/lib/rbac/roles";
 
 type SquarePaymentLinkResponse = {
   payment_link?: {
@@ -34,7 +35,7 @@ function toCents(amount: number) {
 }
 
 export async function POST(request: Request) {
-  const verified = await verifyAdminRequest(request);
+  const verified = await verifyAdminRequest(request, FINANCE_ROLES);
   if (verified.error) return verified.error;
 
   const config = squareConfig();

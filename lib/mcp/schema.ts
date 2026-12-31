@@ -29,8 +29,23 @@ export type Table = {
 const HIDDEN_TABLES = new Set(["mcp_confirmations"]);
 // Visible but never changed through the MCP.
 const READ_ONLY_TABLES = new Set(["mcp_audit_log"]);
-// Changing these changes who can do what: admins only.
-const ADMIN_WRITE_TABLES = new Set(["users"]);
+// Changing these changes who can do what, or moves money / prices / settings:
+// admins only (ACCOUNT_ADMIN_ROLES / FINANCE_ROLES), as in the dashboard routes.
+const ADMIN_WRITE_TABLES = new Set([
+  "users",
+  "payments",
+  "refunds",
+  "store_credits",
+  "coupons",
+  "pricing_rules",
+  "pricing_tiers",
+  "ws_pricing_rules",
+  "product_vendor_prices",
+  "integration_settings",
+  "integration_connections",
+  "calendar_integrations",
+  "booking_calendar_connections",
+]);
 
 const SECRET_COLUMN = /(^|_)(token|secret|password|passwd|api_key|apikey|private_key|refresh_token|access_token|p256dh|auth_key|keys)($|_)/i;
 

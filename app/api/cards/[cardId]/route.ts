@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
 import { ROUNDING_RULES, type RoundingRule } from "@/lib/pricing/types";
+import { FINANCE_ROLES, roleIn } from "@/lib/rbac/roles";
 import { loadInternalCard, recalcCardPricing, recordCostChange } from "@/lib/products/queries";
 import { publishChecklist } from "@/lib/products/shape";
 
@@ -70,6 +71,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ca
     body = await request.json();
   } catch {
     return jsonError("Invalid JSON body.");
+  }
+
+  // Markup, rounding and retail overrides set the price: FINANCE_ROLES only.
+  const pricing =
+    body.markup_pct !== undefined ||
+    body.markup_flat !== undefined ||
+    body.rounding_rule !== undefined ||
+    (body.variants ?? []).some((v) => v.markup_pct !== undefined || v.markup_flat !== undefined || v.retail_override !== undefined);
+  if (pricing && !roleIn(verified.actor.role, FINANCE_ROLES)) {
+    return jsonError("Only owners and admins can change markup, rounding or retail overrides.", 403);
   }
 
   const db = verified.adminClient;

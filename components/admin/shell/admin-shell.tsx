@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
-import { adminNavGroups, isAdminNavActive } from "@/lib/admin/navigation";
+import { adminNavGroups, adminNavGroupsFor, isAdminNavActive } from "@/lib/admin/navigation";
 import type { AdminProfile } from "@/lib/admin/types";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
@@ -227,7 +227,7 @@ export function AdminShell({ crumb, crumbHref = "/admin/pipeline", search, actio
             </a>
           </div>
           <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-4" aria-label="Admin">
-            {adminNavGroups.map((group) => (
+            {adminNavGroupsFor(profile?.role).map((group) => (
               <div key={group.label}>
                 {!collapsed && group.label !== "Main" && <div className="mb-1.5 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</div>}
                 {collapsed && group.label !== "Main" && <div className="mx-auto mb-2 h-px w-8 bg-border" />}

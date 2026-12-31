@@ -230,6 +230,7 @@ type SendPayload = {
 
 confirmable("document_send", async (ctx, raw): Promise<ToolOutput> => {
   const p = raw as unknown as SendPayload;
+  if (p.kind !== "quote" && !ctx.user.admin) throw new ToolError("Only owners and admins can send invoices and receipts.");
   const sent: string[] = [];
   try {
     if (p.email) {
@@ -432,6 +433,8 @@ export function registerSalesTools(server: McpServer, ctx: McpContext) {
       include_payment_link: z.boolean().default(true).describe("Add a Square pay link to the invoice"),
     }),
   }, async (args) => {
+    // Money (FINANCE_ROLES), like /api/admin/payments.
+    if (!ctx.user.admin) throw new ToolError("Only owners and admins can create invoices and payment links.");
     if (!args.order_id && !args.order_number) throw new ToolError("Give order_id or order_number.");
     let q = ctx.db.from("orders").select("id, order_number, user_id, status, company, customer_email, customer_phone, subtotal, tax, discount_amount, total, payment_status, users!orders_user_id_fkey(full_name, company)");
     q = args.order_id ? q.eq("id", args.order_id) : q.eq("order_number", args.order_number!.trim().toUpperCase());
@@ -559,6 +562,7 @@ export function registerSalesTools(server: McpServer, ctx: McpContext) {
         document_url: url,
       };
     } else {
+      if (!ctx.user.admin) throw new ToolError("Only owners and admins can send invoices and receipts.");
       if (!args.payment_id) throw new ToolError(`An ${args.kind} is sent by its payment_id.`);
       const loaded = await loadPaymentDocument(ctx.db, args.payment_id);
       if (loaded.error || !loaded.data) throw new ToolError("That invoice doesn't exist.");

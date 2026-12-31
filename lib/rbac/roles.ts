@@ -48,6 +48,51 @@ export const INTERNAL_ROLES = [
   ROLES.DESIGNER,
 ] as const satisfies readonly AppRole[];
 
+// Role tiers. ADMIN_CONSOLE_ROLES only says who may open /admin; what each
+// person may then read or change is one of these. API routes pass a tier to
+// verifyAdminRequest, and the database mirrors them (supabase/migrations/
+// 20261231000007_role_scopes.sql): is_staff_or_admin() = OFFICE_STAFF_ROLES,
+// is_production_staff() = PRODUCTION_ROLES.
+
+/** Money: refunds, card charges, payment links, invoices, coupons, prices and markup, payouts, financial reports. */
+export const FINANCE_ROLES = [ROLES.SUPER_ADMIN, ROLES.ADMIN] as const satisfies readonly AppRole[];
+
+/** Accounts: users and roles, store settings, integrations, broadcasts. */
+export const ACCOUNT_ADMIN_ROLES = [ROLES.SUPER_ADMIN, ROLES.ADMIN] as const satisfies readonly AppRole[];
+
+/** Front office: customers, orders, messages, pipeline, documents. Never installers or production managers. */
+export const OFFICE_STAFF_ROLES = [
+  ROLES.SUPER_ADMIN,
+  ROLES.ADMIN,
+  ROLES.EMPLOYEE,
+  ROLES.STAFF,
+  ROLES.CUSTOMER_SUPPORT,
+] as const satisfies readonly AppRole[];
+
+/** Shop floor: production jobs, the production schedule, shipments, artwork and proofs for jobs. */
+export const PRODUCTION_ROLES = [
+  ROLES.SUPER_ADMIN,
+  ROLES.ADMIN,
+  ROLES.EMPLOYEE,
+  ROLES.STAFF,
+  ROLES.PRODUCTION_MANAGER,
+  ROLES.INSTALLER,
+] as const satisfies readonly AppRole[];
+
+/** Product catalog content (not prices or markup, which are FINANCE_ROLES). */
+export const CATALOG_ROLES = [
+  ROLES.SUPER_ADMIN,
+  ROLES.ADMIN,
+  ROLES.EMPLOYEE,
+  ROLES.STAFF,
+  ROLES.PRODUCTION_MANAGER,
+] as const satisfies readonly AppRole[];
+
+/** True when `role` is one of `roles` (any string in, so it works on raw profile rows). */
+export function roleIn(role: string | null | undefined, roles: readonly string[]) {
+  return typeof role === "string" && roles.includes(role);
+}
+
 export function isAppRole(role: string | null | undefined): role is AppRole {
   return Object.values(ROLES).includes(role as AppRole);
 }
