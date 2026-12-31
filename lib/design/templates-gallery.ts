@@ -1,6 +1,6 @@
-// Server-only: data for the public /templates gallery. The active design styles
-// (each linked to a fitting product in the designer) and a strip of showcase
-// product photos printed with real client brands.
+// Server-only: the AI design styles from the database (each linked to a fitting
+// product in the designer), used by the homepage, and the strip of showcase
+// product photos printed with real client brands, used there and on /templates.
 
 import { createClient } from "@supabase/supabase-js";
 
@@ -26,35 +26,25 @@ export function productsByKind(products: ProductRow[]): Map<string, string> {
   return out;
 }
 
-export async function loadTemplatesGallery(): Promise<TemplatesGallery> {
+/** A service-role client for the public gallery pages (null without config). */
+export function galleryDb() {
   const config = getServerSupabaseConfig();
-  if (config.error) return { styles: [], showcase: [] };
-  const db = createClient(config.supabaseUrl, config.serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  if (config.error) return null;
+  return createClient(config.supabaseUrl, config.serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
+}
 
-  const [styles, products, showcase] = await Promise.all([
-    db.from("design_styles").select("slug, name, look, uses, kinds, preview_url, artwork_only, sort").eq("active", true).order("sort").order("name"),
-    db.from("products").select("id, slug, name, category, featured, designer_surfaces").eq("active", true).is("deleted_at", null),
-    db.from("product_showcase").select("product_id, image_url, brand_kit_id, generated_at").not("image_url", "is", null).order("generated_at", { ascending: false }).limit(40),
-  ]);
+export type GalleryDb = NonNullable<ReturnType<typeof galleryDb>>;
+export type GalleryProduct = ProductRow;
 
-  const productRows = (products.data ?? []) as ProductRow[];
-  const byKind = productsByKind(productRows);
-  const gallery: GalleryStyle[] = ((styles.data ?? []) as (Omit<GalleryStyle, "href"> & { sort: number })[]).map((s) => {
-    const kinds = s.kinds ?? [];
-    const slug = kinds.map((k) => byKind.get(k)).find(Boolean);
-    return {
-      slug: s.slug,
-      name: s.name,
-      look: s.look,
-      uses: s.uses,
-      kinds,
-      preview_url: s.preview_url,
-      artwork_only: !!s.artwork_only,
-      href: slug ? `/designer.html?product=${encodeURIComponent(slug)}&style=${encodeURIComponent(s.slug)}` : null,
-    };
-  });
+/** Active products, with the fields the galleries need. */
+export async function loadGalleryProducts(db: GalleryDb): Promise<ProductRow[]> {
+  const { data } = await db.from("products").select("id, slug, name, category, featured, designer_surfaces").eq("active", true).is("deleted_at", null);
+  return (data ?? []) as ProductRow[];
+}
 
-  // Showcase strip: one photo per brand where possible, live products only.
+/** Showcase strip: up to 8 product photos made for client brands, one per brand where possible, live products only. */
+export async function loadShowcaseStrip(db: GalleryDb, productRows: ProductRow[]): Promise<GalleryShowcase[]> {
+  const showcase = await db.from("product_showcase").select("product_id, image_url, brand_kit_id, generated_at").not("image_url", "is", null).order("generated_at", { ascending: false }).limit(40);
   const rows = (showcase.data ?? []) as { product_id: string; image_url: string; brand_kit_id: string | null }[];
   const brandIds = [...new Set(rows.map((r) => r.brand_kit_id).filter((id): id is string => !!id))];
   const brands = brandIds.length ? await db.from("brand_kits").select("id, name, active").in("id", brandIds) : { data: [] };
@@ -75,6 +65,33 @@ export async function loadTemplatesGallery(): Promise<TemplatesGallery> {
     }
     if (strip.length >= 8) break;
   }
+  return strip;
+}
 
-  return { styles: gallery, showcase: strip };
+export async function loadTemplatesGallery(): Promise<TemplatesGallery> {
+  const db = galleryDb();
+  if (!db) return { styles: [], showcase: [] };
+
+  const [styles, productRows] = await Promise.all([
+    db.from("design_styles").select("slug, name, look, uses, kinds, preview_url, artwork_only, sort").eq("active", true).order("sort").order("name"),
+    loadGalleryProducts(db),
+  ]);
+
+  const byKind = productsByKind(productRows);
+  const gallery: GalleryStyle[] = ((styles.data ?? []) as (Omit<GalleryStyle, "href"> & { sort: number })[]).map((s) => {
+    const kinds = s.kinds ?? [];
+    const slug = kinds.map((k) => byKind.get(k)).find(Boolean);
+    return {
+      slug: s.slug,
+      name: s.name,
+      look: s.look,
+      uses: s.uses,
+      kinds,
+      preview_url: s.preview_url,
+      artwork_only: !!s.artwork_only,
+      href: slug ? `/designer.html?product=${encodeURIComponent(slug)}&style=${encodeURIComponent(s.slug)}` : null,
+    };
+  });
+
+  return { styles: gallery, showcase: await loadShowcaseStrip(db, productRows) };
 }

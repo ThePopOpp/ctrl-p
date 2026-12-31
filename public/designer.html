@@ -4839,8 +4839,13 @@ const dnLib = { data: {}, loading: {}, error: {}, cat: { templates: 'all', style
 // The original hand-drawn templates, filed under the new categories.
 const DN_LEGACY_TEMPLATE_CATS = { business: 'business-cards', luxury: 'business-cards', dark: 'business-cards', promo: 'retail', signage: 'signs', food: 'restaurant', health: 'health', realestate: 'real-estate', events: 'events', trades: 'trades' };
 
-async function dnLoadLibrary(kind) {
-  if (dnLib.data[kind] || dnLib.loading[kind]) return;
+function dnLoadLibrary(kind) {
+  if (dnLib.data[kind]) return Promise.resolve();
+  dnLib.pending = dnLib.pending || {};
+  if (!dnLib.pending[kind]) dnLib.pending[kind] = dnFetchLibrary(kind).finally(() => { dnLib.pending[kind] = null; });
+  return dnLib.pending[kind];
+}
+async function dnFetchLibrary(kind) {
   dnLib.loading[kind] = true;
   dnLib.error[kind] = null;
   try {
@@ -9618,12 +9623,34 @@ function renderGeminiStyles() {
   </div>`;
 }
 
-/** ?style=<slug> opens the Styles tool with that style picked. */
+/**
+ * Links from /templates: ?template=<id> or ?style=<id> opens that panel and adds
+ * the design; ?style=<category> just opens Styles on that category. The param
+ * is then dropped from the URL so a reload doesn't add the design again.
+ */
 function styBootFromUrl() {
-  const slug = new URLSearchParams(window.location.search).get('style');
-  if (!slug || !/^[a-z0-9-]{1,80}$/.test(slug)) return;
-  setTool('styles');
-  dnLoadLibrary('styles').then(() => { if (dnLib.data.styles?.categories.some(c => c.id === slug)) { dnLib.cat.styles = slug; if (currentTool === 'styles') setTool('styles'); } });
+  const params = new URLSearchParams(window.location.search);
+  const pick = params.has('template') ? ['templates', params.get('template')] : params.has('style') ? ['styles', params.get('style')] : null;
+  if (!pick) return;
+  const [kind, id] = pick;
+  if (!id || !/^[a-z0-9-]{1,80}$/.test(id)) return;
+  const tool = kind === 'templates' ? 'designs' : 'styles';
+  setTool(tool);
+  dnLoadLibrary(kind).then(() => {
+    const lib = dnLib.data[kind];
+    if (!lib) return;
+    const design = lib.designs.find(d => d.id === id);
+    if (design) {
+      dnLib.cat[kind] = design.category;
+      dnUseLibraryDesign(kind, id);
+    } else if (lib.categories.some(c => c.id === id)) {
+      dnLib.cat[kind] = id;
+    }
+    if (currentTool === tool) setTool(tool);
+    params.delete(kind === 'templates' ? 'template' : 'style');
+    const qs = params.toString();
+    history.replaceState(history.state, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+  });
 }
 
 // "Photorealistic mockup": rasterize the current design to PNG in the browser,
