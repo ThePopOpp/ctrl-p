@@ -125,6 +125,7 @@ export const isNoneLabel = (label: string) => /^(none|no)\b/i.test(label.trim())
 export function addonGroups(line: RetailLine | undefined): AddonGroup[] {
   const groups: AddonGroup[] = [];
   for (const a of line?.addons ?? []) {
+    if (a.hidden) continue; // retired: still priced for old carts, not offered
     const g = groups.find((x) => x.group === a.group);
     if (g) g.options.push(a);
     else groups.push({ group: a.group, options: [a] });
@@ -139,14 +140,59 @@ export function addonGroups(line: RetailLine | undefined): AddonGroup[] {
 /** The first $0 option of a group (the preselected one). */
 export const defaultAddon = (g: AddonGroup): PriceAddon => g.options.find((o) => !o.price) ?? g.options[0];
 
-/** The chosen option per group (a stale or missing choice falls back to the default). */
-export function selectedAddons(groups: AddonGroup[], sel: Record<string, string>): PriceAddon[] {
-  return groups.map((g) => g.options.find((o) => o.key === sel[g.group]) ?? defaultAddon(g));
+const sameArea = (a: PriceAddon["area"], b: PriceAddon["area"]) =>
+  !!a && !!b && a.location === b.location && a.w === b.w && a.h === b.h && (a.spot ?? null) === (b.spot ?? null);
+
+/**
+ * The chosen option per group (a stale or missing choice falls back to the
+ * default). `known` (every add-on of the product by key, see addonIndex) keeps
+ * a print location chosen when the print method changes and its key with it:
+ * the option with the same print area is picked instead.
+ */
+export function selectedAddons(groups: AddonGroup[], sel: Record<string, string>, known?: Map<string, PriceAddon>): PriceAddon[] {
+  return groups.map((g) => {
+    const key = sel[g.group];
+    const own = g.options.find((o) => o.key === key);
+    if (own) return own;
+    const was = key ? known?.get(key)?.area : null;
+    return (was && g.options.find((o) => sameArea(o.area, was))) || defaultAddon(g);
+  });
+}
+
+/** Every add-on of a matrix by key (the first line that has it). */
+export function addonIndex(matrix: RetailMatrix): Map<string, PriceAddon> {
+  const out = new Map<string, PriceAddon>();
+  for (const l of matrix.lines) for (const a of l.addons) if (!out.has(a.key)) out.set(a.key, a);
+  return out;
 }
 
 /** Add-on keys to price: the synthetic None and "None"/"No …" labels are left out. */
 export function addonKeysForPricing(chosen: PriceAddon[]): string[] {
   return chosen.filter((a) => a.key !== NONE_KEY && !isNoneLabel(a.label)).map((a) => a.key);
+}
+
+// ─── Print locations (apparel add-ons with a print area) ───────────────────
+
+/** A group of print-area options (a tee's front size, back print, sleeve…). */
+export const isLocationGroup = (g: AddonGroup) => g.options.some((o) => !!o.area);
+
+/**
+ * Print-location groups first (shown as their own "Print Locations" section),
+ * then the rest (neck label, packaging…), each keeping its index into `groups`.
+ */
+export function splitLocationGroups(groups: AddonGroup[]): { locations: { group: AddonGroup; index: number }[]; extras: { group: AddonGroup; index: number }[] } {
+  const all = groups.map((group, index) => ({ group, index }));
+  return { locations: all.filter((x) => isLocationGroup(x.group)), extras: all.filter((x) => !isLocationGroup(x.group)) };
+}
+
+/** The chosen print areas (None left out), e.g. for the summary and the artwork slots. */
+export function chosenPrintAreas(chosen: PriceAddon[]): { addon: PriceAddon; area: NonNullable<PriceAddon["area"]> }[] {
+  return chosen.flatMap((a) => (a.area && a.key !== NONE_KEY ? [{ addon: a, area: a.area }] : []));
+}
+
+/** "Front 14×16 in, Left sleeve 3.5×3.5 in": the chosen print locations in a few words. */
+export function printLocationsText(chosen: PriceAddon[], labelOf: (area: NonNullable<PriceAddon["area"]>) => string): string {
+  return chosenPrintAreas(chosen).map(({ area }) => `${labelOf(area)} ${area.w}×${area.h} in`).join(", ");
 }
 
 /** "+$84.00 ea", "+$3.65/sq ft", "+$5.00"; "" for free options. */

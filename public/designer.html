@@ -1813,7 +1813,8 @@ function buildCanvas() {
   const preservedLayers = layers.filter(layer => layer.el);
   const switcher = document.getElementById('side-switcher');
   const labels   = document.getElementById('canvas-labels');
-  const showSideSwitcher = currentProduct === 'bc' || (currentProduct === 'fl' && fl.sides === 'double') || (isGeneric(currentProduct) && genSurfaces().length === 2);
+  const showSideSwitcher = currentProduct === 'bc' || (currentProduct === 'fl' && fl.sides === 'double') || (isGeneric(currentProduct) && genSurfaces().length === 2 && !genUsesLocations());
+  if (typeof genRenderLocationSwitcher === 'function') genRenderLocationSwitcher();
   if (switcher) {
     switcher.style.display = showSideSwitcher ? 'flex' : 'none';
     const frontBtn = document.getElementById('side-front');
@@ -5768,8 +5769,62 @@ function genBaseSurfaces(rec = genRecord()) {
 function genSurfaces(rec = genRecord()) {
   const base = genBaseSurfaces(rec);
   if (base.length === 1 && isDoubleSidedSpec(gen.colorspec)) return [...base, { ...base[0], key: 'back', label: 'Back' }];
+  if (genApparelKind(rec) === 'garment' && base.length) return genTeeSurfaces(rec, base);
   const extra = genApparelSurfaces(rec, base);
   return extra.length ? [...base, ...extra] : base;
+}
+
+// Every add-on of the product by key (from any price line: an option's print
+// area is the same on all of them; reading the matrix avoids picking a line,
+// which itself needs the surfaces).
+const genAddonIndexCache = new WeakMap();
+function genAddonIndex(m = genMatrix()) {
+  let idx = genAddonIndexCache.get(m);
+  if (!idx) {
+    idx = new Map();
+    (m.lines || []).forEach(l => (l.addons || []).forEach(a => { if (!idx.has(a.key)) idx.set(a.key, a); }));
+    genAddonIndexCache.set(m, idx);
+  }
+  return idx;
+}
+const genAreaOf = a => (a && a.area && a.area.location && Number(a.area.w) > 0 && Number(a.area.h) > 0)
+  ? { location: String(a.area.location), w: Number(a.area.w), h: Number(a.area.h), spot: a.area.spot || null } : null;
+/** The chosen options that carry a print area (a tee's front size, back print, sleeves…). */
+function genChosenPrintAreas(rec = genRecord()) {
+  const idx = genAddonIndex(genMatrix(rec));
+  return Object.entries(gen.addons || {}).map(([group, key]) => ({ group, addon: idx.get(key) }))
+    .map(x => ({ ...x, area: genAreaOf(x.addon) })).filter(x => x.area);
+}
+/** Does this product sell print locations (add-ons with print areas)? */
+function genHasPrintLocations(rec = genRecord()) {
+  for (const a of genAddonIndex(genMatrix(rec)).values()) if (a.area && !a.hidden) return true;
+  return false;
+}
+// Garments: every print area is a location on the shirt (TEE_LOCATIONS) with
+// its own canvas and layers. The front comes from the product's surfaces, sized
+// by the chosen front print option; the other locations by their options.
+function genTeeSurfaces(rec, base) {
+  const chosen = genChosenPrintAreas(rec);
+  const baseFront = base.find(s => s.key === 'front') || base[0];
+  const front = chosen.find(c => c.area.location === 'front')?.area || { location: 'front', w: baseFront.width, h: baseFront.height };
+  const out = [];
+  const add = (key, area, extra = {}) => {
+    if (out.some(o => o.key === key)) return;
+    const c = genTeeLocationCenter(area, front);
+    out.push({ unit: 'in', shape: 'rect', ...extra, key, location: area.location, label: genTeeAreaLabel(area), width: area.w, height: area.h, spot: area.spot || null, view: TEE_LOCATIONS[area.location]?.view || 'front', cx: c.x, cy: c.y });
+  };
+  add('front', front, baseFront);
+  base.forEach(s => { if (s !== baseFront && TEE_LOCATIONS[s.key]) add(s.key, { location: s.key, w: s.width, h: s.height }, s); });
+  chosen.forEach(c => add(c.area.location, c.area));
+  // Garments whose options have no print areas: back print, sleeve, neck label by option name.
+  if (!genHasPrintLocations(rec)) {
+    genApparelSurfaces(rec, out).forEach(s => {
+      const loc = s.key === 'sleeve' ? 'left-sleeve' : s.key;
+      if (TEE_LOCATIONS[loc]) add(s.key, { location: loc, w: s.width, h: s.height }, { label: s.label });
+    });
+  }
+  const order = Object.keys(TEE_LOCATIONS);
+  return out.sort((a, b) => order.indexOf(a.location) - order.indexOf(b.location));
 }
 
 // Apparel wording and decoration areas. Hats: Hat Style / Decoration; garments:
@@ -5827,6 +5882,47 @@ function genPhotoFrame(kind, style) {
 }
 function genStyleFrontArea(kind, style) {
   return kind === 'hat' && /beanie/i.test(String(style || '')) ? { w: 4.5, h: 2, label: 'Front cuff' } : null;
+}
+// T-shirt print locations, in photo inches from the tee frame's print center
+// (x right, y down as seen on the front photo; back locations on the back of
+// the same silhouette). align 'top': y is the top edge (bigger prints grow
+// down); 'below': y is the gap under the front print; else (x, y) is the center.
+// A price add-on's `area` ({ location, w, h, spot }) picks the location and size.
+// Mirrors TEE_LOCATIONS / TEE_CHEST_SPOTS / teeLocationCenter / teeAreaLabel in
+// lib/products/apparel-photos.ts.
+const TEE_LOCATIONS = {
+  'front': { label: 'Front', view: 'front', x: 0, y: -7, align: 'top' },
+  'front-bottom': { label: 'Front bottom', view: 'front', x: 0, y: 22 },
+  'front-zone-2': { label: 'Front zone 2', view: 'front', x: 0, y: 1.5, align: 'below' },
+  'left-sleeve': { label: 'Left sleeve', view: 'sleeve', x: 14.2, y: -3.1 },
+  'right-sleeve': { label: 'Right sleeve', view: 'sleeve', x: -14.2, y: -3.1 },
+  'back-top': { label: 'Back top', view: 'back', x: 0, y: -11 },
+  'back': { label: 'Back', view: 'back', x: 0, y: -8, align: 'top' },
+  'back-bottom': { label: 'Back bottom', view: 'back', x: 0, y: 22 },
+  'neck': { label: 'Neck label', view: 'neck', x: 0, y: 0 },
+};
+const TEE_CHEST_SPOTS = {
+  'left-chest': { x: 4, y: -4.5 },
+  'right-chest': { x: -4, y: -4.5 },
+};
+const TEE_VIEWS = [['front', 'Front'], ['back', 'Back'], ['sleeve', 'Sleeves'], ['neck', 'Label']];
+function genTeeLocationCenter(area, front = null) {
+  const spot = area.spot ? TEE_CHEST_SPOTS[area.spot] : null;
+  if (spot) return { x: spot.x, y: spot.y };
+  const loc = TEE_LOCATIONS[area.location];
+  if (!loc) return { x: 0, y: 0 };
+  if (loc.align === 'top') return { x: loc.x, y: loc.y + area.h / 2 };
+  if (loc.align === 'below') {
+    const f = front || { location: 'front', w: 12, h: 14 };
+    const fc = genTeeLocationCenter(f);
+    return { x: loc.x, y: fc.y + f.h / 2 + loc.y + area.h / 2 };
+  }
+  return { x: loc.x, y: loc.y };
+}
+function genTeeAreaLabel(area) {
+  if (area.spot === 'left-chest') return 'Left chest';
+  if (area.spot === 'right-chest') return 'Right chest';
+  return TEE_LOCATIONS[area.location]?.label || designerTitle(area.location);
 }
 // Mirrors colorLabel() in lib/products/garment-colors.ts.
 function genColorLabel(rec = genRecord()) {
@@ -6022,6 +6118,7 @@ function genEnsureValid() {
     }
     const picked = pxPickLine(m, genLineConfig());
     if (picked && typeof picked === 'object') {
+      genCarryPrintAreas(picked, m);
       Object.keys(gen.addons || {}).forEach(group => {
         if (!picked.addons.some(a => a.group === group && a.key === gen.addons[group])) delete gen.addons[group];
       });
@@ -6046,6 +6143,33 @@ function genEnsureValid() {
   }
   const surfaces = genSurfaces(rec);
   if (!surfaces.some(s => s.key === gen.surfaceKey)) gen.surfaceKey = surfaces[0].key;
+}
+
+// Print locations survive a change of print method (whose options have their
+// own keys): the option with the same print area on the new line is kept. A
+// retired "Sleeve Print: one / both sleeves" choice (older drafts and links)
+// becomes the Left / Right Sleeve locations, and its layers move with it.
+function genCarryPrintAreas(line, m = genMatrix()) {
+  const idx = genAddonIndex(m);
+  const onLine = (group, key) => line.addons.some(a => a.group === group && a.key === key);
+  const same = (a, b) => a && b && a.location === b.location && a.w === b.w && a.h === b.h && (a.spot || null) === (b.spot || null);
+  Object.entries({ ...(gen.addons || {}) }).forEach(([group, key]) => {
+    const old = idx.get(key);
+    if (old?.hidden && /sleeve/i.test(group) && genHasPrintLocations()) {
+      delete gen.addons[group];
+      const want = /both/i.test(old.label) ? ['left-sleeve', 'right-sleeve'] : ['left-sleeve'];
+      want.forEach(loc => { const a = line.addons.find(x => !x.hidden && genAreaOf(x)?.location === loc); if (a) gen.addons[a.group] = a.key; });
+      if (gen.surfaceSnapshots?.sleeve && !gen.surfaceSnapshots['left-sleeve']) { gen.surfaceSnapshots['left-sleeve'] = gen.surfaceSnapshots.sleeve; delete gen.surfaceSnapshots.sleeve; }
+      if (gen.surfaceKey === 'sleeve') gen.surfaceKey = 'left-sleeve';
+      return;
+    }
+    if (onLine(group, key)) return;
+    const was = genAreaOf(old);
+    if (!was) return;
+    const inGroup = line.addons.filter(a => a.group === group && !a.hidden);
+    const match = inGroup.find(a => same(genAreaOf(a), was)) || inGroup.find(a => genAreaOf(a)?.location === was.location && !a.area.spot === !was.spot);
+    if (match) gen.addons[group] = match.key;
+  });
 }
 
 // The product page sends the customer's selection (?config={…}, a PriceConfig)
@@ -6163,7 +6287,15 @@ function genSetSurface(key) {
   buildCanvas();
   const snap = gen.surfaceSnapshots[key];
   if (snap) restoreDesign(snap);
-  setTool('swap');
+  renderToolPanel();
+}
+// Re-render the open options / tool panel (phones: only when its flyout is already open).
+function renderToolPanel() {
+  if (window.innerWidth < 1024) {
+    if (document.getElementById('mobile-flyout')?.classList.contains('open')) setTool(currentTool || 'swap');
+    return;
+  }
+  setTool(currentTool || 'swap');
 }
 
 function genApply(mutate) {
@@ -6237,7 +6369,8 @@ function genOptions() {
   const picked = pxPickLine(m, genLineConfig());
   if (picked && typeof picked === 'object') {
     out.line = picked;
-    designerUniq(picked.addons.map(a => a.group)).forEach(group => out.groups.push({ group, options: picked.addons.filter(a => a.group === group) }));
+    const offered = picked.addons.filter(a => !a.hidden); // hidden: retired, still priced for older carts
+    designerUniq(offered.map(a => a.group)).forEach(group => out.groups.push({ group, options: offered.filter(a => a.group === group) }));
     out.turnarounds = (picked.turnaround || []).filter(t => (!t.max_qty || gen.qty <= t.max_qty) && genTurnaroundFitsSize(t));
   }
   return out;
@@ -6245,13 +6378,14 @@ function genOptions() {
 
 function genSummary() {
   const d = genDims();
-  const parts = [`${+d.w.toFixed(3)}×${+d.h.toFixed(3)} in`];
+  const parts = [genUsesLocations() ? `Prints: ${genLocationsText()}` : `${+d.w.toFixed(3)}×${+d.h.toFixed(3)} in`];
   if (genGarmentSizes()) parts.push(genSizeText() || 'No sizes');
   if (gen.stock) parts.push(gen.stock);
   if (genColor()) parts.push(genColor().name);
   if (gen.colorspec) parts.push(gen.colorspec);
   const line = genOptions().line;
-  Object.values(gen.addons || {}).forEach(key => { const a = line?.addons.find(x => x.key === key); if (a) parts.push(`${a.group}: ${a.label}`); });
+  const tee = genUsesLocations();
+  Object.values(gen.addons || {}).forEach(key => { const a = line?.addons.find(x => x.key === key); if (a && !(tee && genAreaOf(a))) parts.push(`${a.group}: ${a.label}`); });
   if (gen.turnaround) { const t = line?.turnaround.find(x => x.key === gen.turnaround); if (t) parts.push(t.label); }
   return parts.join(' · ');
 }
@@ -6324,6 +6458,7 @@ function genPreloadColorPhotos(style) {
 function genOutline(surface, w, h) {
   const kind = genApparelKind();
   if (!kind || !surface) return null;
+  if (kind === 'garment' && surface.view) return genTeeOutline(surface, w, h);
   const key = surface.key;
   const cx = w / 2;
   const style = String(gen.stock || '');
@@ -6346,36 +6481,7 @@ function genOutline(surface, w, h) {
   const seam = d => shapes.push({ d, fill: 'none', stroke: light ? 'rgba(0,0,0,.16)' : 'rgba(255,255,255,.22)', width: 1 });
   const hole = d => shapes.push({ d, fill: light ? 'rgba(0,0,0,.09)' : 'rgba(0,0,0,.35)', stroke: edge, width: 1 });
 
-  if (kind === 'garment' && (key === 'front' || key === 'back')) {
-    const k = Math.max(w / 12, h / 14);
-    const X = x => cx + x * k, Y = y => y * k;
-    const front = key === 'front';
-    const longSleeve = /long sleeve/i.test(style);
-    const sleeve = longSleeve
-      ? [['L', X(18.5), Y(20.5)], ['L', X(15.6), Y(21.6)], ['L', X(10.6), Y(4.5)]]
-      : [['L', X(15.5), Y(2.2)], ['L', X(12.6), Y(4.6)], ['L', X(10.6), Y(2.0)]];
-    const neckDip = front ? -1.6 : -4.0;
-    body([
-      ['M', X(-3.6), Y(-5.2)], ['Q', X(0), Y(neckDip), X(3.6), Y(-5.2)],
-      ['L', X(9.6), Y(-4.2)], ...sleeve,
-      ['L', X(10.8), Y(21.5)], ['Q', X(0), Y(22.1), X(-10.8), Y(21.5)],
-      ['L', X(-10.6), Y(longSleeve ? 4.5 : 2.0)],
-      ...(longSleeve ? [['L', X(-15.6), Y(21.6)], ['L', X(-18.5), Y(20.5)]] : [['L', X(-12.6), Y(4.6)], ['L', X(-15.5), Y(2.2)]]),
-      ['L', X(-9.6), Y(-4.2)], ['Z']
-    ]);
-    // Collar rib and shoulder/sleeve seams.
-    seam([['M', X(-4.1), Y(-5.0)], ['Q', X(0), Y(front ? -0.2 : -3.0), X(4.1), Y(-5.0)]]);
-    seam([['M', X(9.6), Y(-4.2)], ['L', X(10.6), Y(longSleeve ? 4.5 : 2.0)]]);
-    seam([['M', X(-9.6), Y(-4.2)], ['L', X(-10.6), Y(longSleeve ? 4.5 : 2.0)]]);
-    seam([['M', X(10.75), Y(20.4)], ['Q', X(0), Y(21.0), X(-10.75), Y(20.4)]]);
-  } else if (kind === 'garment' && key === 'sleeve') {
-    body([['M', -1.4, -2.4], ['Q', cx, -3.4, w + 1.4, -2.4], ['L', w + 2.3, h + 2.6], ['L', -2.3, h + 2.6], ['Z']]);
-    seam([['M', -2.1, h + 1.9], ['L', w + 2.1, h + 1.9]]);
-  } else if (kind === 'garment' && key === 'neck') {
-    body([['M', cx - 7.5, h + 3], ['L', cx - 7, -0.6], ['Q', cx, -3.6, cx + 7, -0.6], ['L', cx + 7.5, h + 3], ['Z']]);
-    hole([['M', cx - 6.2, -0.9], ['Q', cx, -4.2, cx + 6.2, -0.9], ['Q', cx, -2.6, cx - 6.2, -0.9], ['Z']]);
-    seam([['M', cx - 6.6, -0.5], ['Q', cx, -2.0, cx + 6.6, -0.5]]);
-  } else if (kind === 'hat' && (key === 'front' || key === 'back')) {
+  if (kind === 'hat' && (key === 'front' || key === 'back')) {
     const k = Math.max(w / 4, h / 2.25);
     const X = x => cx + x * k, Y = y => y * k;
     const dad = /dad|unstructured/i.test(style);
@@ -6415,6 +6521,109 @@ function genOutline(surface, w, h) {
   xs.push(0, w); ys.push(0, h);
   return { shapes, ppi: fixedPpi, minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
 }
+// ── T-shirt views ──
+// Front locations sit on the color's tee photo (or the drawn shirt when the
+// style has no photo), back locations on the drawn back of the same silhouette
+// (we have no back photos), sleeves and the neck label on close-up drawings.
+// The silhouette is traced from our tee photos, in photo px (TEE_SILHOUETTE:
+// the right half, top to bottom; the left half mirrors it), so front and back
+// line up with the photo and with TEE_LOCATIONS.
+const TEE_SILHOUETTE = {
+  shoulder: [[850, 80], [940, 118], [1022, 160]],
+  short: [[1040, 190], [1068, 240], [1098, 320], [1127, 400], [1156, 480], [1180, 528], [1150, 546], [1083, 562], [1033, 582], [975, 604], [935, 598]],
+  long: [[1062, 240], [1112, 420], [1160, 700], [1200, 960], [1228, 1150], [1190, 1185], [1112, 1178], [1075, 960], [1025, 780], [975, 640], [935, 600]],
+  body: [[922, 640], [917, 740], [924, 900], [935, 1120], [946, 1290]],
+};
+function genTeeOutline(surface, w, h) {
+  const style = String(gen.stock || '');
+  const color = genColor();
+  const main = color?.hex || '#ffffff';
+  const light = genIsLight(main);
+  const edge = light ? '#a1a1aa' : '#52525b';
+  const shapes = [];
+  const body = d => shapes.push({ d, fill: main, stroke: edge, width: 1.25 });
+  const seam = d => shapes.push({ d, fill: 'none', stroke: light ? 'rgba(0,0,0,.16)' : 'rgba(255,255,255,.22)', width: 1 });
+  const hole = d => shapes.push({ d, fill: light ? 'rgba(0,0,0,.09)' : 'rgba(0,0,0,.35)', stroke: edge, width: 1 });
+  const cx = w / 2;
+  const view = surface.view;
+  const bounds = extra => {
+    const xs = [0, w], ys = [0, h];
+    shapes.forEach(s => s.d.forEach(seg => { for (let i = 1; i + 1 < seg.length; i += 2) { xs.push(seg[i]); ys.push(seg[i + 1]); } }));
+    return { shapes, minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys), ...extra };
+  };
+  if (view === 'sleeve') {
+    body([['M', -1.4, -2.4], ['Q', cx, -3.4, w + 1.4, -2.4], ['L', w + 2.3, h + 2.6], ['L', -2.3, h + 2.6], ['Z']]);
+    seam([['M', -2.1, h + 1.9], ['L', w + 2.1, h + 1.9]]);
+    return bounds({ ppi: null, zones: [] });
+  }
+  if (view === 'neck') {
+    body([['M', cx - 7.5, h + 3], ['L', cx - 7, -0.6], ['Q', cx, -3.6, cx + 7, -0.6], ['L', cx + 7.5, h + 3], ['Z']]);
+    hole([['M', cx - 6.2, -0.9], ['Q', cx, -4.2, cx + 6.2, -0.9], ['Q', cx, -2.6, cx - 6.2, -0.9], ['Z']]);
+    seam([['M', cx - 6.6, -0.5], ['Q', cx, -2.0, cx + 6.6, -0.5]]);
+    return bounds({ ppi: null, zones: [] });
+  }
+  // Front / back: the whole shirt at one scale, the print area at (0,0)–(w,h).
+  const F = APPAREL_PHOTO_FRAMES['tee'];
+  const ox = surface.cx || 0, oy = surface.cy || 0;
+  const X = px => (px - F.cx) / F.ppi - ox + w / 2, Y = py => (py - F.cy) / F.ppi - oy + h / 2;
+  const P = (cmd, ...pts) => [cmd, ...pts.flatMap(([px, py]) => [X(px), Y(py)])];
+  const mirror = ([px, py]) => [2 * F.cx - px, py];
+  // The other locations on this side, dashed (click one to design it); sleeves are marked on the front.
+  const zones = genSurfaces().filter(o => o.key !== surface.key && (o.view === view || (view === 'front' && o.view === 'sleeve')))
+    .map(o => ({ key: o.key, label: o.label, x: o.cx - ox + w / 2 - o.width / 2, y: o.cy - oy + h / 2 - o.height / 2, w: o.width, h: o.height, art: o.view === view }));
+  const href = view === 'front' ? genColorImage(color, style) : null;
+  let out;
+  if (href) {
+    genPreloadColorPhotos(style);
+    const x = X(0), y = Y(0), pw = F.w / F.ppi, ph = F.h / F.ppi;
+    out = { photo: { href, x, y, w: pw, h: ph }, shapes: [], minX: Math.min(0, x), maxX: Math.max(w, x + pw), minY: Math.min(0, y), maxY: Math.max(h, y + ph) };
+  } else {
+    const S = TEE_SILHOUETTE;
+    const right = [...S.shoulder, ...(/long sleeve/i.test(style) ? S.long : S.short), ...S.body];
+    const front = view === 'front';
+    body([
+      P('M', mirror([758, 46])), P('Q', [F.cx, front ? 345 : 95], [758, 46]),
+      ...right.map(p => P('L', p)),
+      P('Q', [950, 1332], [890, 1338]), P('Q', [F.cx, 1356], mirror([890, 1338])), P('Q', mirror([950, 1332]), mirror([946, 1290])),
+      ...right.slice().reverse().slice(1).map(p => P('L', mirror(p))), ['Z'],
+    ]);
+    seam([P('M', [425, front ? 52 : 56]), P('Q', [F.cx, front ? 390 : 128], [771, front ? 52 : 56])]);
+    [p => p, mirror].forEach(m => seam([P('M', m([1022, 160])), P('Q', m([965, 380]), m([935, 600]))]));
+    seam([P('M', [250, 1296]), P('Q', [F.cx, 1314], [946, 1296])]);
+    out = bounds({});
+  }
+  // Small areas (chest logos): show the part of the shirt around them, not the whole shirt.
+  if (Math.max(w, h) < 8) {
+    const m = 6;
+    out.minX = Math.max(out.minX, -m); out.maxX = Math.min(out.maxX, w + m);
+    out.minY = Math.max(out.minY, -m); out.maxY = Math.min(out.maxY, h + m);
+  }
+  return { ...out, ppi: APPAREL_CANVAS_PPI.garment, zones };
+}
+// Another location's design, drawn small in its dashed zone (screen only).
+function genZoneArtMarkup(key) {
+  const snap = gen.surfaceSnapshots?.[key];
+  if (!snap?.layers?.length) return '';
+  const pre = 'z' + designerHash(key) + '-';
+  return snap.layers.slice().reverse().map(l => String(l.html || '')
+    .replace(/\bdesign-object\b/g, '').replace(/\sdata-layer-index="[^"]*"/g, '')
+    .replace(/\sid="([^"]+)"/g, (_, id) => ` id="${pre}${id}"`)
+    .replace(/url\(#([^)]+)\)/g, (_, id) => `url(#${pre}${id})`)
+    .replace(/href="#([^"]+)"/g, (_, id) => `href="#${pre}${id}"`)).join('');
+}
+function genZonesMarkup(zones, ppi, dark) {
+  const f = n => +(n * ppi).toFixed(1);
+  return zones.map(z => {
+    const art = z.art ? genZoneArtMarkup(z.key) : '';
+    const label = escapeHtml(z.label);
+    return `<g class="dz-guide dz-zone" data-zone="${escapeHtml(z.key)}" onclick="genSetSurface('${escapeHtml(z.key)}')" style="cursor:pointer;">
+      <title>Design the ${label} print</title>
+      <rect x="${f(z.x)}" y="${f(z.y)}" width="${f(z.w)}" height="${f(z.h)}" fill="${dark ? '#ffffff' : '#3b82f6'}" fill-opacity=".06" stroke="${dark ? '#d4d4d8' : '#64748b'}" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
+      ${art ? `<svg x="${f(z.x)}" y="${f(z.y)}" width="${f(z.w)}" height="${f(z.h)}" viewBox="0 0 ${f(z.w)} ${f(z.h)}" pointer-events="none">${art}</svg>` : ''}
+      ${art ? '' : `<text x="${f(z.x + z.w / 2)}" y="${f(z.y + z.h / 2)}" dy=".35em" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(7, Math.min(11, f(z.w) / 7))}" font-weight="600" fill="${dark ? '#e4e4e7' : '#52525b'}" pointer-events="none">${label}</text>`}
+    </g>`;
+  }).join('');
+}
 function genOutlineMarkup(outline, ppi) {
   const f = n => +(n * ppi).toFixed(1);
   const path = d => d.map(seg => seg[0] === 'A'
@@ -6434,7 +6643,8 @@ function genAutoFit(key, w, h) {
   requestAnimationFrame(() => {
     const area = document.getElementById('card-svg')?.closest('.canvas-bg');
     if (!area || !area.clientWidth) return;
-    const fit = Math.min(1, (area.clientWidth - (area.clientWidth < 600 ? 150 : 110)) / w, (area.clientHeight - 90) / h); // room for the zoom bar (centred, so twice its width on phones)
+    const top = parseFloat(document.getElementById('card-wrapper')?.style.marginTop) || 0; // tee location tabs
+    const fit = Math.min(1, (area.clientWidth - (area.clientWidth < 600 ? 150 : 110)) / w, (area.clientHeight - 90 - top) / h); // room for the zoom bar (centred, so twice its width on phones)
     setZoom(Math.max(0.1, Math.floor(fit * 100) / 100));
   });
 }
@@ -6688,6 +6898,7 @@ function buildGenericSVG(surface = genSurface()) {
       <clipPath id="gen-clip-bleed"><path d="${d}" transform="${genScaleAbout(cw, ch, bleed)}"/></clipPath>
     </defs>
     ${o ? genOutlineMarkup(o, g.ppi) : ''}
+    ${o?.zones?.length ? genZonesMarkup(o.zones, g.ppi, !genIsLight(genColor(rec)?.hex || '#ffffff')) : ''}
     ${ys?.stake ? `<image class="dz-guide" href="${YARD_SIGN.stake}" x="${ys.stake.x}" y="${ys.stake.y}" width="${ys.stake.w}" height="${ys.stake.h}" preserveAspectRatio="none"/>` : ''}
     ${bleed ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, bleed)}" fill="#ffd7d7" opacity=".28"/>` : ''}
     ${o ? `<path class="dz-guide" d="${d}" fill="#3b82f6" fill-opacity=".04" stroke="#60a5fa" stroke-width="1" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>` : `${sv?.back || ''}<path d="${d}" fill="${ys ? ys.fill : sv ? sv.fill : look.fill}"/>`}
@@ -6709,7 +6920,12 @@ function genSizeLabelText() {
   const d = genDims();
   const parts = [`${+d.w.toFixed(2)}" × ${+d.h.toFixed(2)}"`];
   const s = genSurface();
-  if (genSurfaces().length > 1 && s) parts.push(s.label);
+  if (genUsesLocations()) {
+    // Tees: the location being designed, then every location printed.
+    parts[0] = `${s?.label || 'Front'} ${parts[0]}`;
+    const all = genSurfaces();
+    if (all.length > 1) parts.push(`Prints: ${genLocationsText(all)}`);
+  } else if (genSurfaces().length > 1 && s) parts.push(s.label);
   if (gen.stock) parts.push(gen.stock);
   if (genColor()) parts.push(genColor().name);
   if (gen.colorspec) parts.push(gen.colorspec);
@@ -6725,6 +6941,146 @@ function genSpecsText() {
   const addons = Object.values(gen.addons || {}).map(k => o.line?.addons.find(a => a.key === k)).filter(Boolean).map(a => `${a.group}: ${a.label}`);
   const ta = gen.turnaround ? o.line?.turnaround.find(t => t.key === gen.turnaround)?.label : null;
   return `${rec?.name || 'Product'} Specs\n\nSize: ${+g.w.toFixed(3)}" × ${+g.h.toFixed(3)}"${genSurfaces().length > 1 ? `\nSurfaces: ${genSurfaces().map(s => s.label).join(', ')}` : ''}${gen.stock ? `\n${genSpecLabels(rec).stock}: ${gen.stock}` : ''}${genColor() ? `\n${genColorLabel(rec)}: ${genColor().name}` : ''}${gen.colorspec ? `\n${genSpecLabels(rec).apparel ? genSpecLabels(rec).colorspec : 'Print'}: ${gen.colorspec}` : ''}\nQuantity: ${genGarmentSizes() ? `${genSizeTotal()}\nSizes: ${genSizeText() || '—'}` : gen.qty}${addons.length ? `\nOptions: ${addons.join(', ')}` : ''}${ta ? `\nTurnaround: ${ta}` : ''}\n\nBleed: ${g.constraints.bleed_in}"  ·  Safe area: ${g.constraints.safe_in}"  ·  Min. resolution: ${g.constraints.min_dpi} DPI\n\n${q.ok ? `Total: ${designerMoney(q.total)}` : q.error}`;
+}
+
+// ── Print locations (tees) ──
+// Each location the customer adds (front size, front bottom, zone 2, sleeves,
+// back top / back / back bottom, neck label) is a priced option with a print
+// area: it gets its own canvas and layers (gen.surfaceSnapshots), a dashed zone
+// on the shirt, a tab in the view switcher and a line in the price.
+function genUsesLocations(rec = genRecord()) { return genApparelKind(rec) === 'garment' && genHasPrintLocations(rec); }
+/** Option groups that are print locations, with their index in genOptions().groups. */
+function genLocationGroups(o = genOptions()) {
+  return o.groups.map((grp, gi) => ({ grp, gi, area: genAreaOf(grp.options.find(a => genAreaOf(a))) })).filter(x => x.area);
+}
+function genSurfaceHasDesign(key) {
+  if (key === gen.surfaceKey) return layers.some(l => l.el);
+  return !!gen.surfaceSnapshots?.[key]?.layers?.length;
+}
+function genPriceText(a) {
+  return Number(a.price) ? `+${designerMoney(a.price)}${a.unit === 'each' ? ' ea' : ''}` : 'Included';
+}
+/** Choose option `ai` of location group `gi` (-1: remove it). Asks before deleting a design. */
+function genSetLocation(gi, ai) {
+  const o = genOptions();
+  const grp = o.groups[gi];
+  if (!grp) return;
+  const loc = genAreaOf(grp.options.find(a => genAreaOf(a)))?.location;
+  const surfacesBefore = genSurfaces();
+  const was = surfacesBefore.find(s => s.location === loc);
+  if (ai < 0) {
+    if (!was) return;
+    if (genSurfaceHasDesign(was.key) && !confirm(`Remove the ${was.label} print?\n\nIts design will be deleted and the price goes down.`)) { renderToolPanel(); return; }
+    if (gen.surfaceKey === was.key) { layers.forEach(l => l.el?.remove()); layers = []; selLayer = -1; }
+    delete gen.surfaceSnapshots[was.key];
+    genSetAddon(gi, -1);
+    delete gen.surfaceSnapshots[was.key];
+    renderToolPanel();
+    return;
+  }
+  const next = grp.options[ai];
+  if (!next) return;
+  // Changing a size: design it there, and keep the layers where they were on the shirt.
+  if (was && gen.surfaceKey !== was.key) genSetSurface(was.key);
+  const before = genSurface();
+  genSetAddon(gi, ai);
+  const after = genSurfaces().find(s => s.location === loc);
+  if (after && before && after.key === before.key && gen.surfaceKey === after.key) {
+    const ppi = genGeometry().ppi;
+    const dx = ((before.cx - before.width / 2) - (after.cx - after.width / 2)) * ppi;
+    const dy = ((before.cy - before.height / 2) - (after.cy - after.height / 2)) * ppi;
+    const W0 = before.width * ppi, H0 = before.height * ppi, W1 = after.width * ppi, H1 = after.height * ppi;
+    const live = layers.filter(l => l.el);
+    const fits = live.every(l => l.x + dx >= 0 && l.x + dx <= W1 && l.y + dy >= 0 && l.y + dy <= H1);
+    if (fits) {
+      // Same place on the shirt (a bigger print grows around the design).
+      if (dx || dy) live.forEach(l => { l.x += dx; l.y += dy; applyLayerTransform(l); });
+    } else {
+      // A smaller area (a chest logo): fit the design into it, keeping its proportions.
+      const k = Math.min(W1 / W0, H1 / H0);
+      live.forEach(l => {
+        l.x = (l.x / W0) * W1; l.y = (l.y / H0) * H1;
+        l.scaleX = (l.scaleX ?? l.scale ?? 1) * k; l.scaleY = (l.scaleY ?? l.scale ?? 1) * k;
+        l.scale = Math.sqrt(l.scaleX * l.scaleY);
+        applyLayerTransform(l);
+      });
+    }
+    updateSelectionBox();
+  } else if (after && gen.surfaceKey !== after.key) {
+    genSetSurface(after.key);
+  }
+  renderToolPanel();
+}
+/** Switch to a view (front / back / sleeves / label): its first location, or offer to add one. */
+function genShowView(view) {
+  const here = genSurfaces().filter(s => s.view === view);
+  if (here.length) { if (!here.some(s => s.key === gen.surfaceKey)) genSetSurface(here[0].key); renderToolPanel(); return; }
+  const cand = genLocationGroups().find(x => TEE_LOCATIONS[x.area.location]?.view === view && !x.area.spot);
+  if (!cand) return;
+  const opt = cand.grp.options.find(a => genAreaOf(a)) || cand.grp.options[0];
+  const label = genTeeAreaLabel(genAreaOf(opt));
+  if (!confirm(`Add a ${label.toLowerCase()} print (${genPriceText(opt)})?\n\nYou can change or remove it under Print Locations.`)) return;
+  genSetLocation(cand.gi, cand.grp.options.indexOf(opt));
+}
+function genRenderLocationSwitcher() {
+  const wrap = document.querySelector('.canvas-bg');
+  let el = document.getElementById('loc-switcher');
+  const on = isGeneric(currentProduct) && genUsesLocations();
+  // Room above the shirt for the tabs (genAutoFit leaves it out of the fit).
+  const cardWrap = document.getElementById('card-wrapper');
+  if (cardWrap) cardWrap.style.marginTop = on ? '56px' : '';
+  if (!on) { if (el) el.style.display = 'none'; return; }
+  if (!el && wrap) {
+    el = document.createElement('div');
+    el.id = 'loc-switcher';
+    el.style.cssText = 'position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:10;display:flex;flex-direction:column;align-items:center;gap:6px;max-width:calc(100% - 16px);';
+    wrap.appendChild(el);
+  }
+  if (!el) return;
+  el.style.display = 'flex';
+  const surfaces = genSurfaces();
+  const cur = genSurface();
+  const groups = genLocationGroups();
+  const views = TEE_VIEWS.filter(([v]) => surfaces.some(s => s.view === v) || groups.some(x => TEE_LOCATIONS[x.area.location]?.view === v));
+  const pad = window.innerWidth < 600 ? '6px 9px' : '6px 14px';
+  const tab = (active, onclick, label, dim) => `<button onclick="${onclick}" class="side-tab${active ? ' active' : ''}" style="padding:${pad};white-space:nowrap;border-radius:0;border-right:none;${dim ? 'color:#a1a1aa;' : ''}">${label}</button>`;
+  const viewTabs = views.map(([v, label]) => {
+    const has = surfaces.some(s => s.view === v);
+    return tab(cur?.view === v, `genShowView('${v}')`, has ? label : `+ ${label}`, !has);
+  }).join('');
+  const inView = surfaces.filter(s => s.view === cur?.view);
+  const chips = inView.length > 1 ? `<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center;">${inView.map(s => `<button onclick="genSetSurface('${s.key}')" style="font-size:11px;font-weight:600;padding:3px 10px;border-radius:999px;border:1.5px solid ${s.key === cur.key ? '#18181b' : '#e4e4e7'};background:${s.key === cur.key ? '#18181b' : 'white'};color:${s.key === cur.key ? 'white' : '#52525b'};cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.08);">${escapeHtml(s.label)}${genSurfaceHasDesign(s.key) ? ' •' : ''}</button>`).join('')}</div>` : '';
+  el.innerHTML = `<div class="loc-views" style="display:flex;box-shadow:0 1px 4px rgba(0,0,0,0.12);border-radius:8px;overflow:hidden;border-right:1.5px solid #e4e4e7;">${viewTabs}</div>${chips}`;
+}
+/** "Front 14″ × 16″, Back 12″ × 14″, Left sleeve 3.5″ × 3.5″" */
+function genLocationsText(surfaces = genSurfaces()) {
+  return surfaces.map(s => `${s.label} ${+s.width.toFixed(2)}" × ${+s.height.toFixed(2)}"`).join(', ');
+}
+function genLocationsSection(o, sec) {
+  const cur = genSurface();
+  const surfaces = genSurfaces();
+  const rows = genLocationGroups(o).map(({ grp, gi, area }) => {
+    const chosenKey = gen.addons[grp.group];
+    const priced = grp.options.filter(a => genAreaOf(a));
+    const hasFree = priced.some(a => !Number(a.price));
+    const s = surfaces.find(x => x.location === area.location);
+    const editing = s && cur && s.key === cur.key;
+    const design = s ? `<button onclick="genSetSurface('${s.key}');renderToolPanel();" class="opt-btn${editing ? ' active' : ''}" style="font-size:11px;padding:4px 9px;white-space:nowrap;">${editing ? 'Editing' : 'Design'}</button>` : '';
+    const box = on => `<span style="display:inline-grid;place-items:center;width:15px;height:15px;border-radius:4px;border:1.5px solid ${on ? '#2563eb' : '#d4d4d8'};background:${on ? '#2563eb' : 'white'};flex-shrink:0;">${on ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' : ''}</span>`;
+    if (priced.length === 1 && !hasFree) {
+      const a = priced[0];
+      const on = chosenKey === a.key;
+      return `<div style="display:flex;gap:6px;align-items:center;"><button role="checkbox" aria-checked="${on}" onclick="genSetLocation(${gi}, ${on ? -1 : grp.options.indexOf(a)})" style="flex:1;display:flex;align-items:center;gap:8px;padding:7px 9px;border:1.5px solid ${on ? '#2563eb' : '#e4e4e7'};border-radius:7px;background:${on ? '#eff6ff' : 'white'};cursor:pointer;text-align:left;">${box(on)}<span style="flex:1;min-width:0;"><span style="display:block;font-size:12px;font-weight:600;color:#18181b;">${escapeHtml(grp.group)}</span><span style="display:block;font-size:10px;color:#71717a;">${escapeHtml(a.label)}</span></span><span style="font-size:11px;font-weight:600;color:#52525b;white-space:nowrap;">${genPriceText(a)}</span></button>${on ? design : ''}</div>`;
+    }
+    const current = grp.options.find(a => a.key === chosenKey) || (hasFree ? priced.find(a => !Number(a.price)) : null);
+    const opts = [...(hasFree ? [] : [{ none: true }]), ...priced].map(a => {
+      const on = a.none ? !current : current?.key === a.key;
+      const click = a.none ? `genSetLocation(${gi}, -1)` : `genSetLocation(${gi}, ${grp.options.indexOf(a)})`;
+      return `<button role="radio" aria-checked="${on}" onclick="${click}" style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;border:1.5px solid ${on ? '#2563eb' : '#e4e4e7'};border-radius:7px;background:${on ? '#eff6ff' : 'white'};cursor:pointer;text-align:left;"><span style="font-size:11.5px;font-weight:${on ? 700 : 500};color:#18181b;">${escapeHtml(a.none ? 'None' : a.label)}</span><span style="font-size:10.5px;font-weight:600;color:#71717a;white-space:nowrap;">${a.none ? '' : genPriceText(a)}</span></button>`;
+    }).join('');
+    return `<div style="border:1.5px solid ${current ? '#bfdbfe' : '#e4e4e7'};border-radius:8px;padding:8px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;"><span style="font-size:12px;font-weight:700;color:#18181b;">${escapeHtml(grp.group)}</span>${current ? design : ''}</div><div role="radiogroup" aria-label="${escapeHtml(grp.group)}" style="display:flex;flex-direction:column;gap:4px;">${opts}</div></div>`;
+  });
+  return sec('Print Locations', `<div style="display:flex;flex-direction:column;gap:6px;">${rows.join('')}</div><div style="font-size:10.5px;color:#71717a;margin-top:7px;line-height:1.45;">Add as many locations as you like; each has its own design. Click a dashed area on the shirt, or a tab above it, to design that location.</div>`);
 }
 
 // ── Generic option panel ──
@@ -6745,7 +7101,10 @@ function renderGeneric() {
   const labels = genSpecLabels(rec);
   const parts = [];
 
-  if (surfaces.length > 1) {
+  const tee = genUsesLocations(rec);
+  if (tee) {
+    parts.push(genLocationsSection(o, sec));
+  } else if (surfaces.length > 1) {
     parts.push(sec(labels.apparel ? 'Print Area' : 'Side / Surface', `<div style="display:flex;gap:6px;flex-wrap:wrap;">${surfaces.map((s, si) => `<button onclick="genSetSurface(genSurfaces()[${si}].key)" class="opt-btn${s.key === gen.surfaceKey ? ' active' : ''}" style="flex:1;min-width:70px;">${escapeHtml(s.label)}</button>`).join('')}</div><div style="font-size:10.5px;color:#71717a;margin-top:6px;">Each ${labels.apparel ? 'print area' : 'side'} has its own layers.</div>`));
   }
 
@@ -6810,8 +7169,9 @@ function renderGeneric() {
     parts.push(sec('Quantity', `<input type="number" min="1" step="1" value="${gen.qty || 1}" onchange="genSetNumber('qty', this.value)" style="${inp}">${tiers}`));
   }
 
-  if (o.groups.length) {
-    parts.push(sec(labels.apparel ? 'Extras' : 'Options', o.groups.map((grp, gi) => `
+  const locGroups = tee ? new Set(genLocationGroups(o).map(x => x.gi)) : new Set();
+  if (o.groups.some((_, gi) => !locGroups.has(gi))) {
+    parts.push(sec(labels.apparel ? 'Extras' : 'Options', o.groups.map((grp, gi) => locGroups.has(gi) ? '' : `
       <div style="${lbl}margin-top:${gi ? 10 : 0}px;">${escapeHtml(grp.group)}</div>
       ${list([choice(!gen.addons[grp.group], `genSetAddon(${gi}, -1)`, 'None'), ...grp.options.map((a, ai) => choice(gen.addons[grp.group] === a.key, `genSetAddon(${gi}, ${ai})`, a.label, '', `+${designerMoney(a.price)}${a.unit === 'each' ? ' ea' : a.unit === 'sq_ft' ? '/ft²' : a.unit === 'lin_ft' ? '/ft' : ''}`))])}`).join('')));
   }
@@ -8721,7 +9081,7 @@ function openMobileSection(keyword, btn) {
     if (!flyout) return;
     for (const hdr of flyout.querySelectorAll('.cfg-header')) {
       const label = (hdr.querySelector('span') || hdr).textContent.toLowerCase();
-      if (label.includes(keyword.toLowerCase())) {
+      if (label.includes(keyword.toLowerCase()) || (keyword === 'side' && /print location|print area/.test(label))) {
         if (!hdr.classList.contains('open')) hdr.click();
         hdr.scrollIntoView({ behavior: 'smooth', block: 'start' });
         break;

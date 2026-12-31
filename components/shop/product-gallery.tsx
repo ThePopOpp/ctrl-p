@@ -42,7 +42,7 @@ export function ProductGallery({ images, name, featured, preview }: {
 
   const current = list[active] ?? list[0];
   const frame = preview && photo && current === photo ? photoFrame(preview.kind, preview.style) : null;
-  const art = frame && preview?.artwork && preview.area ? printRectOnPhoto(frame, preview.area.w, preview.area.h) : null;
+  const art = frame && preview?.artwork && preview.area ? printRectOnPhoto(frame, preview.area.w, preview.area.h, preview.offset?.x ?? 0, preview.offset?.y ?? 0) : null;
   const pct = (n: number) => `${(n * 100).toFixed(3)}%`;
 
   const thumb = (img: string, i: number, cls: string) => (

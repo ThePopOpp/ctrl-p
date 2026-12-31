@@ -29,6 +29,14 @@ export type PriceAddon = {
   unit: "each" | "sq_ft" | "order" | "lin_ft";
   /** lin_ft only: how many width-long and height-long edges it runs along (perimeter = {w:2,h:2}). */
   edges?: { w?: number; h?: number } | null;
+  /**
+   * Apparel: the print area this option adds or sizes, in inches (a tee's front
+   * size, back print, sleeve…). The designer gives each location its own
+   * canvas; lib/products/apparel-photos.ts places it on the shirt.
+   */
+  area?: { location: string; w: number; h: number; spot?: string | null } | null;
+  /** Retired option: still priced (carts that already have it), no longer offered. */
+  hidden?: boolean | null;
 };
 
 /** Linear feet an edge add-on covers on one w×h (inches) piece. */

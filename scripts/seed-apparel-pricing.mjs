@@ -3,6 +3,12 @@
 //
 //   node --env-file=.env.local scripts/seed-apparel-pricing.mjs            # dry run: prints the price grid
 //   node --env-file=.env.local scripts/seed-apparel-pricing.mjs --apply    # writes product_vendor_prices + products
+//   ... --only=tshirt   just one product (tshirt or hat)
+//
+// T-shirt add-ons include the print locations (front size, front bottom, front
+// zone 2, sleeves, back top / back print / back bottom, neck label): each has a
+// print area ({ location, w, h, spot }) the designer and product page place on
+// the shirt (lib/products/apparel-photos.ts TEE_LOCATIONS).
 //
 // Apparel reuses the 4over-style "fixed" price lines, so the product page
 // configurator, cart and checkout re-pricing all work unchanged:
@@ -44,8 +50,10 @@ const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g
 
 /** Quantity tiers: [qty_from, unit retail] → rows with qty_to filled in. */
 const tiers = (pairs) => pairs.map(([from, price], i) => ({ from, to: pairs[i + 1] ? pairs[i + 1][0] - 1 : null, price }));
-/** Add-on in retail dollars. */
-const addon = (group, label, price, unit = "each") => ({ key: `${slug(group)}-${slug(label)}`, group, label, price, unit });
+/** Add-on in retail dollars. extra: { key } to keep an older key, { area } a print area, { hidden } a retired option. */
+const addon = (group, label, price, unit = "each", extra = {}) => ({ key: extra.key ?? `${slug(group)}-${slug(label)}`, group, label, price, unit, ...(extra.area ? { area: extra.area } : {}), ...(extra.hidden ? { hidden: true } : {}) });
+/** A print area in inches: location key (lib/products/apparel-photos.ts TEE_LOCATIONS), size, chest spot. */
+const area = (location, w, h, spot) => ({ location, w, h, ...(spot ? { spot } : {}) });
 
 // ─── T-shirts ────────────────────────────────────────────────────────────────
 
@@ -68,21 +76,51 @@ const SCREEN_TURN = [
   { key: "10-business-days", label: "10 Business Days", surcharge_pct: 0 },
   { key: "rush-5-business-days", label: "Rush – 5 Business Days", surcharge_pct: 25, max_qty: 288 },
 ];
+// Print locations. The base price includes one front print up to 12" × 14";
+// every other location is its own option group (each its own canvas in the
+// designer), so customers can pick several. A bigger front or back print costs
+// more. `extra` is the upcharge for the small locations (bottom, zone 2,
+// sleeves, back top); `front` / `back` the size steps.
+const teeLocationAddons = ({ small, oversize, jumbo, back, backLabel, backKey, sleeveNote }) => [
+  addon("Front Print", "Standard (up to 12\" × 14\")", 0, "each", { area: area("front", 12, 14) }),
+  addon("Front Print", "Oversize (up to 14\" × 16\")", oversize, "each", { area: area("front", 14, 16) }),
+  addon("Front Print", "Jumbo (up to 16\" × 20\")", jumbo, "each", { area: area("front", 16, 20) }),
+  addon("Front Print", "Left chest logo (up to 4\" × 4\")", 0, "each", { area: area("front", 4, 4, "left-chest") }),
+  addon("Front Print", "Right chest logo (up to 4\" × 4\")", 0, "each", { area: area("front", 4, 4, "right-chest") }),
+  addon("Front Bottom", "Bottom of the shirt (up to 12\" × 4\")", small, "each", { area: area("front-bottom", 12, 4) }),
+  // "Zone 2": a second front print under the main one (under a chest logo, or below a full front).
+  addon("Front Zone 2", "Under the front print (up to 10\" × 4\")", small, "each", { area: area("front-zone-2", 10, 4) }),
+  // Same key for every print method, so a sleeve stays chosen when the method changes.
+  addon("Left Sleeve", `${sleeveNote}up to 3.5" × 3.5"`, small, "each", { key: "left-sleeve-up-to-3-5-3-5", area: area("left-sleeve", 3.5, 3.5) }),
+  addon("Right Sleeve", `${sleeveNote}up to 3.5" × 3.5"`, small, "each", { key: "right-sleeve-up-to-3-5-3-5", area: area("right-sleeve", 3.5, 3.5) }),
+  addon("Back Top", "Below the collar (up to 12\" × 4\")", small, "each", { area: area("back-top", 12, 4) }),
+  addon("Back Print", backLabel, back, "each", { key: backKey, area: area("back", 12, 14) }),
+  addon("Back Print", "Oversize back print (up to 14\" × 16\")", cents(back + oversize), "each", { area: area("back", 14, 16) }),
+  addon("Back Print", "Jumbo back print (up to 16\" × 20\")", cents(back + jumbo), "each", { area: area("back", 16, 20) }),
+  addon("Back Bottom", "Bottom of the back (up to 12\" × 4\")", small, "each", { area: area("back-bottom", 12, 4) }),
+];
 const digitalTeeAddons = (qty) => [
-  addon("Back Print", "Full color back print (up to 12\" × 14\")", qty < 12 ? 9 : qty < 48 ? 7 : 5),
-  addon("Sleeve Print", "One sleeve", 5),
-  addon("Sleeve Print", "Both sleeves", 9),
-  addon("Neck Label", "Printed inside neck label", 2.5),
+  ...teeLocationAddons({
+    small: 5, oversize: 4, jumbo: 7, back: qty < 12 ? 9 : qty < 48 ? 7 : 5, sleeveNote: "Full color, ",
+    backLabel: "Full color back print (up to 12\" × 14\")", backKey: "back-print-full-color-back-print-up-to-12-14",
+  }),
+  addon("Neck Label", "Printed inside neck label", 2.5, "each", { area: area("neck", 3, 2) }),
   addon("Packaging", "Bulk packed", 0),
   addon("Packaging", "Fold & bag individually", 1),
+  // Retired (Left / Right Sleeve replace them): still priced for carts made before.
+  addon("Sleeve Print", "One sleeve", 5, "each", { hidden: true }),
+  addon("Sleeve Print", "Both sleeves", 9, "each", { hidden: true }),
 ];
 const screenTeeAddons = (colors) => [
-  addon("Back Print", `${colors}-color back print`, colors === 1 ? 3.5 : 4.5),
-  addon("Sleeve Print", "One sleeve (1 color)", 2.5),
-  addon("Sleeve Print", "Both sleeves (1 color)", 4.5),
-  addon("Neck Label", "Printed inside neck label", 1.5),
+  ...teeLocationAddons({
+    small: 2.5, oversize: 2, jumbo: 3.5, back: colors === 1 ? 3.5 : 4.5, sleeveNote: "1 color, ",
+    backLabel: `${colors}-color back print (up to 12" × 14")`, backKey: `back-print-${colors}-color-back-print`,
+  }).map((a) => (["Front Bottom", "Front Zone 2", "Back Top", "Back Bottom"].includes(a.group) ? { ...a, label: a.label.replace(/^(.*?) \(/, "$1, 1 color (") } : a)),
+  addon("Neck Label", "Printed inside neck label", 1.5, "each", { area: area("neck", 3, 2) }),
   addon("Packaging", "Bulk packed", 0),
   addon("Packaging", "Fold & bag individually", 1),
+  addon("Sleeve Print", "One sleeve (1 color)", 2.5, "each", { hidden: true }),
+  addon("Sleeve Print", "Both sleeves (1 color)", 4.5, "each", { hidden: true }),
 ];
 // Classic Cotton Tee, S–XL, front print. Garment and size add on top.
 const TEE_METHODS = [
@@ -156,10 +194,31 @@ const PRODUCTS = [
   { sku: "hat", lines: hatLines(), name: "In-house apparel price table: Hats" },
 ];
 
+// --only=tshirt (or hat): write just that product.
+const ONLY = process.argv.find((a) => a.startsWith("--only="))?.slice(7) ?? null;
+
 const now = new Date().toISOString();
-for (const p of PRODUCTS) {
+for (const p of PRODUCTS.filter((x) => !ONLY || x.sku === ONLY)) {
   const [product] = await sb(`products?select=id,sku,name,base_price,base_cost,pricing_method,markup_pct,rounding_rule&sku=eq.${p.sku}`);
   if (!product) throw new Error(`No product with sku ${p.sku}`);
+
+  // What changes against the live lines: base prices and turnarounds should
+  // only move when the tables above did; add-ons are listed by key.
+  const live = await sb(`product_vendor_prices?select=stock,colorspec,fixed_size_label,qty_from,qty_to,price_each,turnaround,addons&product_id=eq.${product.id}`);
+  const lineKey = (size, stock, colorspec, from) => `${size ?? ""}|${stock}|${colorspec}|${from}`;
+  const liveBy = new Map(live.map((r) => [lineKey(r.fixed_size_label, r.stock, r.colorspec, r.qty_from), r]));
+  const canon = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
+  let basesChanged = 0, turnChanged = 0, missing = 0;
+  for (const l of p.lines) {
+    const r = liveBy.get(lineKey(l.size, l.stock, l.colorspec, l.from));
+    if (!r) { missing++; continue; }
+    if (Math.abs(Number(r.price_each) - toCost(l.retail)) > 1e-6 || (r.qty_to ?? null) !== (l.to ?? null)) basesChanged++;
+    if (canon(r.turnaround) !== canon(l.turnaround)) turnChanged++;
+  }
+  const liveKeys = new Set(live.flatMap((r) => (r.addons ?? []).map((a) => a.key)));
+  const newKeys = new Set(p.lines.flatMap((l) => l.addons.map((a) => a.key)));
+  console.log(`\n${p.sku}: ${live.length} live lines → ${p.lines.length}; base prices changed on ${basesChanged}, turnarounds on ${turnChanged}, new lines ${missing}`);
+  console.log(`  add-on keys kept: ${[...liveKeys].filter((k) => newKeys.has(k)).length}, dropped: ${[...liveKeys].filter((k) => !newKeys.has(k)).join(", ") || "none"}, new: ${[...newKeys].filter((k) => !liveKeys.has(k)).length}`);
 
   const rows = p.lines.map((l, i) => ({
     product_id: product.id,

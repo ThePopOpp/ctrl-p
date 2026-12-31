@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import type { RetailLine, RetailMatrix } from "@/lib/pricing/product-price";
+import { quoteProductPrice, type PriceAddon, type RetailLine, type RetailMatrix } from "@/lib/pricing/product-price";
 
 import {
   designerLink,
   activeLine,
   addonGroups,
+  addonIndex,
   addonKeysForPricing,
+  chosenPrintAreas,
+  printLocationsText,
+  splitLocationGroups,
   addonPriceLabel,
   apparelKind,
   artworkSides,
@@ -294,5 +298,63 @@ describe("designerLink", () => {
 
   it("leaves config off for products without a price matrix", () => {
     expect(designerLink("business-cards", null)).toBe("/designer.html?product=business-cards");
+  });
+});
+
+describe("print locations (tee add-ons with print areas)", () => {
+  const loc = (group: string, label: string, price: number, location: string, w: number, h: number, extra: Partial<PriceAddon> = {}): PriceAddon =>
+    ({ key: `${group}-${label}`.toLowerCase().replace(/[^a-z0-9]+/g, "-"), group, label, price, unit: "each", area: { location, w, h }, ...extra });
+  const dtg = [
+    loc("Front Print", "Standard", 0, "front", 12, 14),
+    loc("Front Print", "Oversize", 4, "front", 14, 16),
+    loc("Front Print", "Left chest", 0, "front", 4, 4, { area: { location: "front", w: 4, h: 4, spot: "left-chest" } }),
+    loc("Front Bottom", "Bottom", 5, "front-bottom", 12, 4),
+    loc("Left Sleeve", "Full color", 5, "left-sleeve", 3.5, 3.5, { key: "left-sleeve" }),
+    loc("Back Print", "Full color back print", 9, "back", 12, 14),
+    { key: "neck", group: "Neck Label", label: "Printed inside neck label", price: 2.5, unit: "each" as const },
+    { key: "pack-bulk", group: "Packaging", label: "Bulk packed", price: 0, unit: "each" as const },
+    { key: "sleeve-print-one-sleeve", group: "Sleeve Print", label: "One sleeve", price: 5, unit: "each" as const, hidden: true },
+  ];
+  const tee = line({ id: "dtg", stock: "Tee", colorspec: "DTG", size_label: "S – XL", price_each: 24.99, turnaround: [], addons: dtg });
+  const screen = line({
+    id: "scr", stock: "Tee", colorspec: "Screen", size_label: "S – XL", price_each: 13.99, turnaround: [],
+    addons: [loc("Front Print", "Standard", 0, "front", 12, 14), loc("Back Print", "1-color back print", 3.5, "back", 12, 14)],
+  });
+
+  it("offers each location as its own group, and hides retired options", () => {
+    const groups = addonGroups(tee);
+    expect(groups.map((g) => g.group)).toEqual(["Front Print", "Front Bottom", "Left Sleeve", "Back Print", "Neck Label", "Packaging"]);
+    const { locations, extras } = splitLocationGroups(groups);
+    expect(locations.map((l) => l.group.group)).toEqual(["Front Print", "Front Bottom", "Left Sleeve", "Back Print"]);
+    expect(extras.map((l) => [l.group.group, l.index])).toEqual([["Neck Label", 4], ["Packaging", 5]]);
+    // The front has free sizes (Standard is the default); the others start at None.
+    expect(selectedAddons(groups, {}).map((a) => a.label)).toEqual(["Standard", "None", "None", "None", "None", "Bulk packed"]);
+  });
+
+  it("several locations at once raise the price per shirt", () => {
+    const groups = addonGroups(tee);
+    const chosen = selectedAddons(groups, { "Front Print": "front-print-oversize", "Left Sleeve": "left-sleeve", "Back Print": "back-print-full-color-back-print" });
+    const keys = addonKeysForPricing(chosen);
+    const m = matrix([tee]);
+    const base = quoteProductPrice(m, { qty: 2, addons: addonKeysForPricing(selectedAddons(groups, {})) });
+    const q = quoteProductPrice(m, { qty: 2, addons: keys });
+    expect(base.ok && q.ok).toBe(true);
+    if (base.ok && q.ok) {
+      expect(base.unit).toBe(24.99);
+      expect(q.unit).toBe(42.99); // 24.99 + 4 oversize + 5 sleeve + 9 back
+    }
+    expect(printLocationsText(chosen, (a) => a.location)).toBe("front 14×16 in, left-sleeve 3.5×3.5 in, back 12×14 in");
+    expect(chosenPrintAreas(chosen)).toHaveLength(3);
+    // A retired option still prices (carts made before it was retired).
+    const old = quoteProductPrice(m, { qty: 1, addons: ["sleeve-print-one-sleeve"] });
+    expect(old.ok && old.total).toBe(29.99);
+  });
+
+  it("keeps a location chosen when the print method changes its key", () => {
+    const known = addonIndex(matrix([tee, screen]));
+    const groups = addonGroups(screen);
+    const chosen = selectedAddons(groups, { "Back Print": "back-print-full-color-back-print" }, known);
+    expect(chosen.find((a) => a.group === "Back Print")?.label).toBe("1-color back print");
+    expect(selectedAddons(groups, { "Back Print": "back-print-full-color-back-print" }).find((a) => a.group === "Back Print")?.key).toBe(NONE_KEY);
   });
 });

@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, Check, Clock, ExternalLink, Minus, Palette, Plus
 
 import { useCart, type CartArtworkRef } from "@/lib/cart/cart-context";
 import { cleanSizeQty, garmentSizes, quoteProductPrice, type PriceConfig, type PriceQuote, type RetailMatrix } from "@/lib/pricing/product-price";
-import { styleFrontArea } from "@/lib/products/apparel-photos";
+import { styleFrontArea, teeAreaLabel, teeLocationCenter } from "@/lib/products/apparel-photos";
 import { colorImage, colorLabel, colorsForStyle, resolveColor, type GarmentColor } from "@/lib/products/garment-colors";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -19,12 +19,14 @@ import {
   activeLine,
   addBusinessDays,
   addonGroups,
+  addonIndex,
   addonKeysForPricing,
   addonPriceLabel,
   apparelKind,
   artworkSides,
   businessDays,
   cartLineId,
+  chosenPrintAreas,
   designerLink,
   colorspecLabel,
   colorspecShort,
@@ -44,6 +46,7 @@ import {
   selectedAddons,
   shippingChoices,
   specLabels,
+  splitLocationGroups,
   specOptions,
   turnaroundOptions,
   uniq,
@@ -86,6 +89,8 @@ export type ApparelPreview = {
   photo: string | null;
   artwork: string | null;
   area: { w: number; h: number } | null;
+  /** Where the area's center sits from the photo's print center, in inches (chest logos, bigger prints). */
+  offset?: { x: number; y: number } | null;
 };
 
 /** Business-card style quantity packs (retail pack totals from /api/products/options). */
@@ -253,7 +258,14 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
 
   const line = isMatrix ? activeLine(method, spec.lines, sizeMode ? Math.max(qty, limits.min) : qty, wIn, hIn) : undefined;
   const groups = addonGroups(line);
-  const chosen = selectedAddons(groups, addonSel);
+  const knownAddons = useMemo(() => addonIndex(matrix), [matrix]);
+  const chosen = selectedAddons(groups, addonSel, knownAddons);
+  const { locations: locationGroups, extras: extraGroups } = splitLocationGroups(groups);
+  // Apparel print locations: the chosen front size and the other locations (back, sleeves…).
+  const printAreas = chosenPrintAreas(chosen);
+  const frontPrint = printAreas.find((p) => p.area.location === "front")?.area ?? null;
+  const backPrint = printAreas.find((p) => p.area.location === "back")?.area ?? null;
+  const otherLocations = printAreas.filter((p) => !["front", "back"].includes(p.area.location));
   const turnarounds = turnaroundOptions(line, qty, method === "sq_in" && wIn > 0 && hIn > 0 ? (wIn * hIn) / 144 : null);
   const turnaround = pickTurnaround(turnarounds, turnaroundKey);
 
@@ -334,8 +346,9 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
   const kind = apparelKind(product.category, product.name);
   // A style can have its own front area (beanie: the front cuff, 4.5×2).
   const styleFront = (side: ArtworkSide) => (side === "front" ? styleFrontArea(kind, spec.resolved.stock) : null);
+  const chosenSide = (side: ArtworkSide) => { const a = side === "front" ? frontPrint : backPrint; return a ? { w: a.w, h: a.h } : null; };
   const sideSize = (side: ArtworkSide) =>
-    kind ? styleFront(side) ?? printArea(product.printAreas ?? [], side, kind) ?? printSize : printSize ?? printArea(product.printAreas ?? [], side, null);
+    kind ? styleFront(side) ?? chosenSide(side) ?? printArea(product.printAreas ?? [], side, kind) ?? printSize : printSize ?? printArea(product.printAreas ?? [], side, null);
   const sideGuides = kind ? product.printConstraints ?? undefined : undefined;
 
   const shippingOpts = shippingChoices(subtotal);
@@ -363,10 +376,13 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
   const previewStyle = spec.resolved.stock ?? null;
   const areaW = frontArea?.w ?? null;
   const areaH = frontArea?.h ?? null;
+  const frontCenter = kind === "garment" && frontPrint ? teeLocationCenter(frontPrint) : null;
+  const offX = frontCenter?.x ?? 0;
+  const offY = frontCenter?.y ?? 0;
   useEffect(() => {
     if (!onPreview) return;
-    onPreview(kind ? { kind, style: previewStyle, photo: previewPhoto, artwork: frontArt, area: areaW && areaH ? { w: areaW, h: areaH } : null } : null);
-  }, [onPreview, kind, previewStyle, previewPhoto, frontArt, areaW, areaH]);
+    onPreview(kind ? { kind, style: previewStyle, photo: previewPhoto, artwork: frontArt, area: areaW && areaH ? { w: areaW, h: areaH } : null, offset: { x: offX, y: offY } } : null);
+  }, [onPreview, kind, previewStyle, previewPhoto, frontArt, areaW, areaH, offX, offY]);
 
   async function handleFile(side: ArtworkSide, file: File) {
     const previewUrl = isPreviewable(file) ? URL.createObjectURL(file) : null;
@@ -427,7 +443,7 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
           ...(spec.resolved.stock ? [{ label: labels.stock, value: spec.resolved.stock }] : []),
           ...(garment ? [{ label: colorTitle, value: garment.name }] : []),
           ...(spec.resolved.colorspec ? [{ label: labels.colorspec, value: colorspecLabel(spec.resolved.colorspec) }] : []),
-          ...groups.map((g, i) => ({ label: g.group, value: `${chosen[i].label}${chosen[i].price ? ` (${addonPriceLabel(chosen[i])})` : ""}` })),
+          ...groups.flatMap((g, i) => (locationGroups.some((l) => l.index === i) && !chosen[i].area ? [] : [{ label: g.group, value: `${chosen[i].label}${chosen[i].price ? ` (${addonPriceLabel(chosen[i])})` : ""}` }])),
         ]
       : [
           ...(pack ? [{ label: "Pack", value: pack.label }] : []),
@@ -824,10 +840,55 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
             )}
           </StepSection>
 
-          {groups.length > 0 && (
+          {locationGroups.length > 0 && (
+            <StepSection title="Print Locations" hint="Add as many as you like · priced per piece">
+              <div className="space-y-2">
+                {locationGroups.map(({ group: g, index: i }) => {
+                  const real = g.options.filter((o) => o.key !== NONE_KEY);
+                  const none = g.options.find((o) => o.key === NONE_KEY);
+                  const pick = (key: string) => setAddonSel((p) => ({ ...p, [g.group]: key }));
+                  if (real.length === 1 && none) {
+                    const o = real[0];
+                    const on = chosen[i].key === o.key;
+                    return (
+                      <label key={g.group} className={cn("flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition-colors",
+                        on ? "border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900 dark:border-zinc-100 dark:bg-zinc-900 dark:ring-zinc-100" : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-700")}>
+                        <Checkbox checked={on} onCheckedChange={(v) => pick(v === true ? o.key : NONE_KEY)} aria-label={g.group} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold">{g.group}</span>
+                          <span className="block text-xs text-muted-foreground">{o.label}</span>
+                        </span>
+                        <span className="text-xs font-medium tabular-nums">{addonPriceLabel(o) || "Included"}</span>
+                      </label>
+                    );
+                  }
+                  return (
+                    <div key={g.group} className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
+                      <div className="mb-2 text-sm font-semibold">{g.group}</div>
+                      <div role="radiogroup" aria-label={g.group} className="grid gap-1.5 sm:grid-cols-2">
+                        {g.options.map((o) => {
+                          const on = chosen[i].key === o.key;
+                          return (
+                            <button key={o.key} type="button" role="radio" aria-checked={on} onClick={() => pick(o.key)}
+                              className={cn("flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors",
+                                on ? "border-zinc-900 bg-zinc-50 font-semibold ring-1 ring-zinc-900 dark:border-zinc-100 dark:bg-zinc-900 dark:ring-zinc-100" : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-700")}>
+                              <span>{o.key === NONE_KEY ? "None" : o.label}</span>
+                              <span className="shrink-0 tabular-nums text-muted-foreground">{o.key === NONE_KEY ? "" : addonPriceLabel(o) || "Included"}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </StepSection>
+          )}
+
+          {extraGroups.length > 0 && (
             <StepSection title={labels.options}>
               <div className="grid gap-3 sm:grid-cols-2">
-                {groups.map((g, i) => (
+                {extraGroups.map(({ group: g, index: i }) => (
                   <Field key={`${g.group}-${i}`} label={g.group}>
                     <Select value={chosen[i].key} onValueChange={(v) => setAddonSel((p) => ({ ...p, [g.group]: v }))}>
                       <SelectTrigger className={triggerCls} aria-label={g.group}><SelectValue /></SelectTrigger>
@@ -984,6 +1045,12 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
               />
             ))}
           </div>
+
+          {otherLocations.length > 0 && (
+            <p className="rounded-xl bg-zinc-50 p-3 text-xs text-muted-foreground dark:bg-zinc-900">
+              Also printing on: {otherLocations.map((p) => `${teeAreaLabel(p.area)} (${p.area.w}″ × ${p.area.h}″)`).join(", ")}. Design those in the online designer, or send that artwork after your purchase.
+            </p>
+          )}
 
           <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
             <Checkbox checked={uploadLater} onCheckedChange={(v) => { setUploadLater(v === true); if (v === true) setAltMode(null); }} className="mt-0.5" />
