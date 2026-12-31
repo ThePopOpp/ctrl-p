@@ -207,7 +207,7 @@ async function createSquareLink(name: string, amount: number, email: string | nu
   return { ...result.body.payment_link!, environment: config.environment, applicationId: config.applicationId, currency: config.currency };
 }
 
-const invoiceDocumentUrl = (paymentId: string, kind: "invoice" | "receipt" = "invoice") => `${publicSiteUrl()}/api/payments/${paymentId}/document?kind=${kind}`;
+const invoiceDocumentUrl = (paymentId: string, kind: "invoice" | "receipt" = "invoice") => `${publicSiteUrl()}/documents/invoice/${paymentId}?kind=${kind}`;
 const firstName = (name: string | null | undefined) => (name || "").trim().split(/\s+/)[0] || "there";
 
 // ---- Sending (high risk: confirmed first) ----

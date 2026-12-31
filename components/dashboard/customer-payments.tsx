@@ -34,7 +34,7 @@ function docHref(p: CustomerPayment, kind: "invoice" | "receipt", print = false)
   if (kind === "receipt") q.set("kind", "receipt");
   if (print) q.set("autoprint", "1");
   const qs = q.toString();
-  return `/api/payments/${p.id}/document${qs ? `?${qs}` : ""}`;
+  return `/documents/invoice/${p.id}${qs ? `?${qs}` : ""}`;
 }
 
 export function CustomerPayments() {

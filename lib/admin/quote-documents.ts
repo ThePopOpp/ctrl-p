@@ -39,7 +39,7 @@ export function publicSiteUrl() {
   return (/^https?:\/\//.test(configured) ? configured : `https://${configured}`).replace(/\/$/, "");
 }
 
-export const quoteDocumentUrl = (orderId: string) => `${publicSiteUrl()}/api/quotes/${orderId}/document`;
+export const quoteDocumentUrl = (orderId: string) => `${publicSiteUrl()}/documents/quote/${orderId}`;
 
 /** An order's items as document lines (product name, or the custom description). */
 export async function loadOrderLines(client: SupabaseClient, orderId: string): Promise<QuoteLine[]> {

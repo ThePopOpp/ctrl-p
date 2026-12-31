@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// "quote" renders an order before it is invoiced (app/api/quotes/[orderId]/document).
+// "quote" renders an order before it is invoiced (app/api/quotes/[orderId]/document, opened via /documents/quote/[orderId]).
 export type PaymentDocumentKind = "invoice" | "receipt" | "quote";
 
 export type PaymentRecord = {
@@ -27,6 +27,7 @@ export type PaymentRecord = {
   created_at?: string | null;
   orders?: {
     order_number?: string | null;
+    user_id?: string | null;
     company?: string | null;
     customer_email?: string | null;
     customer_phone?: string | null;
@@ -73,7 +74,8 @@ function formatDate(value: string | null | undefined) {
 
 export function getPaymentDocumentUrl(appUrl: string, paymentId: string, kind: PaymentDocumentKind) {
   const base = appUrl.replace(/\/$/, "");
-  return `${base}/api/admin/payments/${paymentId}/document?kind=${kind}`;
+  // Customers open it on the sign-in viewer page (app/documents/[type]/[id]).
+  return `${base}/documents/invoice/${paymentId}?kind=${kind}`;
 }
 
 export function buildPaymentMessage(input: {
@@ -99,7 +101,7 @@ export function buildPaymentMessage(input: {
 export async function loadPaymentDocument(adminClient: SupabaseClient, paymentId: string) {
   return adminClient
     .from("payments")
-    .select("id, order_id, user_id, amount, status, provider, method, currency, notes, invoice_number, invoice_due_at, invoice_terms, billing_contact, line_items, subtotal, tax_amount, discount_amount, balance_due, payment_link_url, document_status, delivery_status, received_at, created_at, orders!payments_order_id_fkey(order_number, company, customer_email, customer_phone, total, users!orders_user_id_fkey(full_name, company))")
+    .select("id, order_id, user_id, amount, status, provider, method, currency, notes, invoice_number, invoice_due_at, invoice_terms, billing_contact, line_items, subtotal, tax_amount, discount_amount, balance_due, payment_link_url, document_status, delivery_status, received_at, created_at, orders!payments_order_id_fkey(order_number, user_id, company, customer_email, customer_phone, total, users!orders_user_id_fkey(full_name, company))")
     .eq("id", paymentId)
     .single();
 }

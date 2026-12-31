@@ -187,7 +187,7 @@ export function CustomerOrderDetail({ orderId }: { orderId: string }) {
               ))}
               {progress.state === "quote" ? (
                 <Button variant="outline" asChild>
-                  <a href={`/api/quotes/${order.id}/document`} target="_blank" rel="noreferrer"><FileText className="h-4 w-4" />View quote</a>
+                  <a href={`/documents/quote/${order.id}`} target="_blank" rel="noreferrer"><FileText className="h-4 w-4" />View quote</a>
                 </Button>
               ) : (
                 <ReorderButton orderId={order.id} orderRef={ref} getToken={getToken} size="default" />
@@ -395,7 +395,7 @@ export function CustomerOrderDetail({ orderId }: { orderId: string }) {
                             </Button>
                           )}
                           <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
-                            <a href={`/api/payments/${p.id}/document${paid ? "?kind=receipt" : ""}`} target="_blank" rel="noreferrer">
+                            <a href={`/documents/invoice/${p.id}${paid ? "?kind=receipt" : ""}`} target="_blank" rel="noreferrer">
                               <FileText className="h-3 w-3" />{paid ? "Receipt" : "Invoice"}
                             </a>
                           </Button>

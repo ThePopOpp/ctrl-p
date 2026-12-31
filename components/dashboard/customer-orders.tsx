@@ -156,7 +156,7 @@ export function CustomerOrders() {
                       )}
                       {isQuote ? (
                         <Button size="sm" variant="outline" asChild>
-                          <a href={`/api/quotes/${order.id}/document`} target="_blank" rel="noreferrer"><FileText className="h-3.5 w-3.5" />View quote</a>
+                          <a href={`/documents/quote/${order.id}`} target="_blank" rel="noreferrer"><FileText className="h-3.5 w-3.5" />View quote</a>
                         </Button>
                       ) : (
                         <ReorderButton orderId={order.id} orderRef={orderRef(order)} getToken={getToken} />

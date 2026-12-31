@@ -137,7 +137,7 @@ export function AdminPayments() {
   );
 
   function openPaymentDocument(paymentId: string, kind: "invoice" | "receipt") {
-    window.open(`/api/payments/${paymentId}/document?kind=${kind}`, "_blank", "noopener,noreferrer");
+    window.open(`/documents/invoice/${paymentId}?kind=${kind}`, "_blank", "noopener,noreferrer");
   }
 
   async function sendPaymentDocument(payment: Payment, kind: "invoice" | "receipt", channel: "email" | "sms") {
@@ -221,7 +221,7 @@ export function AdminPayments() {
         <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
           <Button size="sm" variant="outline" onClick={() => setEditPayment(payment)}>Edit</Button>
           <Button size="sm" variant="outline" onClick={() => openPaymentDocument(payment.id, "invoice")}>View</Button>
-          <Button size="sm" variant="outline" onClick={() => window.open(`/api/payments/${payment.id}/document?kind=invoice&autoprint=1`, "_blank", "noopener,noreferrer")}>Download PDF</Button>
+          <Button size="sm" variant="outline" onClick={() => window.open(`/documents/invoice/${payment.id}?kind=invoice&autoprint=1`, "_blank", "noopener,noreferrer")}>Download PDF</Button>
           <SendFab
             id={payment.id}
             label="Send"
