@@ -2363,6 +2363,31 @@
       "multipart": false
     },
     {
+      "path": "/api/admin/products/[id]/vendor-review",
+      "file": "app/api/admin/products/[id]/vendor-review/route.ts",
+      "domain": "products",
+      "description": "Approve or reject a vendor's staged edits to a live product (lib/vendor/product-review.ts). POST { action: \"approve\" | \"reject\", note? }. Catalog staff can approve text edits; edits that touch a price need an admin.",
+      "params": [
+        "id"
+      ],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "action",
+        "note"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "products"
+      ],
+      "multipart": false
+    },
+    {
       "path": "/api/admin/products/ai-import",
       "file": "app/api/admin/products/ai-import/route.ts",
       "domain": "products",

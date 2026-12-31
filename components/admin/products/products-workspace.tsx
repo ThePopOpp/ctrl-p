@@ -29,6 +29,7 @@ import {
   Trash2,
   TrendingUp,
   XCircle,
+  CheckCircle2,
 } from "lucide-react";
 
 import {
@@ -67,16 +68,39 @@ import { Button } from "@/components/ui/button";
 import { apiRequest, errorMessage } from "@/lib/pipeline/client";
 import { PRODUCT_STATUSES, type AdminProduct, type ProductStatus } from "@/lib/products/admin-types";
 import { cn } from "@/lib/utils";
-import { isVendorPendingReview } from "@/lib/vendor/product-review";
+import { hasPendingChanges, isVendorPendingReview, pendingChangesOf } from "@/lib/vendor/product-review";
 
-/** Vendor-submitted products wait here until staff publish them (lib/vendor/product-review.ts). */
+/** Vendor-submitted products and vendor edits wait here for staff (lib/vendor/product-review.ts). */
 function VendorReviewBadge({ product }: { product: AdminProduct }) {
   if (!isVendorPendingReview(product)) return null;
+  const edits = hasPendingChanges(product);
+  const fields = Object.keys(pendingChangesOf(product)).join(", ");
   return (
-    <span className="inline-flex items-center whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300" title="Submitted from the vendor dashboard. Publish to approve, or archive to reject.">
-      Vendor: pending review
+    <span
+      className="inline-flex items-center whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+      title={edits ? `The vendor changed: ${fields}. The store shows the approved version until you approve the edits (More → Approve vendor edits).` : "Submitted from the vendor dashboard. Publish to approve, or archive to reject."}
+    >
+      {edits ? "Vendor: edits pending" : "Vendor: pending review"}
     </span>
   );
+}
+
+/** "name: Old → New" lines for the approve / reject dialogs. */
+function vendorEditSummary(rows: AdminProduct[]) {
+  return rows
+    .filter((r) => hasPendingChanges(r))
+    .slice(0, 5)
+    .map((r) => {
+      const pending = pendingChangesOf(r);
+      const current = r as unknown as Record<string, unknown>;
+      const show = (v: unknown) => {
+        const text = v === null || v === undefined || v === "" ? "(empty)" : typeof v === "string" ? v : JSON.stringify(v);
+        return text.length > 60 ? `${text.slice(0, 57)}…` : text;
+      };
+      const lines = Object.keys(pending).map((field) => `${field}: ${show(current[field])} → ${show(pending[field])}`);
+      return `${r.name} — ${lines.join("; ")}`;
+    })
+    .join("\n");
 }
 
 // /admin/products: the catalog as a CollectionView workspace. Every view,
@@ -279,6 +303,23 @@ export function ProductsWorkspace() {
   );
 
   // ── Quick actions ──
+  const vendorReview = async (rows: AdminProduct[], action: "approve" | "reject") => {
+    const todo = rows.filter((r) => hasPendingChanges(r));
+    const failures: string[] = [];
+    for (const row of todo) {
+      try {
+        await apiRequest(`/api/admin/products/${row.id}/vendor-review`, { method: "POST", body: { action } });
+      } catch (error) {
+        failures.push(`${row.name}: ${errorMessage(error)}`);
+      }
+    }
+    void load();
+    const done = todo.length - failures.length;
+    const verb = action === "approve" ? "Approved" : "Rejected";
+    const text = [done ? `${verb} vendor edits on ${plural(done)}.` : "", failures.length ? `${failures.length} failed: ${failures[0]}` : ""].filter(Boolean).join(" ");
+    return { text, error: done === 0 };
+  };
+
   const actions: CollectionAction<AdminProduct>[] = [
     {
       label: "Publish",
@@ -431,6 +472,30 @@ export function ProductsWorkspace() {
         patchLocal(todo.map((r) => r.id), { status: "draft", active: false });
         return summarize(await bulk(todo, "status", "draft"), "Moved to drafts:");
       },
+    },
+    {
+      label: "Approve vendor edits",
+      icon: CheckCircle2,
+      more: true,
+      show: (rows) => rows.some((r) => hasPendingChanges(r)),
+      confirm: {
+        title: "Approve the vendor's edits?",
+        description: (rows) => <span className="whitespace-pre-line">{`The store will show these changes:\n${vendorEditSummary(rows)}`}</span>,
+        confirmLabel: "Approve",
+      },
+      run: (rows) => vendorReview(rows, "approve"),
+    },
+    {
+      label: "Reject vendor edits",
+      icon: XCircle,
+      more: true,
+      show: (rows) => rows.some((r) => hasPendingChanges(r)),
+      confirm: {
+        title: "Reject the vendor's edits?",
+        description: "The product keeps its current, approved version and the vendor's edits are discarded.",
+        confirmLabel: "Reject",
+      },
+      run: (rows) => vendorReview(rows, "reject"),
     },
     {
       label: "Archive",

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
-import { applyVendorReview, VENDOR_SOURCE } from "@/lib/vendor/product-review";
+import { applyVendorReview, VENDOR_SOURCE, pendingChangesOf } from "@/lib/vendor/product-review";
 
 function clean(value: unknown) {
   return String(value || "").trim();
@@ -105,8 +105,8 @@ function productPayload(body: Record<string, unknown>, actorId: string, vendorNa
 }
 
 // Vendor products never go live on their own: active / status / featured are set
-// by lib/vendor/product-review.ts (new products and price changes on live ones
-// wait for staff review in /admin/products). A vendor may only ask to archive.
+// by lib/vendor/product-review.ts (new products wait for staff review; edits to
+// live ones wait in meta.pending_changes for approval). A vendor may only ask to archive.
 function requestedStatus(body: Record<string, unknown>) {
   return clean(body.status).toLowerCase() === "archived" ? "archived" : undefined;
 }
@@ -184,11 +184,12 @@ export async function PATCH(request: Request) {
   const meta = existing.data.meta as Record<string, unknown> | null;
   if (meta?.vendor_user_id !== verified.actorId) return jsonError("You can only update your own vendor products.", 403);
 
-  // Fields the request leaves out keep their stored values.
+  // Fields the request leaves out keep their stored values, or the edits
+  // already waiting for review on a live product.
   const current = existing.data as Record<string, unknown>;
   let payload;
   try {
-    payload = productPayload({ ...current, ...body }, verified.actorId, verified.profile.company || verified.profile.full_name || verified.profile.email);
+    payload = productPayload({ ...current, ...pendingChangesOf(current), ...body }, verified.actorId, verified.profile.company || verified.profile.full_name || verified.profile.email);
   } catch (error) {
     return jsonError(error instanceof Error ? error.message : "Product payload is invalid.");
   }

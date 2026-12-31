@@ -71,6 +71,7 @@ export const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
   "/api/admin/products/[id]/placements": () => import("@/app/api/admin/products/[id]/placements/route"),
   "/api/admin/products/[id]/price-lines": () => import("@/app/api/admin/products/[id]/price-lines/route"),
   "/api/admin/products/[id]/showcase": () => import("@/app/api/admin/products/[id]/showcase/route"),
+  "/api/admin/products/[id]/vendor-review": () => import("@/app/api/admin/products/[id]/vendor-review/route"),
   "/api/admin/products/ai-import": () => import("@/app/api/admin/products/ai-import/route"),
   "/api/admin/products/bulk": () => import("@/app/api/admin/products/bulk/route"),
   "/api/admin/products/compare": () => import("@/app/api/admin/products/compare/route"),

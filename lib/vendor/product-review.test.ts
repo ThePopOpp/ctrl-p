@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { applyVendorReview, changedPriceFields, isVendorPendingReview, vendorReviewState } from "@/lib/vendor/product-review";
+import {
+  applyVendorReview,
+  approvePendingChanges,
+  changedPriceFields,
+  hasPendingChanges,
+  isVendorPendingReview,
+  pendingChangesOf,
+  rejectPendingChanges,
+  vendorReviewState,
+} from "@/lib/vendor/product-review";
 
 const NOW = "2026-12-31T12:00:00.000Z";
 const vendorMeta = { vendor_user_id: "v1", vendor_name: "Acme", source: "vendor_dashboard" };
@@ -35,22 +44,54 @@ describe("vendor product review", () => {
     expect(row).not.toHaveProperty("deleted_at");
   });
 
-  it("text edits to a live product stay live; nothing locked is written", () => {
-    const { row, pendingReview } = applyVendorReview(payload({ name: "Better name" }), live(), { now: NOW });
-    expect(pendingReview).toBe(false);
-    expect(row).not.toHaveProperty("active");
-    expect(row).not.toHaveProperty("status");
-    expect(row.name).toBe("Better name");
-    // Existing meta (staff notes) is kept.
-    expect(row.meta).toMatchObject({ staff_note: "keep", vendor_user_id: "v1" });
+  it("edits to a live product are staged; the store keeps the approved version", () => {
+    const { row, pendingReview, reason } = applyVendorReview(payload({ name: "Better name" }), live(), { now: NOW });
+    expect(pendingReview).toBe(true);
+    expect(reason).toBe("content_change");
+    // Only meta is written: no live column changes, nothing locked.
+    expect(Object.keys(row)).toEqual(["meta"]);
+    expect(row.meta).toMatchObject({
+      staff_note: "keep",
+      vendor_user_id: "v1",
+      review_status: "changes_pending",
+      pending_changes: { name: "Better name" },
+      submitted_at: NOW,
+    });
   });
 
-  it("a price change on a live product goes back to review", () => {
+  it("a price edit on a live product is staged as a price change", () => {
     const { row, pendingReview, reason } = applyVendorReview(payload({ base_price: 5 }), live(), { now: NOW });
     expect(pendingReview).toBe(true);
     expect(reason).toBe("price_change");
-    expect(row).toMatchObject({ status: "draft", active: false, base_price: 5 });
-    expect(row.meta).toMatchObject({ review_status: "pending", review_reason: "price_change", staff_note: "keep" });
+    expect(row).not.toHaveProperty("base_price");
+    expect(row).not.toHaveProperty("active");
+    expect(pendingChangesOf(row as never)).toEqual({ base_price: 5 });
+  });
+
+  it("re-saving the approved values clears the staged edits", () => {
+    const staged = live({ meta: { ...vendorMeta, review_status: "changes_pending", pending_changes: { name: "X" } } });
+    const { row, pendingReview } = applyVendorReview(payload(), staged, { now: NOW });
+    expect(pendingReview).toBe(false);
+    expect(hasPendingChanges(row as never)).toBe(false);
+  });
+
+  it("staff approve or reject staged edits", () => {
+    const staged = live({ meta: { ...vendorMeta, staff_note: "keep", review_status: "changes_pending", pending_changes: { name: "New", base_price: 25, active: true } } });
+    expect(vendorReviewState(staged)).toBe("changes_pending");
+    expect(isVendorPendingReview(staged)).toBe(true);
+
+    const approved = approvePendingChanges(staged, { reviewerId: "s1", now: NOW });
+    expect(approved.fields).toEqual(["name", "base_price"]); // locked fields are never applied
+    expect(approved.priceFields).toEqual(["base_price"]);
+    expect(approved.row).toMatchObject({ name: "New", base_price: 25 });
+    expect(approved.row).not.toHaveProperty("active");
+    expect(approved.row.meta).toMatchObject({ staff_note: "keep", review_status: "approved", reviewed_by: "s1" });
+    expect(approved.row.meta).not.toHaveProperty("pending_changes");
+
+    const rejected = rejectPendingChanges(staged, { reviewerId: "s1", now: NOW, note: "Typo" });
+    expect(Object.keys(rejected.row)).toEqual(["meta"]);
+    expect(rejected.row.meta).toMatchObject({ review_status: "rejected", review_note: "Typo" });
+    expect(rejected.row.meta).not.toHaveProperty("pending_changes");
   });
 
   it("detects price-field changes, ignoring empty-vs-null noise", () => {
