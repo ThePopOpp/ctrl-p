@@ -1670,6 +1670,8 @@ function getPoPrintArea() {
 }
 
 function getBbPrintArea() {
+  // Full print (all-over): the whole body, as drawn by buildBottleSVG (cx 110, body 118 × 290 from y 68).
+  if (bb.printCoverage === 'full') return { ox: 110 - 118 / 2, oy: 68, iw: 118, ih: 290 };
   const imp = BB_IMPRINT[bb.imprint] || BB_IMPRINT['silkscreen'];
   const bodyTop = 68, bodyH = 290, cx = 110;
   const scaleW = 40, scaleH = 32;
@@ -1694,7 +1696,7 @@ function buildBottleSVG() {
   const highlight = isDark ? 'rgba(255,255,255,0.09)' : 'rgba(255,255,255,0.48)';
   const shadow   = isDark ? 'rgba(0,0,0,0.45)'       : 'rgba(0,0,0,0.13)';
   const { ox, oy, iw, ih } = getBbPrintArea();
-  const impNote = BB_IMPRINT[bb.imprint]?.note || '';
+  const impNote = bb.printCoverage === 'full' ? 'Full print · whole bottle' : BB_IMPRINT[bb.imprint]?.note || '';
   svgEl.innerHTML = `
     <defs>
       <linearGradient id="bb-body" x1="0" y1="0" x2="1" y2="0">
@@ -1851,6 +1853,8 @@ function buildCanvas() {
   initCanvasInteractions();
   updatePrice();
   if (rulerVisible) setTimeout(drawRulers, 30);
+  // Garment / bottle shading and full-print mask, and the "on other products" column (designer/product-previews.js).
+  if (typeof ppAfterBuildCanvas === 'function') ppAfterBuildCanvas();
 }
 
 function reattachPreservedLayers(preservedLayers = layers) {
@@ -1904,7 +1908,7 @@ function updateSizeLabel() {
     return;
   }
   if (currentProduct === 'bb') {
-    el.textContent = `25oz Bike Bottle  ·  ${BB_COLORS[bb.color]?.label}  ·  ${BB_IMPRINT[bb.imprint]?.label}  ·  Qty ${bb.quantity}`;
+    el.textContent = `25oz Bike Bottle  ·  ${BB_COLORS[bb.color]?.label}  ·  ${BB_IMPRINT[bb.imprint]?.label}${bb.printCoverage === 'full' ? '  ·  Full print' : ''}  ·  Qty ${bb.quantity}`;
     return;
   }
   if (currentProduct === 'hat') {
@@ -2380,6 +2384,12 @@ function renderBottle() {
               <div style="font-size:10px;color:#71717a;margin-top:1px;">Print area: ${m.note}</div>
             </button>`).join('')}
         </div>`, true)}
+      ${sec('Print Coverage', `
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <button onclick="setbb('printCoverage','standard')" class="opt-btn${bb.printCoverage !== 'full' ? ' active' : ''}" style="width:100%;text-align:left;padding:7px 10px;font-size:11.5px;"><div style="font-weight:600;">Standard print area</div><div style="font-size:10px;color:#71717a;margin-top:1px;">The imprint size above</div></button>
+          <button onclick="setbb('printCoverage','full')" class="opt-btn${bb.printCoverage === 'full' ? ' active' : ''}" style="width:100%;text-align:left;padding:7px 10px;font-size:11.5px;"><div style="font-weight:600;">Full print (all-over)</div><div style="font-size:10px;color:#71717a;margin-top:1px;">Your design covers the whole bottle</div></button>
+        </div>
+        ${bb.printCoverage === 'full' ? '<div style="font-size:10.5px;color:#71717a;margin-top:6px;line-height:1.45;">All-over printing may cost extra; we confirm the price with your proof.</div>' : ''}`, true)}
       ${bb.imprint === 'silkscreen' ? sec('Imprint Colors', `
         <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:5px;">
           ${[1,2,3,4,5,6].map(n=>`<button onclick="setbb('imprintColors',${n})" class="opt-btn${bb.imprintColors===n?' active':''}" style="font-size:12px;padding:6px 0;">${n}</button>`).join('')}
@@ -4832,9 +4842,10 @@ function renderText() {
 // Design can change them. A design has: id, name, category, ar (width ÷
 // height it was drawn for), optional bg (preview / garment colour hint),
 // tags, elements.
-const DN_LIB_VERSION = '1';
+const DN_LIB_VERSION = '2';
 // last: the template/style most recently added from each panel, for "Customize with AI".
-const dnLib = { data: {}, loading: {}, error: {}, cat: { templates: 'all', styles: 'all' }, search: { templates: '', styles: '' }, last: {} };
+// cat: the ticked category ids per panel (see dnLibCats).
+const dnLib = { data: {}, loading: {}, error: {}, cat: { templates: [], styles: [] }, search: { templates: '', styles: '' }, last: {} };
 
 // The original hand-drawn templates, filed under the new categories.
 const DN_LEGACY_TEMPLATE_CATS = { business: 'business-cards', luxury: 'business-cards', dark: 'business-cards', promo: 'retail', signage: 'signs', food: 'restaurant', health: 'health', realestate: 'real-estate', events: 'events', trades: 'trades' };
@@ -4958,11 +4969,11 @@ function dnPreviewLibraryFonts(designs) {
 function dnLibraryList(kind) {
   const data = dnLib.data[kind];
   if (!data) return [];
-  const cat = dnLib.cat[kind];
-  const q = dnLib.search[kind].trim().toLowerCase();
-  const catName = (id) => (data.categories.find(c => c.id === id)?.name || id).toLowerCase();
-  // A search looks through every category; otherwise show the chosen one.
-  let list = data.designs.filter(d => (q || cat === 'all' || d.category === cat) && (!q || d.name.toLowerCase().includes(q) || catName(d.category).includes(q) || (d.tags || []).some(t => String(t).toLowerCase().includes(q))));
+  const cats = dnLibCats(kind);
+  const q = dnFold(dnLib.search[kind]);
+  const catName = (id) => dnFold(data.categories.find(c => c.id === id)?.name || id);
+  // Designs in any ticked category (all when none) whose name, category or tags match the text.
+  let list = data.designs.filter(d => (!cats.length || cats.includes(d.category)) && (!q || dnFold(d.name).includes(q) || catName(d.category).includes(q) || (d.tags || []).some(t => dnFold(t).includes(q))));
   // Designs drawn for a shape like this product's print area come first.
   const aspect = dnAreaAspect();
   const fit = (d) => Math.abs(Math.log((Number(d.ar) || 1) / aspect));
@@ -4988,13 +4999,264 @@ function dnRenderLibraryGrid(kind) {
   const el = document.getElementById(`dn-lib-grid-${kind}`);
   if (el) el.innerHTML = dnLibraryGridHtml(kind);
 }
+/** Show one category ('all' for every one). */
 function dnSetLibraryCat(kind, cat) {
-  dnLib.cat[kind] = cat;
-  document.querySelectorAll(`[data-lib-cat-${kind}]`).forEach(b => {
-    const on = b.getAttribute(`data-lib-cat-${kind}`) === cat;
-    b.style.background = on ? '#18181b' : 'white'; b.style.color = on ? 'white' : '#52525b'; b.style.borderColor = on ? '#18181b' : '#e4e4e7';
-  });
+  dnLib.cat[kind] = cat && cat !== 'all' ? [cat] : [];
+  dnMsRefresh(kind);
+}
+
+// ─── Category multi-select (Templates and Styles panels) ─────────────────────
+// One field: typing searches the designs (name, category, tags) and narrows the
+// category list; ticked categories show as removable tokens in the field.
+// Results: designs in any ticked category (every one when none) matching the text.
+// ARIA: the input is a combobox that controls a multi-select listbox; the
+// highlighted option is aria-activedescendant, so focus stays in the input.
+const dnMs = { open: { templates: false, styles: false }, active: { templates: null, styles: null } };
+const DN_ACCENTS = new RegExp(`[${String.fromCharCode(0x300)}-${String.fromCharCode(0x36f)}]`, 'g');
+/** Lowercase, accents and apostrophes dropped ("Cafés" finds "cafe"), like /templates. */
+function dnFold(s) { return String(s ?? '').normalize('NFD').replace(DN_ACCENTS, '').replace(/['’]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+/** The ticked categories. Older code and ?template= links may set one id or 'all'. */
+function dnLibCats(kind) {
+  const v = dnLib.cat[kind];
+  if (Array.isArray(v)) return v;
+  return v && v !== 'all' ? [v] : [];
+}
+const DN_MS_GROUP = { templates: 'Business & occasion', styles: 'Looks' };
+const DN_MS_ICON = {
+  search: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#a1a1aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>',
+  x: '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  check: '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+  chevron: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+};
+
+function dnMsEnsureCss() {
+  if (document.getElementById('dn-ms-css')) return;
+  const st = document.createElement('style');
+  st.id = 'dn-ms-css';
+  st.textContent = `
+    .dn-ms{position:relative;}
+    .dn-ms-field{display:flex;align-items:center;gap:6px;min-height:34px;box-sizing:border-box;padding:3px 4px 3px 9px;border:1px solid #e4e4e7;border-radius:7px;background:#fff;cursor:text;}
+    .dn-ms-field:focus-within{border-color:#a1a1aa;box-shadow:0 0 0 3px rgba(24,24,27,.07);}
+    .dn-ms-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1;min-width:0;}
+    .dn-ms-tokens{display:contents;}
+    .dn-ms-token{display:inline-flex;align-items:center;gap:1px;max-width:100%;padding:1px 2px 1px 7px;border-radius:5px;background:#18181b;color:#fff;font-size:10.5px;font-weight:600;line-height:18px;}
+    .dn-ms-token>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .dn-ms-token>button{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:18px;height:18px;padding:0;border:none;border-radius:4px;background:none;color:#d4d4d8;cursor:pointer;}
+    .dn-ms-token>button:hover,.dn-ms-token>button:focus-visible{background:#3f3f46;color:#fff;outline:none;}
+    .dn-ms-input{flex:1;min-width:80px;padding:4px 0;border:none;outline:none;background:none;font-size:12px;color:#18181b;}
+    .dn-ms-input::placeholder{color:#a1a1aa;}
+    .dn-ms-clear{flex-shrink:0;padding:3px 6px;border:none;border-radius:5px;background:none;font-size:11px;font-weight:600;color:#71717a;cursor:pointer;}
+    .dn-ms-clear:hover,.dn-ms-clear:focus-visible{background:#f4f4f5;color:#18181b;outline:none;}
+    .dn-ms-toggle{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:26px;height:26px;padding:0;border:none;border-radius:5px;background:none;color:#71717a;cursor:pointer;}
+    .dn-ms-toggle:hover{background:#f4f4f5;color:#18181b;}
+    .dn-ms-toggle[aria-expanded="true"] svg{transform:rotate(180deg);}
+    .dn-ms-list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:40;max-height:min(320px,55vh);overflow-y:auto;padding:4px;border:1px solid #e4e4e7;border-radius:8px;background:#fff;box-shadow:0 10px 28px rgba(0,0,0,.14);}
+    .dn-ms-group-label{padding:7px 8px 3px;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#a1a1aa;}
+    .dn-ms-opt{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:5px;font-size:12px;color:#27272a;cursor:pointer;user-select:none;}
+    .dn-ms-opt:hover,.dn-ms-opt.dn-ms-active{background:#f4f4f5;}
+    .dn-ms-opt.dn-ms-active{box-shadow:inset 0 0 0 1.5px #a1a1aa;}
+    .dn-ms-box{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:15px;height:15px;box-sizing:border-box;border:1.5px solid #d4d4d8;border-radius:4px;background:#fff;}
+    .dn-ms-opt[aria-selected="true"] .dn-ms-box{border-color:#18181b;background:#18181b;}
+    .dn-ms-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .dn-ms-count{font-size:10.5px;color:#a1a1aa;font-variant-numeric:tabular-nums;}
+    .dn-ms-empty{padding:8px;font-size:11.5px;line-height:1.4;color:#71717a;}
+    .dn-ms-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}`;
+  document.head.appendChild(st);
+}
+
+/** Categories that have designs, narrowed by the typed text, with counts and a group. */
+function dnMsOptions(kind) {
+  const data = dnLib.data[kind];
+  if (!data) return [];
+  const q = dnFold(dnLib.search[kind]);
+  const counts = {};
+  for (const d of data.designs) counts[d.category] = (counts[d.category] || 0) + 1;
+  return data.categories
+    .filter(c => counts[c.id] && (!q || dnFold(c.name).includes(q)))
+    .map(c => ({ id: c.id, name: c.name, count: counts[c.id], group: c.group || DN_MS_GROUP[kind] }));
+}
+
+function dnMsTokensHtml(kind) {
+  const data = dnLib.data[kind];
+  return dnLibCats(kind).map(id => {
+    const name = data?.categories.find(c => c.id === id)?.name || id;
+    // Backspace/Delete on a token removes it (and must not reach the delete-layer shortcut).
+    return `<span class="dn-ms-token"><span>${escapeHtml(name)}</span><button type="button" onclick="dnMsToggle('${kind}','${escAttr(id)}',true)" onkeydown="if(event.key==='Backspace'||event.key==='Delete'){event.preventDefault();event.stopPropagation();dnMsToggle('${kind}','${escAttr(id)}',true);}" aria-label="Remove ${escAttr(name)}" title="Remove">${DN_MS_ICON.x}</button></span>`;
+  }).join('');
+}
+
+function dnMsListHtml(kind) {
+  const opts = dnMsOptions(kind);
+  const cats = dnLibCats(kind);
+  if (!opts.length) {
+    const q = dnLib.search[kind].trim();
+    return `<div class="dn-ms-empty">${q ? `No category matches “${escapeHtml(q)}”. The ${kind} below match it by name or tag.` : 'No categories.'}</div>`;
+  }
+  const groups = [];
+  for (const o of opts) {
+    let g = groups.find(x => x.name === o.group);
+    if (!g) groups.push(g = { name: o.group, opts: [] });
+    g.opts.push(o);
+  }
+  // The group headings only help when there is more than one group.
+  return groups.map((g, gi) => {
+    const label = groups.length > 1 ? `<div class="dn-ms-group-label" id="dn-ms-grp-${kind}-${gi}" role="presentation">${escapeHtml(g.name)}</div>` : '';
+    const items = g.opts.map(o => {
+      const sel = cats.includes(o.id);
+      return `<div role="option" id="dn-ms-opt-${kind}-${escAttr(o.id)}" data-cat="${escAttr(o.id)}" aria-selected="${sel}" class="dn-ms-opt${dnMs.active[kind] === o.id ? ' dn-ms-active' : ''}" onmousedown="event.preventDefault()" onclick="dnMsToggle('${kind}','${escAttr(o.id)}')"><span class="dn-ms-box" aria-hidden="true">${sel ? DN_MS_ICON.check : ''}</span><span class="dn-ms-name">${escapeHtml(o.name)}</span><span class="dn-ms-count" aria-label="${o.count} ${kind}">${o.count}</span></div>`;
+    }).join('');
+    return groups.length > 1 ? `<div role="group" aria-labelledby="dn-ms-grp-${kind}-${gi}">${label}${items}</div>` : items;
+  }).join('');
+}
+
+function dnMsFieldHtml(kind, title) {
+  dnMsEnsureCss();
+  dnMs.open[kind] = false;
+  dnMs.active[kind] = null;
+  const lower = title.toLowerCase();
+  const hasFilter = dnLibCats(kind).length || dnLib.search[kind];
+  return `
+    <div class="dn-ms" id="dn-ms-${kind}" onfocusout="dnMsFocusOut(event,'${kind}')">
+      <div class="dn-ms-field" onmousedown="dnMsFieldDown(event,'${kind}')">
+        ${DN_MS_ICON.search}
+        <div class="dn-ms-wrap">
+          <span class="dn-ms-tokens" id="dn-ms-tokens-${kind}">${dnMsTokensHtml(kind)}</span>
+          <input id="dn-ms-input-${kind}" class="dn-ms-input" type="text" role="combobox" autocomplete="off" spellcheck="false"
+            aria-expanded="false" aria-controls="dn-ms-list-${kind}" aria-haspopup="listbox" aria-autocomplete="list" aria-describedby="dn-ms-status-${kind}"
+            aria-label="Search ${lower} or filter by category" placeholder="${dnLibCats(kind).length ? 'Search…' : `Search ${lower} or pick categories…`}"
+            value="${escAttr(dnLib.search[kind])}" oninput="dnMsInput('${kind}',this.value)" onkeydown="dnMsKey(event,'${kind}')"/>
+        </div>
+        <button type="button" class="dn-ms-clear" id="dn-ms-clear-${kind}" onclick="dnMsClear('${kind}')" ${hasFilter ? '' : 'hidden'}>Clear</button>
+        <button type="button" class="dn-ms-toggle" id="dn-ms-toggle-${kind}" tabindex="-1" aria-label="Categories" aria-controls="dn-ms-list-${kind}" aria-expanded="false" onclick="dnMsSetOpen('${kind}',!dnMs.open['${kind}']);document.getElementById('dn-ms-input-${kind}')?.focus()">${DN_MS_ICON.chevron}</button>
+      </div>
+      <div id="dn-ms-list-${kind}" class="dn-ms-list thin-scroll" role="listbox" aria-multiselectable="true" aria-label="${title} categories" hidden></div>
+      <div id="dn-ms-status-${kind}" class="dn-ms-sr" aria-live="polite"></div>
+    </div>`;
+}
+
+function dnMsSetOpen(kind, open) {
+  dnMs.open[kind] = !!open;
+  if (!open) dnMs.active[kind] = null;
+  const list = document.getElementById(`dn-ms-list-${kind}`);
+  const input = document.getElementById(`dn-ms-input-${kind}`);
+  if (list) {
+    if (open) list.innerHTML = dnMsListHtml(kind);
+    list.hidden = !open;
+  }
+  input?.setAttribute('aria-expanded', String(!!open));
+  document.getElementById(`dn-ms-toggle-${kind}`)?.setAttribute('aria-expanded', String(!!open));
+  dnMsSyncActive(kind);
+}
+
+/** Highlight the active option and point aria-activedescendant at it. */
+function dnMsSyncActive(kind) {
+  const input = document.getElementById(`dn-ms-input-${kind}`);
+  const list = document.getElementById(`dn-ms-list-${kind}`);
+  const id = dnMs.open[kind] ? dnMs.active[kind] : null;
+  list?.querySelectorAll('.dn-ms-opt').forEach(o => o.classList.toggle('dn-ms-active', o.dataset.cat === id));
+  const el = id ? document.getElementById(`dn-ms-opt-${kind}-${id}`) : null;
+  if (el) { input?.setAttribute('aria-activedescendant', el.id); el.scrollIntoView({ block: 'nearest' }); }
+  else input?.removeAttribute('aria-activedescendant');
+}
+
+/** Redraw tokens, list, results, Clear and the live status (never the input, so typing and focus survive). */
+function dnMsRefresh(kind) {
+  const tokens = document.getElementById(`dn-ms-tokens-${kind}`);
+  if (tokens) tokens.innerHTML = dnMsTokensHtml(kind);
+  const cats = dnLibCats(kind);
+  const input = document.getElementById(`dn-ms-input-${kind}`);
+  if (input) input.placeholder = cats.length ? 'Search…' : `Search ${kind} or pick categories…`;
+  const clear = document.getElementById(`dn-ms-clear-${kind}`);
+  if (clear) clear.hidden = !(cats.length || dnLib.search[kind]);
+  const list = document.getElementById(`dn-ms-list-${kind}`);
+  if (list && dnMs.open[kind]) list.innerHTML = dnMsListHtml(kind);
+  dnMsSyncActive(kind);
   dnRenderLibraryGrid(kind);
+  const status = document.getElementById(`dn-ms-status-${kind}`);
+  if (status && dnLib.data[kind]) {
+    const n = dnLibraryList(kind).length;
+    status.textContent = `${n} ${n === 1 ? kind.replace(/s$/, '') : kind}${cats.length ? ` in ${cats.length} categor${cats.length === 1 ? 'y' : 'ies'}` : ''}.`;
+  }
+}
+
+function dnMsInput(kind, value) {
+  dnLib.search[kind] = value;
+  const opts = dnMsOptions(kind);
+  if (!opts.some(o => o.id === dnMs.active[kind])) dnMs.active[kind] = null;
+  // Open while the text names categories; out of the way of the results when it doesn't.
+  if (value.trim()) dnMsSetOpen(kind, opts.length > 0);
+  dnMsRefresh(kind);
+}
+
+/** Tick or untick a category. A category found by typing its name clears that text. */
+function dnMsToggle(kind, id, fromToken) {
+  const cats = dnLibCats(kind);
+  const on = cats.includes(id);
+  dnLib.cat[kind] = on ? cats.filter(c => c !== id) : [...cats, id];
+  const q = dnFold(dnLib.search[kind]);
+  const name = dnLib.data[kind]?.categories.find(c => c.id === id)?.name || '';
+  const input = document.getElementById(`dn-ms-input-${kind}`);
+  if (!on && q && dnFold(name).includes(q)) {
+    dnLib.search[kind] = '';
+    if (input) input.value = '';
+  }
+  if (dnMs.open[kind]) dnMs.active[kind] = id;
+  dnMsRefresh(kind);
+  if (fromToken) input?.focus();
+}
+
+function dnMsClear(kind) {
+  dnLib.cat[kind] = [];
+  dnLib.search[kind] = '';
+  const input = document.getElementById(`dn-ms-input-${kind}`);
+  if (input) { input.value = ''; input.focus(); }
+  dnMsRefresh(kind);
+}
+
+function dnMsKey(e, kind) {
+  const input = e.target;
+  const ids = () => dnMsOptions(kind).map(o => o.id);
+  const move = (step) => {
+    const list = ids();
+    if (!list.length) return;
+    const i = list.indexOf(dnMs.active[kind]);
+    dnMs.active[kind] = list[i < 0 ? (step > 0 ? 0 : list.length - 1) : Math.min(list.length - 1, Math.max(0, i + step))];
+    dnMsSyncActive(kind);
+  };
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!dnMs.open[kind]) { dnMsSetOpen(kind, true); if (e.altKey) return; }
+    move(e.key === 'ArrowDown' ? 1 : -1);
+  } else if ((e.key === 'Home' || e.key === 'End') && dnMs.open[kind] && e.ctrlKey) {
+    e.preventDefault();
+    const list = ids();
+    dnMs.active[kind] = e.key === 'Home' ? list[0] : list[list.length - 1];
+    dnMsSyncActive(kind);
+  } else if (e.key === 'Enter') {
+    if (dnMs.open[kind] && dnMs.active[kind]) { e.preventDefault(); dnMsToggle(kind, dnMs.active[kind]); }
+  } else if (e.key === 'Escape') {
+    if (dnMs.open[kind]) { e.preventDefault(); e.stopPropagation(); dnMsSetOpen(kind, false); }
+    else if (input.value) { e.preventDefault(); e.stopPropagation(); input.value = ''; dnMsInput(kind, ''); }
+  } else if (e.key === 'Backspace') {
+    const cats = dnLibCats(kind);
+    if (!input.value && input.selectionStart === 0 && cats.length) { e.preventDefault(); dnMsToggle(kind, cats[cats.length - 1]); }
+  } else if (e.key === 'Tab') {
+    dnMsSetOpen(kind, false);
+  }
+}
+
+/** Clicking the field (not a token or button) focuses the input and opens or closes the list. */
+function dnMsFieldDown(e, kind) {
+  if (e.target.closest('button')) return;
+  const input = document.getElementById(`dn-ms-input-${kind}`);
+  if (e.target !== input) e.preventDefault();
+  input?.focus();
+  dnMsSetOpen(kind, e.target === input ? true : !dnMs.open[kind]);
+}
+
+function dnMsFocusOut(e, kind) {
+  const root = document.getElementById(`dn-ms-${kind}`);
+  if (root && !root.contains(e.relatedTarget)) dnMsSetOpen(kind, false);
 }
 
 function dnLibraryPanel(kind) {
@@ -5005,18 +5267,11 @@ function dnLibraryPanel(kind) {
   const blurb = isTpl
     ? 'Ready-made layouts by business and occasion. Pick one, then change any word, colour or shape, or ask AI Design to make it yours.'
     : 'Design looks: monogram, vintage, gothic, retro and more. Each one adds editable layers to your design that you or AI Design can change.';
-  const cats = data ? [{ id: 'all', name: 'All' }, ...data.categories] : [];
   return `
-    <div style="padding:10px 10px 6px;border-bottom:1px solid #f0f0f0;">
+    <div style="padding:10px 10px 8px;border-bottom:1px solid #f0f0f0;">
       <div style="font-size:14px;font-weight:700;color:#18181b;">${title}</div>
       <div style="font-size:11.5px;color:#71717a;margin:3px 0 8px;line-height:1.45;">${blurb}</div>
-      <div style="display:flex;align-items:center;gap:6px;border:1px solid #e4e4e7;border-radius:6px;padding:6px 10px;">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a1a1aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>
-        <input value="${escAttr(dnLib.search[kind])}" oninput="dnLib.search['${kind}']=this.value;dnRenderLibraryGrid('${kind}');" placeholder="Search ${title.toLowerCase()}…" aria-label="Search ${title.toLowerCase()}" style="border:none;outline:none;font-size:12px;color:#52525b;width:100%;background:none;"/>
-      </div>
-      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;">
-        ${cats.map(c => { const on = dnLib.cat[kind] === c.id; return `<button type="button" data-lib-cat-${kind}="${escAttr(c.id)}" onclick="dnSetLibraryCat('${kind}','${escAttr(c.id)}')" style="padding:4px 8px;border:1px solid ${on ? '#18181b' : '#e4e4e7'};border-radius:99px;background:${on ? '#18181b' : 'white'};color:${on ? 'white' : '#52525b'};font-size:10.5px;cursor:pointer;white-space:nowrap;">${escapeHtml(c.name)}</button>`; }).join('')}
-      </div>
+      ${dnMsFieldHtml(kind, title)}
     </div>
     ${dnLibraryCustomizeHtml(kind)}
     <div style="padding:8px;overflow-y:auto;flex:1;" class="thin-scroll">
@@ -5465,6 +5720,313 @@ function dnBrandLogoPick() {
 }
 function dnBrandRemoveLogo() { const k = dnBrandKit(); delete k.logo; dnSaveBrandKit(k); setTool('colors'); }
 
+// ─── Import a design system (Colors & Brand) ────────────────────────────────
+// Customers paste or upload the design system they already have (Figma
+// variables, Tokens Studio / W3C tokens, shadcn or CSS variables, a Tailwind
+// config, an answer from Claude / ChatGPT / Gemini / Grok) and get a brand kit.
+// Parser: /designer/js/design-system-import.js, generated from
+// lib/design/design-system-import.ts and loaded on first use.
+// Saved systems: the customer's account (/api/designer/design-systems) when
+// signed in, else (or when that fails) this browser (DN_DS_KEY).
+const DN_DS_KEY = 'dn-design-systems-v1';
+const DN_DS_HANDOFF_KEY = 'dn-design-system-handoff';
+const dnDs = { open: false, text: '', fileName: '', name: '', parsed: null, tips: false, busy: false, error: null, account: [], accountReady: false, loading: false, timer: 0 };
+let dnDsParserPromise = null;
+
+function dnDsParser() {
+  if (window.DNDesignSystemImport) return Promise.resolve(window.DNDesignSystemImport);
+  if (!dnDsParserPromise) {
+    dnDsParserPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = '/designer/js/design-system-import.js';
+      s.onload = () => (window.DNDesignSystemImport ? resolve(window.DNDesignSystemImport) : reject(new Error('missing')));
+      s.onerror = () => { dnDsParserPromise = null; reject(new Error('load')); };
+      document.head.appendChild(s);
+    });
+  }
+  return dnDsParserPromise;
+}
+
+function dnDsLocal() {
+  try { const l = JSON.parse(localStorage.getItem(DN_DS_KEY) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; }
+}
+function dnDsSaveLocal(list) {
+  try { localStorage.setItem(DN_DS_KEY, JSON.stringify(list.slice(0, 12))); return true; }
+  catch { try { localStorage.setItem(DN_DS_KEY, JSON.stringify(list.slice(0, 12).map(d => ({ ...d, logoUrl: null })))); return true; } catch { return false; } }
+}
+
+function dnDsToggle() {
+  dnDs.open = !dnDs.open;
+  setTool('colors');
+  if (dnDs.open) {
+    dnDsParser().catch(() => { dnDs.error = 'The importer could not load. Check your connection and try again.'; dnDsRenderPreview(); });
+    dnDsLoadAccount();
+  }
+}
+
+/** The signed-in customer's saved design systems (empty when signed out or not available yet). */
+async function dnDsLoadAccount(force) {
+  if ((dnDs.accountReady && !force) || dnDs.loading) return;
+  const token = getCustomerAccessToken();
+  if (!token) { dnDs.accountReady = true; return; }
+  dnDs.loading = true;
+  try {
+    const res = await fetch('/api/designer/design-systems', { headers: { Authorization: `Bearer ${token}` } });
+    const data = await res.json().catch(() => ({}));
+    dnDs.account = res.ok && Array.isArray(data.designSystems) ? data.designSystems : [];
+  } catch { dnDs.account = []; }
+  dnDs.loading = false;
+  dnDs.accountReady = true;
+  if (currentTool === 'colors') setTool('colors');
+}
+
+function dnDsInput(value) {
+  dnDs.text = value;
+  // Typed or pasted over: no longer the uploaded file.
+  if (dnDs.fileName) {
+    dnDs.fileName = '';
+    const label = document.getElementById('dn-ds-file');
+    if (label) label.textContent = '.json .css .js .ts .md .txt';
+  }
+  clearTimeout(dnDs.timer);
+  dnDs.timer = setTimeout(dnDsParse, 180);
+}
+
+async function dnDsParse() {
+  if (!dnDs.text.trim()) { dnDs.parsed = null; dnDsRenderPreview(); return; }
+  try {
+    const P = await dnDsParser();
+    dnDs.error = null;
+    dnDs.parsed = P.parseDesignSystem(dnDs.text, { fileName: dnDs.fileName });
+  } catch {
+    dnDs.error = 'The importer could not load. Check your connection and try again.';
+  }
+  dnDsRenderPreview();
+}
+
+function dnDsPickFile() {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = '.json,.css,.scss,.js,.ts,.cjs,.mjs,.md,.txt';
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    if (file.size > 1024 * 1024) { dnToast('That file is over 1 MB. Export only your colour and font tokens.', 'error'); return; }
+    dnDs.text = await file.text();
+    dnDs.fileName = file.name;
+    dnDs.name = '';
+    setTool('colors');
+    dnDsParse();
+  };
+  input.click();
+}
+
+function dnDsSwatches(colors, big) {
+  return colors.map(c => `<span title="${escAttr(`${c.name} ${c.value}${c.role ? ` (${c.role})` : ''}`)}" style="display:flex;flex-direction:column;align-items:center;gap:2px;width:${big ? 38 : 20}px;"><span style="width:${big ? 30 : 18}px;height:${big ? 30 : 18}px;border-radius:${big ? 7 : 4}px;background:${dnHex(c.value) || '#ffffff'};border:1px solid rgba(0,0,0,.12);"></span>${big ? `<span style="font-size:9px;color:#71717a;max-width:38px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(c.role || c.name)}</span>` : ''}</span>`).join('');
+}
+
+function dnDsPreviewHtml() {
+  if (dnDs.error) return `<div role="alert" style="margin-top:8px;padding:8px 10px;border-radius:7px;background:#fef2f2;color:#b91c1c;font-size:11.5px;">${escapeHtml(dnDs.error)}</div>`;
+  const ds = dnDs.parsed;
+  if (!ds) return '';
+  const fonts = ds.fonts || {};
+  [fonts.heading, fonts.body, fonts.mono].forEach(f => f && dnEnsureFont(f));
+  const usable = ds.colors.length || fonts.heading || fonts.body;
+  const labels = window.DNDesignSystemImport?.DESIGN_SYSTEM_SOURCE_LABELS || {};
+  const fontRow = (label, fam, wanted, sample) => fam ? `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-top:3px;"><span style="font-family:'${escAttr(fam)}',sans-serif;font-size:16px;color:#18181b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${sample}</span><span style="font-size:10px;color:#71717a;white-space:nowrap;">${label}: ${escapeHtml(fam)}${wanted && wanted !== fam ? ` <span style="color:#b45309;">(for ${escapeHtml(wanted)})</span>` : ''}</span></div>` : '';
+  const req = ds.requestedFonts || {};
+  return `
+    <div style="margin-top:8px;border:1px solid #e4e4e7;border-radius:8px;padding:9px;background:#fafafa;">
+      <div style="font-size:10.5px;color:#71717a;">Read as <b style="color:#3f3f46;">${escapeHtml(labels[ds.source] || ds.source)}</b> · ${ds.colors.length} colour${ds.colors.length === 1 ? '' : 's'}${ds.radius !== undefined ? ` · ${ds.radius}px corners` : ''}</div>
+      <label style="display:block;font-size:10.5px;color:#71717a;font-weight:600;margin-top:6px;">Name<input value="${escAttr(dnDs.name || ds.name)}" oninput="dnDs.name=this.value" maxlength="120" style="width:100%;box-sizing:border-box;border:1px solid #e4e4e7;border-radius:6px;padding:6px 8px;font-size:12px;color:#18181b;outline:none;margin-top:2px;font-weight:400;background:white;"/></label>
+      ${ds.colors.length ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;">${dnDsSwatches(ds.colors, true)}</div>` : ''}
+      ${fontRow('Heading', fonts.heading, req.heading, 'Heading Aa')}
+      ${fonts.body && fonts.body !== fonts.heading ? fontRow('Body', fonts.body, req.body, 'Body text sample') : fonts.body ? `<div style="font-size:10px;color:#71717a;margin-top:2px;">Body uses the same font.</div>` : ''}
+      ${fontRow('Mono', fonts.mono, req.mono, '0123 code')}
+      ${ds.logoUrl ? `<div style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:10.5px;color:#71717a;"><img src="${escAttr(ds.logoUrl)}" alt="" onerror="this.parentNode.style.display='none'" style="width:30px;height:30px;object-fit:contain;border:1px solid #e4e4e7;border-radius:5px;background:white;"/>Logo found</div>` : ''}
+      ${ds.warnings.length ? `<ul style="margin:8px 0 0;padding:6px 8px 6px 22px;border-radius:6px;background:#fffbeb;color:#92400e;font-size:10.5px;line-height:1.4;">${ds.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul>` : ''}
+      ${usable ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:9px;">
+        <button type="button" onclick="dnDsApply()" style="padding:8px;border-radius:7px;border:1.5px solid #e4e4e7;background:white;font-size:11.5px;font-weight:600;cursor:pointer;color:#18181b;">Apply to design</button>
+        <button type="button" onclick="dnDsSave()" ${dnDs.busy ? 'disabled' : ''} style="padding:8px;border-radius:7px;border:none;background:#18181b;font-size:11.5px;font-weight:700;cursor:pointer;color:white;">${dnDs.busy ? 'Saving…' : 'Save as brand kit'}</button>
+      </div>` : ''}
+    </div>`;
+}
+
+function dnDsRenderPreview() {
+  const el = document.getElementById('dn-ds-preview');
+  if (el) el.innerHTML = dnDsPreviewHtml();
+}
+
+/** The 5 kit colours for a design system: roles first (primary, secondary, accent, text, background). */
+function dnDsKitColors(ds) {
+  const P = window.DNDesignSystemImport;
+  if (P) return P.brandKitColors(ds, 5);
+  return (ds.colors || []).map(c => c.value).filter((v, i, a) => a.indexOf(v) === i).slice(0, 5);
+}
+
+/** Recolour + refont the design with a design system, like "Use my colours" + "Use my fonts". */
+function dnDsApplySystem(ds) {
+  const colors = dnDsKitColors(ds);
+  const fonts = ds.fonts || {};
+  if (!colors.length && !fonts.heading && !fonts.body) { dnToast('That design system has no colours or fonts to apply.', 'info'); return; }
+  if (!layers.length) { dnToast('Add something to your design first.', 'info'); return; }
+  if (colors.length) dnApplyPalette(colors);
+  if ((fonts.heading || fonts.body) && layers.some(l => l.type === 'text' && !l.locked)) dnApplyBrandFonts({ headingFont: fonts.heading, bodyFont: fonts.body || fonts.heading });
+  if (currentTool === 'colors') setTool('colors');
+  dnToast(`Applied “${ds.name}”. Undo to go back.`, 'success', 2400);
+}
+function dnDsApply() { if (dnDs.parsed) dnDsApplySystem({ ...dnDs.parsed, name: (dnDs.name || dnDs.parsed.name).trim() || dnDs.parsed.name }); }
+
+/** Make a design system the brand kit (keeps the business details already there). */
+function dnDsUseAsKit(ds, quiet) {
+  const k = dnBrandKit();
+  const colors = dnDsKitColors(ds);
+  if (colors.length) k.colors = colors;
+  const fonts = ds.fonts || {};
+  if (fonts.heading || fonts.body) { k.headingFont = fonts.heading || fonts.body; k.bodyFont = fonts.body || fonts.heading; }
+  [k.headingFont, k.bodyFont].forEach(f => f && dnEnsureFont(f));
+  // Logos are kept as data URLs (prints and exports can't use other sites' images).
+  if (ds.logoUrl && !k.logo && /^data:image\//.test(ds.logoUrl)) k.logo = ds.logoUrl;
+  else if (ds.logoUrl && !k.logo && /^https:\/\//.test(ds.logoUrl)) dnDsFetchLogo(ds.logoUrl);
+  k.designSystem = { id: ds.id || null, name: ds.name, source: ds.source, radius: ds.radius ?? null };
+  const ok = dnSaveBrandKit(k);
+  if (ok && !quiet) dnToast(`“${ds.name}” is now your brand kit. Use “Use my colours” and “Use my fonts” on any design.`, 'success', 3200);
+  return ok;
+}
+
+/** Downloads a design system's logo into the brand kit; sites that block it just leave the kit without one. */
+const dnDsLogoTried = new Set();
+async function dnDsFetchLogo(url) {
+  if (dnDsLogoTried.has(url)) return;
+  dnDsLogoTried.add(url);
+  try {
+    const res = await fetch(url, { mode: 'cors' });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    if (!/^image\//.test(blob.type) || blob.size > 3 * 1024 * 1024) return;
+    const raw = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); });
+    const data = blob.type === 'image/svg+xml' ? raw : await ai2ShrinkImage(raw, 800);
+    const k = dnBrandKit();
+    if (k.logo) return;
+    k.logo = data;
+    if (dnSaveBrandKit(k) && currentTool === 'colors') setTool('colors');
+  } catch { /* the customer can upload the logo themselves */ }
+}
+
+async function dnDsSave() {
+  const p = dnDs.parsed;
+  if (!p || dnDs.busy) return;
+  const ds = { ...p, name: (dnDs.name || p.name).trim().slice(0, 120) || p.name };
+  if (!dnDsUseAsKit(ds, true)) return;
+  dnDs.busy = true; dnDsRenderPreview();
+  let where = 'this browser';
+  const token = getCustomerAccessToken();
+  let savedId = null;
+  if (token) {
+    try {
+      const res = await fetch('/api/designer/design-systems', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ designSystem: ds, sourceText: dnDs.text.slice(0, 200000) }) });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.designSystem) { where = 'your account'; savedId = data.designSystem.id; dnDs.account = [data.designSystem, ...dnDs.account.map(d => data.designSystem.isDefault ? { ...d, isDefault: false } : d)]; }
+    } catch { /* falls back to this browser */ }
+  }
+  if (!savedId) {
+    const entry = { id: `local-${Date.now()}`, name: ds.name, source: ds.source, colors: ds.colors, fonts: ds.fonts, radius: ds.radius ?? null, logoUrl: ds.logoUrl || null, savedAt: new Date().toISOString() };
+    if (!dnDsSaveLocal([entry, ...dnDsLocal()])) where = '';
+  }
+  const k = dnBrandKit(); if (k.designSystem) { k.designSystem.id = savedId; dnSaveBrandKit(k); }
+  dnDs.busy = false; dnDs.text = ''; dnDs.fileName = ''; dnDs.name = ''; dnDs.parsed = null; dnDs.open = false;
+  setTool('colors');
+  dnToast(`Saved “${ds.name}” as your brand kit${where ? ` and in ${where}` : ''}.`, 'success', 3000);
+}
+
+function dnDsSavedList() {
+  return [...dnDs.account.map(d => ({ ...d, where: 'account' })), ...dnDsLocal().map(d => ({ ...d, where: 'local' }))];
+}
+function dnDsUseSaved(i, apply) {
+  const d = dnDsSavedList()[i];
+  if (!d) return;
+  dnDsUseAsKit(d, apply);
+  if (apply) dnDsApplySystem(d); else setTool('colors');
+}
+function dnDsDeleteLocal(id) {
+  dnDsSaveLocal(dnDsLocal().filter(d => d.id !== id));
+  setTool('colors');
+}
+
+function dnDsSectionHtml() {
+  if (!dnDs.accountReady && !dnDs.loading) setTimeout(() => dnDsLoadAccount(), 0);
+  const saved = dnDsSavedList();
+  const btn = 'padding:5px 8px;border-radius:6px;border:1px solid #e4e4e7;background:white;font-size:10.5px;font-weight:600;cursor:pointer;color:#18181b;';
+  const tips = [
+    ['Figma', 'Export your Variables (or use Tokens Studio / an “Export Variables” plugin) and upload the .json.'],
+    ['Claude, ChatGPT, Gemini, Grok', 'Ask: “Give me my design system as CSS variables or JSON: colours with roles, heading and body fonts, corner radius.” Paste the whole answer.'],
+    ['shadcn/ui', 'Copy your theme CSS (the :root and .dark blocks).'],
+    ['Tailwind', 'Paste tailwind.config.js / .ts, or your @theme CSS.'],
+    ['Tokens Studio / Style Dictionary', 'Upload the tokens .json.'],
+  ];
+  return `
+    ${lblDs('Import design system', `<button type="button" onclick="dnDsToggle()" style="border:none;background:none;color:#6d28d9;font-size:10.5px;font-weight:700;cursor:pointer;text-transform:none;letter-spacing:0;padding:0;">${dnDs.open ? 'Close' : 'Open'}</button>`)}
+    ${dnDs.open ? `
+      <div style="font-size:11px;color:#71717a;line-height:1.45;">Paste your colours and fonts from Figma, Tokens Studio, shadcn, Tailwind or an AI chat, or upload the file.
+        <button type="button" onclick="dnDs.tips=!dnDs.tips;setTool('colors')" style="border:none;background:none;padding:0;color:#6d28d9;font-size:11px;font-weight:600;cursor:pointer;">Where do I get this?</button></div>
+      ${dnDs.tips ? `<ul style="margin:6px 0 0;padding:7px 9px 7px 22px;border-radius:7px;background:#f5f3ff;color:#4c1d95;font-size:10.5px;line-height:1.45;">${tips.map(([k, v]) => `<li><b>${k}:</b> ${escapeHtml(v)}</li>`).join('')}</ul>` : ''}
+      <textarea id="dn-ds-text" oninput="dnDsInput(this.value)" spellcheck="false" placeholder=":root { --primary: #1E40AF; … }  or  Primary: #1E40AF, Heading font: Playfair Display" style="width:100%;box-sizing:border-box;margin-top:7px;min-height:96px;border:1px solid #e4e4e7;border-radius:7px;padding:7px 8px;font:11px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#18181b;outline:none;resize:vertical;">${escapeHtml(dnDs.text)}</textarea>
+      <div style="display:flex;align-items:center;gap:6px;margin-top:5px;">
+        <button type="button" onclick="dnDsPickFile()" style="${btn}">Upload file</button>
+        <span id="dn-ds-file" style="font-size:10px;color:#a1a1aa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${dnDs.fileName ? escapeHtml(dnDs.fileName) : '.json .css .js .ts .md .txt'}</span>
+      </div>
+      <div id="dn-ds-preview">${dnDsPreviewHtml()}</div>` : `
+      <div style="font-size:11px;color:#71717a;line-height:1.45;">Already have brand colours and fonts in Figma, Tailwind, shadcn or an AI chat? <button type="button" onclick="dnDsToggle()" style="border:none;background:none;padding:0;color:#6d28d9;font-size:11px;font-weight:600;cursor:pointer;">Import them</button>.</div>`}
+    ${saved.length ? `
+      <div style="font-size:10.5px;color:#71717a;font-weight:600;margin-top:10px;display:flex;justify-content:space-between;"><span>My design systems</span>${dnDs.account.length ? '<a href="/dashboard/customer/design-systems" target="_blank" rel="noopener" style="color:#6d28d9;text-decoration:none;font-weight:600;">Manage</a>' : ''}</div>
+      <div style="display:grid;gap:6px;margin-top:5px;">${saved.map((d, i) => `
+        <div style="border:1px solid #e4e4e7;border-radius:7px;padding:6px 7px;background:white;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <span style="font-size:11.5px;font-weight:600;color:#18181b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(d.name)}${d.isDefault ? ' <span style="font-size:9px;color:#6d28d9;">DEFAULT</span>' : ''}</span>
+            <span style="font-size:9.5px;color:#a1a1aa;white-space:nowrap;">${d.where === 'account' ? 'Account' : 'This browser'}</span>
+          </div>
+          <div style="display:flex;gap:3px;margin-top:5px;">${dnDsSwatches((d.colors || []).slice(0, 10), false)}</div>
+          <div style="display:flex;gap:5px;margin-top:6px;">
+            <button type="button" onclick="dnDsUseSaved(${i}, true)" style="${btn}">Apply to design</button>
+            <button type="button" onclick="dnDsUseSaved(${i}, false)" style="${btn}">Use as brand kit</button>
+            ${d.where === 'local' ? `<button type="button" onclick="dnDsDeleteLocal('${escAttr(d.id)}')" aria-label="Remove" style="${btn}color:#b91c1c;">Remove</button>` : ''}
+          </div>
+        </div>`).join('')}</div>` : ''}`;
+}
+function lblDs(t, extra = '') {
+  return `<div style="display:flex;align-items:center;justify-content:space-between;font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.06em;margin:14px 0 6px;"><span>${t}</span>${extra}</div>`;
+}
+
+// /designer.html?designSystem=<id> (from the customer dashboard): make it the
+// brand kit and open Colors & Brand. The dashboard leaves a copy in
+// localStorage; otherwise it's fetched from the account.
+(function dnDsHandoff() {
+  let id = null;
+  try { id = new URLSearchParams(location.search).get('designSystem'); } catch { return; }
+  if (!id) return;
+  const run = async () => {
+    let ds = null;
+    try {
+      const h = JSON.parse(localStorage.getItem(DN_DS_HANDOFF_KEY) || 'null');
+      if (h && h.id === id) ds = h;
+      localStorage.removeItem(DN_DS_HANDOFF_KEY);
+    } catch { /* fetch below */ }
+    const token = getCustomerAccessToken();
+    if (!ds && token) {
+      try {
+        const res = await fetch(`/api/designer/design-systems?id=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` } });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) ds = data.designSystem || null;
+      } catch { /* toast below */ }
+    }
+    if (!ds) { dnToast('That design system couldn’t be loaded. Sign in and try again from your dashboard.', 'error', 4000); return; }
+    dnDsUseAsKit(ds, true);
+    setTool('colors');
+    dnToast(`“${ds.name}” is your brand kit now. Tap “Use my colours” or “Use my fonts”.`, 'success', 3600);
+  };
+  if (document.readyState === 'complete') setTimeout(run, 600);
+  else window.addEventListener('load', () => setTimeout(run, 600));
+})();
+
 const dnLum = (hex) => {
   const h = dnHex(hex); if (!h) return 0;
   const full = h.length === 4 ? '#' + [...h.slice(1)].map(c => c + c).join('') : h;
@@ -5553,8 +6115,7 @@ function dnApplyPalette(palette) {
 }
 
 /** Brand fonts: the biggest text gets the heading font, the rest the body font. */
-function dnApplyBrandFonts() {
-  const k = dnBrandKit();
+function dnApplyBrandFonts(k = dnBrandKit()) {
   const texts = layers.filter(l => l.type === 'text' && !l.locked);
   if (!texts.length) { dnToast('Add some text first.', 'info'); return; }
   if (!k.headingFont && !k.bodyFont) { dnToast('Choose your heading and body fonts in the brand kit first.', 'info'); return; }
@@ -5620,7 +6181,10 @@ function renderColors() {
         <span style="display:block;font-size:10.5px;color:#52525b;margin-top:4px;font-weight:600;">${escapeHtml(name)}</span>
       </button>`).join('')}</div>
 
+    ${dnDsSectionHtml()}
+
     ${lbl('My brand kit', dnBrandHasData(kit) ? '<span style="color:#16a34a;text-transform:none;letter-spacing:0;font-weight:600;">Saved in this browser</span>' : '')}
+    ${kit.designSystem?.name ? `<div style="font-size:10.5px;color:#71717a;margin:-2px 0 6px;">From your design system <b style="color:#3f3f46;">${escapeHtml(kit.designSystem.name)}</b></div>` : ''}
     <div style="display:grid;gap:6px;">
       ${DN_BRAND_FIELDS.map(([k, label, ph]) => `<label style="font-size:10.5px;color:#71717a;font-weight:600;">${label}<input value="${escAttr(kit[k] || '')}" placeholder="${escAttr(ph)}" oninput="dnSetBrandField('${k}', this.value)" style="${input}margin-top:2px;font-weight:400;"/></label>`).join('')}
     </div>
@@ -6314,6 +6878,7 @@ function designerStatePayload() {
     gen: clonePlain(gen),
     ai2: ai2PersistState(),
     productRecordId: designerCurrentProductId(),
+    print_coverage: designerPrintCoverage() || undefined, // 'standard' | 'full' (tees, bike bottle)
     layers: snapshotDesign().layers,
     selLayer,
     savedAt: new Date().toISOString()
@@ -6940,11 +7505,11 @@ function genHasPrintLocations(rec = genRecord()) {
 function genTeeSurfaces(rec, base) {
   const chosen = genChosenPrintAreas(rec);
   const baseFront = base.find(s => s.key === 'front') || base[0];
-  const front = chosen.find(c => c.area.location === 'front')?.area || { location: 'front', w: baseFront.width, h: baseFront.height };
+  const front = genTeeFullArea(rec) || chosen.find(c => c.area.location === 'front')?.area || { location: 'front', w: baseFront.width, h: baseFront.height };
   const out = [];
   const add = (key, area, extra = {}) => {
     if (out.some(o => o.key === key)) return;
-    const c = genTeeLocationCenter(area, front);
+    const c = area.center || genTeeLocationCenter(area, front);
     out.push({ unit: 'in', shape: 'rect', ...extra, key, location: area.location, label: genTeeAreaLabel(area), width: area.w, height: area.h, spot: area.spot || null, view: TEE_LOCATIONS[area.location]?.view || 'front', cx: c.x, cy: c.y });
   };
   add('front', front, baseFront);
@@ -7053,7 +7618,27 @@ function genTeeLocationCenter(area, front = null) {
   }
   return { x: loc.x, y: loc.y };
 }
+// Full print (all-over): the front print area becomes the whole shirt, its
+// bounding box on the tee photo in photo px (x0, y0, x1, y1; measured from the
+// photos' alpha; long sleeves: TEE_SILHOUETTE). On screen the design is clipped
+// to the shirt's outline and shaded (designer/product-previews.js). There is no
+// price option for it yet: gen.printCoverage is recorded on the design and the
+// cart line; the price is the chosen Front Print option's.
+const TEE_FULL_BOX = { short: [27, 27, 1171, 1345], long: [-32, 46, 1228, 1345] };
+function genTeeFullArea(rec = genRecord()) {
+  if (gen.printCoverage !== 'full' || genApparelKind(rec) !== 'garment') return null;
+  const F = APPAREL_PHOTO_FRAMES['tee'];
+  const [x0, y0, x1, y1] = TEE_FULL_BOX[/long sleeve/i.test(String(gen.stock || '')) ? 'long' : 'short'];
+  return { location: 'front', full: true, w: (x1 - x0) / F.ppi, h: (y1 - y0) / F.ppi, center: { x: ((x0 + x1) / 2 - F.cx) / F.ppi, y: ((y0 + y1) / 2 - F.cy) / F.ppi } };
+}
+/** Standard (the chosen print area) or full print, for products that offer it (tees, the bike bottle); null elsewhere. */
+function designerPrintCoverage() {
+  if (currentProduct === 'bb') return bb.printCoverage === 'full' ? 'full' : 'standard';
+  if (isGeneric(currentProduct) && genApparelKind() === 'garment') return gen.printCoverage === 'full' ? 'full' : 'standard';
+  return null;
+}
 function genTeeAreaLabel(area) {
+  if (area.full) return 'Full print';
   if (area.spot === 'left-chest') return 'Left chest';
   if (area.spot === 'right-chest') return 'Right chest';
   return TEE_LOCATIONS[area.location]?.label || designerTitle(area.location);
@@ -8120,30 +8705,44 @@ function genSetLocation(gi, ai) {
   genSetAddon(gi, ai);
   const after = genSurfaces().find(s => s.location === loc);
   if (after && before && after.key === before.key && gen.surfaceKey === after.key) {
-    const ppi = genGeometry().ppi;
-    const dx = ((before.cx - before.width / 2) - (after.cx - after.width / 2)) * ppi;
-    const dy = ((before.cy - before.height / 2) - (after.cy - after.height / 2)) * ppi;
-    const W0 = before.width * ppi, H0 = before.height * ppi, W1 = after.width * ppi, H1 = after.height * ppi;
-    const live = layers.filter(l => l.el);
-    const fits = live.every(l => l.x + dx >= 0 && l.x + dx <= W1 && l.y + dy >= 0 && l.y + dy <= H1);
-    if (fits) {
-      // Same place on the shirt (a bigger print grows around the design).
-      if (dx || dy) live.forEach(l => { l.x += dx; l.y += dy; applyLayerTransform(l); });
-    } else {
-      // A smaller area (a chest logo): fit the design into it, keeping its proportions.
-      const k = Math.min(W1 / W0, H1 / H0);
-      live.forEach(l => {
-        l.x = (l.x / W0) * W1; l.y = (l.y / H0) * H1;
-        l.scaleX = (l.scaleX ?? l.scale ?? 1) * k; l.scaleY = (l.scaleY ?? l.scale ?? 1) * k;
-        l.scale = Math.sqrt(l.scaleX * l.scaleY);
-        applyLayerTransform(l);
-      });
-    }
-    updateSelectionBox();
+    genKeepLayersOnShirt(before, after);
   } else if (after && gen.surfaceKey !== after.key) {
     genSetSurface(after.key);
   }
   renderToolPanel();
+}
+/** The print area being edited changed size or place on the shirt: move the layers so they stay put. */
+function genKeepLayersOnShirt(before, after) {
+  const ppi = genGeometry().ppi;
+  const dx = ((before.cx - before.width / 2) - (after.cx - after.width / 2)) * ppi;
+  const dy = ((before.cy - before.height / 2) - (after.cy - after.height / 2)) * ppi;
+  const W0 = before.width * ppi, H0 = before.height * ppi, W1 = after.width * ppi, H1 = after.height * ppi;
+  const live = layers.filter(l => l.el);
+  const fits = live.every(l => l.x + dx >= 0 && l.x + dx <= W1 && l.y + dy >= 0 && l.y + dy <= H1);
+  if (fits) {
+    // Same place on the shirt (a bigger print grows around the design).
+    if (dx || dy) live.forEach(l => { l.x += dx; l.y += dy; applyLayerTransform(l); });
+  } else {
+    // A smaller area (a chest logo): fit the design into it, keeping its proportions.
+    const k = Math.min(W1 / W0, H1 / H0);
+    live.forEach(l => {
+      l.x = (l.x / W0) * W1; l.y = (l.y / H0) * H1;
+      l.scaleX = (l.scaleX ?? l.scale ?? 1) * k; l.scaleY = (l.scaleY ?? l.scale ?? 1) * k;
+      l.scale = Math.sqrt(l.scaleX * l.scaleY);
+      applyLayerTransform(l);
+    });
+  }
+  updateSelectionBox();
+}
+/** Tees: standard (the Front Print option's area) or full print (the whole front of the shirt). */
+function genSetPrintCoverage(value) {
+  const v = value === 'full' ? 'full' : 'standard';
+  if ((gen.printCoverage === 'full' ? 'full' : 'standard') === v) return;
+  if (gen.surfaceKey !== 'front' && genSurfaces().some(s => s.key === 'front')) genSetSurface('front');
+  const before = genSurface();
+  genApply(() => { gen.printCoverage = v; });
+  const after = genSurface();
+  if (before && after && before.key === after.key) genKeepLayersOnShirt(before, after);
 }
 /** Switch to a view (front / back / sleeves / label): its first location, or offer to add one. */
 function genShowView(view) {
@@ -8284,6 +8883,13 @@ function renderGeneric() {
       const bg = c.hex2 ? `linear-gradient(135deg,${c.hex} 50%,${c.hex2} 50%)` : c.hex;
       return `<button role="radio" aria-checked="${on}" aria-label="${escapeHtml(c.name)}" title="${escapeHtml(c.name)}" onclick="genSetColor(${i})" style="width:30px;height:30px;border-radius:50%;background:${bg};border:1px solid #d4d4d8;cursor:pointer;position:relative;box-shadow:${on ? '0 0 0 2px white,0 0 0 4px #2563eb' : 'none'};">${on ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${genIsLight(c.hex) ? '#18181b' : '#ffffff'}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;inset:0;margin:auto;"><polyline points="20 6 9 17 4 12"/></svg>` : ''}</button>`;
     }).join('')}</div>`));
+  }
+  if (genApparelKind(rec) === 'garment') {
+    const full = gen.printCoverage === 'full';
+    parts.push(sec('Print Coverage', `${list([
+      choice(!full, "genSetPrintCoverage('standard')", 'Standard print area', 'The Front Print size you chose'),
+      choice(full, "genSetPrintCoverage('full')", 'Full print (all-over)', 'Your design covers the whole front of the shirt'),
+    ])}${full ? '<div style="font-size:10.5px;color:#71717a;margin-top:6px;line-height:1.45;">Anything outside the shirt is trimmed off. All-over printing may cost extra; we confirm the price with your proof.</div>' : ''}`));
   }
   if (o.colorspecs.length) {
     parts.push(sec(labels.colorspec, list(o.colorspecs.map((c, i) => choice(c === gen.colorspec, `genSetOption('colorspec', ${i})`, c, labels.apparel ? '' : isDoubleSidedSpec(c) ? 'Printed front and back' : 'Printed on the front')))));
@@ -8632,7 +9238,9 @@ async function designerPushCartLine(rec, line) {
     try { draftId = await ensureDraftSaved(); } catch (error) { console.warn('Could not save the design draft for the cart line.', error); }
   }
   const mockupUrl = mockupState.cartPreviewUrl || mockupState.latestUrl || null;
-  const lineId = `${rec.id}:${designerHash(JSON.stringify({ c: line.config, d: draftId, a: draftId ? null : designerHash(currentPreviewSvg()) }))}`;
+  // Full print isn't a price option yet: it rides on the line (and in the summary, which checkout keeps on the order line).
+  const coverage = designerPrintCoverage();
+  const lineId = `${rec.id}:${designerHash(JSON.stringify({ c: line.config, d: draftId, a: draftId ? null : designerHash(currentPreviewSvg()), p: coverage === 'full' ? 'full' : undefined }))}`;
   dnAddToCart({
     product_id: rec.id,
     sku: rec.sku || line.sku,
@@ -8642,7 +9250,8 @@ async function designerPushCartLine(rec, line) {
     image: mockupUrl || rec.image_url || null,
     line_id: lineId,
     config: line.config,
-    summary: line.summary,
+    summary: coverage === 'full' ? [line.summary, 'Full print (all-over)'].filter(Boolean).join(' · ') : line.summary,
+    print_coverage: coverage || undefined,
     design_draft_id: draftId,
     mockup_url: mockupUrl,
     // Runs and packs: the quantity is what's being bought, so the cart can't step it.
@@ -9624,11 +10233,46 @@ function renderGeminiStyles() {
 }
 
 /**
+ * The homepage price builder ("Build it here", components/home-v2/builder-design.ts)
+ * saves its design in localStorage (ctrlp_home_design) and opens
+ * ?product=<slug>&config=…&from=home: the same graphic and message become
+ * editable layers on the same product (?config already sets quantity, color and
+ * size). Read once: the key and ?from=home are removed so a reload doesn't add
+ * the layers again.
+ */
+function dnHomeDesignFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('from') !== 'home') return;
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem('ctrlp_home_design') || 'null'); } catch {}
+  try { localStorage.removeItem('ctrlp_home_design'); } catch {}
+  params.delete('from');
+  const qs = params.toString();
+  history.replaceState(history.state, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+  const at = Number(data?.at);
+  const slug = (params.get('product') || '').toLowerCase();
+  if (!data || data.v !== 1 || String(data.slug || '').toLowerCase() !== slug || !(at > 0) || Date.now() - at > 6 * 3600e3 || at - Date.now() > 60e3) return;
+  const elements = Array.isArray(data.elements) ? data.elements.filter(e => e && typeof e === 'object').slice(0, 40) : [];
+  if (!elements.length) return;
+  const added = dnAddElements(elements, { tag: '_tpl', replace: true, ar: Number(data.ar) > 0 ? Number(data.ar) : null, group: `home:${Date.now()}` });
+  // Arched lettering in a wide font needs a longer arc than the text box gives it, or its ends are cut off.
+  if (added.length === elements.length) added.forEach((layer, i) => {
+    const w = Number(elements[i].archW), sizer = Number(elements[i].sizer);
+    if (layer.type !== 'text' || layer.arch === 'none' || !(w > 0) || !(sizer > 0)) return;
+    layer.manualWidth = true;
+    layer.boxWidth = w * layer.fontSize / sizer;
+    updateTextLayerMetrics(layer); applyTextLayerStyle(layer); applyLayerTransform(layer);
+  });
+  if (added.length) dnToast(`Your ${String(data.name || 'design').slice(0, 40)} from the homepage is here: ${added.length} layer${added.length === 1 ? '' : 's'} you can edit.`, 'success');
+}
+
+/**
  * Links from /templates: ?template=<id> or ?style=<id> opens that panel and adds
  * the design; ?style=<category> just opens Styles on that category. The param
  * is then dropped from the URL so a reload doesn't add the design again.
  */
 function styBootFromUrl() {
+  dnHomeDesignFromUrl();
   const params = new URLSearchParams(window.location.search);
   const pick = params.has('template') ? ['templates', params.get('template')] : params.has('style') ? ['styles', params.get('style')] : null;
   if (!pick) return;
@@ -10606,5 +11250,7 @@ function dnToast(msg, type = 'info', duration = 3200) {
     Add to Cart
   </button>
 </div>
+<!-- "Your design on other products" column + garment / bottle shading (needs the globals above) -->
+<script src="/designer/product-previews.js"></script>
 </body>
 </html>

@@ -48,6 +48,8 @@ export type CartItem = {
   artwork_mode?: "upload" | "later" | "design" | "hire";
   /** Delivery method chosen on the product page (checkout's shipping_method values). */
   shipping_pref?: string;
+  /** Designer "Full print (all-over)" on tees and bottles; priced with the proof for now. */
+  print_coverage?: "standard" | "full";
 };
 
 /** An uploaded artwork file attached to a cart line. */

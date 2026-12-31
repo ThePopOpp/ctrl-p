@@ -81,6 +81,7 @@ export async function POST(request: Request) {
       artwork?: Array<{ side?: string; artwork_file_id?: string; filename?: string }>;
       artwork_mode?: string;
       shipping_pref?: string;
+      print_coverage?: string;
       wallStudio?:
         | { kind: "wall_design"; wsProductId: string; category: WsCategory; w: number; h: number; sqft: number }
         | { kind: "wall_install"; factors: InstallFactors };
@@ -301,6 +302,7 @@ export async function POST(request: Request) {
           ...(unlinkedArtwork.length ? { unlinked_artwork_file_ids: unlinkedArtwork } : {}),
           ...(artworkMode ? { artwork_mode: artworkMode } : {}),
           ...(shippingPref ? { shipping_pref: shippingPref } : {}),
+          ...(item.print_coverage === "full" ? { print_coverage: "full" } : {}),
         },
         design_draft_id: linkedDraft,
         artwork_file_id: (linkedArtwork.find((a) => a.side === "front") ?? linkedArtwork[0])?.artwork_file_id ?? null,

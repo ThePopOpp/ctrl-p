@@ -114,6 +114,7 @@ function CheckoutContent() {
             artwork: item.artwork,
             artwork_mode: item.artwork_mode,
             shipping_pref: item.shipping_pref,
+            print_coverage: item.print_coverage,
           })),
           coupon_code: couponResult?.coupon.code || undefined,
           first_name: firstName.trim(),
