@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { DesignPreview, PreviewFonts } from "@/components/templates/library-gallery";
-import { cx, h2, sectionY, textLink, wrap } from "@/components/home-v2/ui";
+import { cx, h2, sectionY, snapRow, textLink, wrap } from "@/components/home-v2/ui";
 import type { LibraryPicks } from "@/lib/design/library-gallery";
 
 /**
@@ -23,13 +23,14 @@ export function DesignLibrary({ library }: { library: LibraryPicks }) {
         </div>
         <Link href="/templates" className={textLink}>See all templates &amp; styles</Link>
       </div>
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 md:gap-6">
+      {/* Phones: a swipeable row like Best sellers (the next card peeks in). md and up: a 4-column grid. */}
+      <div className={cx(snapRow, "md:grid md:grid-cols-4 md:gap-6 md:overflow-visible md:pb-0")}>
         {library.cards.map((card) => (
           <a
             key={`${card.kind}:${card.id}`}
             href={card.href}
             aria-label={`${card.name}: open this ${card.kind === "templates" ? "template" : "style"} in the designer`}
-            className="group block"
+            className="group block w-[min(300px,74vw)] md:w-auto"
           >
             <div className="relative aspect-[4/3] overflow-hidden rounded-[14px] bg-[#e7eadf] dark:bg-zinc-800">
               <DesignPreview card={card} inset="inset-[9%]" />
