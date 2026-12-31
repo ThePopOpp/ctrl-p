@@ -1,0 +1,41 @@
+import type { Config } from "tailwindcss";
+import defaultTheme from "tailwindcss/defaultTheme";
+const colors = require("tailwindcss/colors");
+
+// Harbor Coffee brand
+export default {
+  darkMode: ["class"],
+  content: ["./src/**/*.{ts,tsx}"],
+  theme: {
+    container: { center: true, padding: "2rem" },
+    extend: {
+      colors: {
+        brand: {
+          DEFAULT: "#7C2D12",
+          foreground: "#FFF7ED",
+          light: "#FDBA74",
+        },
+        'accent': 'rgb(14 116 144 / <alpha-value>)',
+        background: "#FFFBF5",
+        ink: "#1C1917",
+        sky: colors.sky,
+        muted: `hsl(30 20% 90%)`,
+        danger: "#DC2626", // errors
+      },
+      fontFamily: {
+        sans: ["Nunito Sans", ...defaultTheme.fontFamily.sans],
+        display: ['"Abril Fatface"', "serif"],
+        mono: ["Fira Code", "monospace"],
+      },
+      borderRadius: {
+        lg: "1rem",
+        DEFAULT: "6px",
+        full: "9999px",
+      },
+      keyframes: {
+        "accordion-down": { from: { height: "0" }, to: { height: "var(--radix-accordion-content-height)" } },
+      },
+    },
+  },
+  plugins: [require("tailwindcss-animate")],
+} satisfies Config;

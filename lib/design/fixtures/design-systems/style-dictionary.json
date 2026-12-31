@@ -1,0 +1,28 @@
+{
+  "color": {
+    "base": {
+      "red": { "value": "#B91C1C" },
+      "navy": { "value": "#0F2A4A" },
+      "cream": { "value": "#FFF8EC" }
+    },
+    "brand": {
+      "primary": { "value": "{color.base.red.value}", "comment": "Buttons and links" },
+      "secondary": { "value": "{color.base.navy.value}" }
+    },
+    "background": {
+      "base": { "value": "{color.base.cream.value}" }
+    }
+  },
+  "size": {
+    "border": {
+      "radius": {
+        "base": { "value": "0.25", "comment": "the base radius in rem", "attributes": { "category": "size" } }
+      }
+    }
+  },
+  "font": {
+    "family": {
+      "base": { "value": "Merriweather" }
+    }
+  }
+}

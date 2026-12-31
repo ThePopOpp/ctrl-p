@@ -1,0 +1,113 @@
+{
+  "status": 200,
+  "error": false,
+  "meta": {
+    "variableCollections": {
+      "VariableCollectionId:1:1": {
+        "id": "VariableCollectionId:1:1",
+        "name": "Primitives",
+        "modes": [{ "modeId": "1:0", "name": "Value" }],
+        "defaultModeId": "1:0",
+        "variableIds": ["VariableID:1:2", "VariableID:1:3", "VariableID:1:4", "VariableID:1:5"]
+      },
+      "VariableCollectionId:2:1": {
+        "id": "VariableCollectionId:2:1",
+        "name": "Semantic",
+        "modes": [{ "modeId": "2:0", "name": "Light" }, { "modeId": "2:1", "name": "Dark" }],
+        "defaultModeId": "2:0",
+        "variableIds": ["VariableID:2:2", "VariableID:2:3", "VariableID:2:4", "VariableID:2:5", "VariableID:2:6", "VariableID:2:7"]
+      }
+    },
+    "variables": {
+      "VariableID:1:2": {
+        "id": "VariableID:1:2",
+        "name": "blue/800",
+        "variableCollectionId": "VariableCollectionId:1:1",
+        "resolvedType": "COLOR",
+        "valuesByMode": { "1:0": { "r": 0.11764705882352941, "g": 0.25098039215686274, "b": 0.6862745098039216, "a": 1 } }
+      },
+      "VariableID:1:3": {
+        "id": "VariableID:1:3",
+        "name": "amber/500",
+        "variableCollectionId": "VariableCollectionId:1:1",
+        "resolvedType": "COLOR",
+        "valuesByMode": { "1:0": { "r": 0.9607843137254902, "g": 0.6196078431372549, "b": 0.043137254901960784, "a": 1 } }
+      },
+      "VariableID:1:4": {
+        "id": "VariableID:1:4",
+        "name": "gray/900",
+        "variableCollectionId": "VariableCollectionId:1:1",
+        "resolvedType": "COLOR",
+        "valuesByMode": { "1:0": { "r": 0.06666666666666667, "g": 0.09411764705882353, "b": 0.15294117647058825, "a": 1 } }
+      },
+      "VariableID:1:5": {
+        "id": "VariableID:1:5",
+        "name": "white",
+        "variableCollectionId": "VariableCollectionId:1:1",
+        "resolvedType": "COLOR",
+        "valuesByMode": { "1:0": { "r": 1, "g": 1, "b": 1, "a": 1 } }
+      },
+      "VariableID:2:2": {
+        "id": "VariableID:2:2",
+        "name": "color/primary",
+        "variableCollectionId": "VariableCollectionId:2:1",
+        "resolvedType": "COLOR",
+        "valuesByMode": {
+          "2:0": { "type": "VARIABLE_ALIAS", "id": "VariableID:1:2" },
+          "2:1": { "r": 0.3764705882352941, "g": 0.6470588235294118, "b": 0.9803921568627451, "a": 1 }
+        }
+      },
+      "VariableID:2:3": {
+        "id": "VariableID:2:3",
+        "name": "color/accent",
+        "variableCollectionId": "VariableCollectionId:2:1",
+        "resolvedType": "COLOR",
+        "valuesByMode": {
+          "2:0": { "type": "VARIABLE_ALIAS", "id": "VariableID:1:3" },
+          "2:1": { "type": "VARIABLE_ALIAS", "id": "VariableID:1:3" }
+        }
+      },
+      "VariableID:2:4": {
+        "id": "VariableID:2:4",
+        "name": "color/background",
+        "variableCollectionId": "VariableCollectionId:2:1",
+        "resolvedType": "COLOR",
+        "valuesByMode": {
+          "2:0": { "type": "VARIABLE_ALIAS", "id": "VariableID:1:5" },
+          "2:1": { "type": "VARIABLE_ALIAS", "id": "VariableID:1:4" }
+        }
+      },
+      "VariableID:2:5": {
+        "id": "VariableID:2:5",
+        "name": "color/text",
+        "variableCollectionId": "VariableCollectionId:2:1",
+        "resolvedType": "COLOR",
+        "valuesByMode": {
+          "2:0": { "type": "VARIABLE_ALIAS", "id": "VariableID:1:4" },
+          "2:1": { "type": "VARIABLE_ALIAS", "id": "VariableID:1:5" }
+        }
+      },
+      "VariableID:2:6": {
+        "id": "VariableID:2:6",
+        "name": "radius/md",
+        "variableCollectionId": "VariableCollectionId:2:1",
+        "resolvedType": "FLOAT",
+        "valuesByMode": { "2:0": 12, "2:1": 12 }
+      },
+      "VariableID:2:7": {
+        "id": "VariableID:2:7",
+        "name": "font/heading",
+        "variableCollectionId": "VariableCollectionId:2:1",
+        "resolvedType": "STRING",
+        "valuesByMode": { "2:0": "Montserrat", "2:1": "Montserrat" }
+      },
+      "VariableID:2:8": {
+        "id": "VariableID:2:8",
+        "name": "color/overlay",
+        "variableCollectionId": "VariableCollectionId:2:1",
+        "resolvedType": "COLOR",
+        "valuesByMode": { "2:0": { "r": 0, "g": 0, "b": 0, "a": 0.5 }, "2:1": { "r": 0, "g": 0, "b": 0, "a": 0.5 } }
+      }
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "$description": "Acme Co tokens",
+  "color": {
+    "$type": "color",
+    "brand": {
+      "primary": { "$value": "#1E40AF" },
+      "secondary": { "$value": "{color.palette.teal}" }
+    },
+    "palette": {
+      "teal": { "$value": "#0D9488" },
+      "sand": { "$value": "#F5EFE0" }
+    },
+    "text": {
+      "default": { "$value": "{color.palette.ink}" }
+    },
+    "background": {
+      "default": { "$value": { "colorSpace": "srgb", "components": [1, 1, 1], "alpha": 1, "hex": "#ffffff" } }
+    }
+  },
+  "font": {
+    "family": {
+      "$type": "fontFamily",
+      "heading": { "$value": ["Playfair Display", "Georgia", "serif"] },
+      "body": { "$value": "Source Sans Pro, Helvetica, sans-serif" }
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "md": { "$value": { "value": 0.5, "unit": "rem" } }
+  },
+  "typography": {
+    "display": {
+      "$type": "typography",
+      "$value": { "fontFamily": "{font.family.heading}", "fontWeight": 700, "fontSize": "48px" }
+    }
+  }
+}

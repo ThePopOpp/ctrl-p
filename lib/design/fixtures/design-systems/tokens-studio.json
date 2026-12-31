@@ -1,0 +1,41 @@
+{
+  "global": {
+    "colors": {
+      "green": {
+        "500": { "value": "#22C55E", "type": "color" },
+        "700": { "value": "#15803D", "type": "color" }
+      },
+      "stone": {
+        "50": { "value": "#FAFAF9", "type": "color" },
+        "900": { "value": "#1C1917", "type": "color" }
+      },
+      "orange": { "value": "#F97316", "type": "color" }
+    },
+    "fontFamilies": {
+      "heading": { "value": "Bebas Neue", "type": "fontFamilies" },
+      "body": { "value": "Lato", "type": "fontFamilies" }
+    },
+    "borderRadius": {
+      "sm": { "value": "4", "type": "borderRadius" },
+      "default": { "value": "10", "type": "borderRadius" },
+      "lg": { "value": "16", "type": "borderRadius" }
+    },
+    "h1": {
+      "value": { "fontFamily": "{fontFamilies.heading}", "fontWeight": "700", "fontSize": "48" },
+      "type": "typography"
+    }
+  },
+  "light": {
+    "primary": { "value": "{colors.green.700}", "type": "color" },
+    "accent": { "value": "{colors.orange}", "type": "color" },
+    "background": { "value": "{colors.stone.50}", "type": "color" },
+    "foreground": { "value": "{colors.stone.900}", "type": "color" },
+    "border": { "value": "rgba({colors.stone.900}, 0.15)", "type": "color" }
+  },
+  "dark": {
+    "primary": { "value": "{colors.green.500}", "type": "color" },
+    "background": { "value": "#0C0A09", "type": "color" }
+  },
+  "$themes": [],
+  "$metadata": { "tokenSetOrder": ["global", "light", "dark"] }
+}
