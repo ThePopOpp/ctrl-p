@@ -1466,11 +1466,17 @@ export function CustomerDigitalCardBuilder({ cardId }: { cardId?: string }) {
 
                   <div className="grid gap-3 md:grid-cols-3">
                     <SelectField label="NFC status" value={form.nfc_status || "not_ordered"} values={[...NFC_STATUSES]} onChange={(value) => update("nfc_status", value)} />
-                    <SelectField label="Access status" value={form.access_status || "trial"} values={["trial", "active", "past_due", "paused", "expired", "none"]} onChange={(value) => update("access_status", value)} />
-                    <SelectField label="Subscription provider" value={form.subscription_provider || "none"} values={["none", "square", "stripe", "manual"]} onChange={(value) => update("subscription_provider", value === "none" ? "" : value)} />
-                    <Field label="Access plan" value={form.access_plan || ""} onChange={(value) => update("access_plan", value)} />
-                    <Field label="Subscription reference" value={form.subscription_reference || ""} onChange={(value) => update("subscription_reference", value)} />
+                    {/* Billing and access are set by Ctrl+P (checkout and staff); shown here, not editable. */}
+                    <div className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+                      <div className="text-xs text-muted-foreground">Access</div>
+                      <div className="font-medium capitalize">{(form.access_status || "trial").replace(/_/g, " ")}{form.access_plan ? ` · ${form.access_plan}` : ""}</div>
+                    </div>
+                    <div className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+                      <div className="text-xs text-muted-foreground">Subscription</div>
+                      <div className="font-medium">{form.subscription_provider ? form.subscription_provider : "None"}</div>
+                    </div>
                   </div>
+                  <p className="mt-2 text-xs text-muted-foreground">Access and subscription are managed by Ctrl+P. Message us to change your plan.</p>
                 </CardContent>
               </Card>}
 

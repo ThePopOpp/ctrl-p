@@ -36,17 +36,36 @@ export async function getCurrentAdminProfile(): Promise<AdminProfile | null> {
   return data;
 }
 
+type DashboardRows = { data: Record<string, unknown>[] | null; error: { message: string } | null };
+
+// Orders (internal notes) and products (vendor cost) carry columns a signed-in
+// browser can't read (migration 20261231000006), so they come from a staff
+// route that reads with the service role.
+async function loadStaffOnlyDashboardRows(db: NonNullable<ReturnType<typeof getSupabaseBrowserClient>>): Promise<{ orders: DashboardRows; products: DashboardRows }> {
+  const failed = (message: string) => ({ orders: { data: null, error: { message } }, products: { data: null, error: { message } } });
+  const sessionResult = await db.auth.getSession();
+  const token = sessionResult.data.session?.access_token;
+  if (!token) return failed("No admin session.");
+  try {
+    const response = await fetch("/api/admin/dashboard-data", { headers: { authorization: `Bearer ${token}` }, cache: "no-store" });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) return failed(payload.error || `HTTP ${response.status}`);
+    return {
+      orders: { data: Array.isArray(payload.orders) ? payload.orders : [], error: null },
+      products: { data: Array.isArray(payload.products) ? payload.products : [], error: null },
+    };
+  } catch (error) {
+    return failed(error instanceof Error ? error.message : "Request failed.");
+  }
+}
+
 export async function loadAdminDashboardData(): Promise<AdminDashboardData> {
   const db = getSupabaseBrowserClient();
   if (!db) return mockAdminData;
 
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const [orders, orderItems, productionJobs, artworkFiles, proofs, designDrafts, shipments, payments, messages, users, activityLogs, products] = await Promise.all([
-    db
-      .from("orders")
-      .select("id, order_number, user_id, status, production_status, payment_status, subtotal, discount_amount, coupon_id, total, company, customer_email, customer_phone, customer_notes, internal_notes, due_at, users!orders_user_id_fkey(full_name, company)")
-      .order("created_at", { ascending: false })
-      .limit(50),
+  const [staffOnly, orderItems, productionJobs, artworkFiles, proofs, designDrafts, shipments, payments, messages, users, activityLogs] = await Promise.all([
+    loadStaffOnlyDashboardRows(db),
     db
       .from("order_items")
       .select("id, order_id, quantity, unit_price, line_total, proof_required, products!order_items_product_id_fkey(id, name, category)")
@@ -102,13 +121,9 @@ export async function loadAdminDashboardData(): Promise<AdminDashboardData> {
       .in("action", ["user_created", "user_access_updated"])
       .order("created_at", { ascending: false })
       .limit(100),
-    db
-      .from("products")
-      .select("id, sku, slug, name, category, tagline, description, short_description, product_type, image_url, base_cost, base_price, sale_price, vendor, active, status, stock_status, featured, customizer_enabled, alternate_skus, tags, brands, tax_status, tax_class, coupon_code, accessories, specifications, video_url, photo_gallery, faqs, tips, attributes, similar_products, linked_products, weight_lbs, dimension_length_in, dimension_width_in, dimension_height_in, shipping_class, template_files, import_sources, woo_product_id, woo_permalink, woo_sync_enabled, woo_sync_status, woo_last_synced_at, gallery, sizes, materials, print_options, finishing_options, quantity_tiers, turnaround_times, shipping_options, file_upload_requirements, price_rules, designer_template, designer_surfaces, designer_constraints, personalization_schema, proofing_settings, production_requirements, product_assets, meta, created_at")
-      .order("sort_order", { ascending: true })
-      .limit(200),
   ]);
 
+  const { orders, products } = staffOnly;
   const results = { orders, orderItems, productionJobs, artworkFiles, proofs, designDrafts, shipments, payments, messages, users, activityLogs, products };
   const failed = Object.entries(results).filter(([, result]) => result.error);
   if (failed.length) {

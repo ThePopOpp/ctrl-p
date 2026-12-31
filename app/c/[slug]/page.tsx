@@ -389,7 +389,18 @@ export default async function PublicDigitalCardPage({ params, searchParams }: { 
       {!isEmbed && opener && (
         <PublicOpener
           content={{ ...defaultOpenerContent(), ...(opener.content || {}) } as OpenerContent}
-          card={card}
+          card={{
+            // Only what the opener shows: this object is serialized to the browser.
+            id: card.id,
+            primary_phone: card.primary_phone,
+            sms_phone: card.sms_phone,
+            primary_email: card.primary_email,
+            display_name: card.display_name,
+            card_name: card.card_name,
+            background_color: card.background_color,
+            text_color: card.text_color,
+            accent_color: card.accent_color,
+          }}
           publicUrl={publicUrl}
         />
       )}

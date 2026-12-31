@@ -380,8 +380,6 @@ export async function POST(request: Request) {
     lead_form_settings: body.lead_form_settings && typeof body.lead_form_settings === "object" ? body.lead_form_settings : {},
     slider_pages: Array.isArray(body.slider_pages) ? body.slider_pages : [],
     media_settings: body.media_settings && typeof body.media_settings === "object" ? body.media_settings : {},
-    subscription_provider: nullable(body.subscription_provider),
-    subscription_reference: nullable(body.subscription_reference),
     button_style: clean(body.button_style) || "rounded",
     layout_style: clean(body.layout_style) || "stacked",
     primary_phone: nullable(body.primary_phone || verified.profile.phone),
@@ -401,13 +399,12 @@ export async function POST(request: Request) {
     intro_video_url: safeUrl(body.intro_video_url),
     qr_settings: body.qr_settings || { foreground: "#07130b", background: "#ffffff", size: 512 },
     nfc_status: isNfcStatus(clean(body.nfc_status)) ? clean(body.nfc_status) : "not_ordered",
-    access_status: clean(body.access_status) || "trial",
-    access_plan: nullable(body.access_plan),
-    assigned_order_id: nullable(body.assigned_order_id),
-    assigned_product_id: nullable(body.assigned_product_id),
     published_at: isPublic && status === "published" ? now : null,
   };
 
+  // Billing and access fields (access_status, plan, subscription, assigned order/product)
+  // are set by staff and checkout only. A customer edit never changes them, and a new
+  // card always starts as a trial with none of them.
   const result = body.id
     ? await verified.adminClient
         .from("digital_cards")
@@ -418,7 +415,7 @@ export async function POST(request: Request) {
         .single()
     : await verified.adminClient
         .from("digital_cards")
-        .insert(payload)
+        .insert({ ...payload, access_status: "trial", access_plan: null, subscription_provider: null, subscription_reference: null, assigned_order_id: null, assigned_product_id: null })
         .select("id")
         .single();
 
