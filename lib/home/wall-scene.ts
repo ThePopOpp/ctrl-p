@@ -1,4 +1,4 @@
-// The /home-2 wall scene's swatch list (pure, so it can be tested without the
+// The homepage wall scene's swatch list (pure, so it can be tested without the
 // server loaders in lib/home/home-v2.ts).
 
 import { WALL_SCENE_EXTRAS, WALL_WRAP_DESIGNS, wrapDesignImage, wrapDesignThumb } from "@/components/home-v2/wall-scene-extras";

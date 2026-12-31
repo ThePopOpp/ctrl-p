@@ -1,26 +1,39 @@
-import { Slot } from "@/components/placements/slot";
-import { HomePage } from "@/components/home/home-page";
-import { loadHomeCatalog } from "@/lib/home/home-catalog";
-import { loadBusinessReviews } from "@/lib/reviews/public";
+import type { Metadata } from "next";
+import { Alfa_Slab_One, Anton, Inter, Pacifico } from "next/font/google";
 
-// Slot contents come from the database, so this page cannot be frozen at build
-// time — a placement made in the dashboard would never appear. ISR keeps it
-// static-fast while picking up merchandising changes within the minute.
+import { HomeV2Page } from "@/components/home-v2/home-v2-page";
+import { Slot } from "@/components/placements/slot";
+import { loadHomeV2 } from "@/lib/home/home-v2";
+
+export const metadata: Metadata = {
+  title: "ControlP.io — Prints, signs, wraps & designs",
+  description: "Design it online, see your price as you go, and we print, ship or install it from our shop in Chandler, Arizona.",
+};
+
+// Catalog, prices, reviews and slot contents come from the database, so this
+// page can't be frozen at build time. ISR picks up changes within the minute.
 export const revalidate = 60;
 
-// Both slots render nothing until staff place a card in them, so the homepage
-// is byte-identical for customers until merchandising happens. Reviews are the
-// shop's real, published ones (/admin/reviews); with none, no rating shows.
+// The page is set in Inter (heavy weights for the headlines); scoped to the homepage.
+const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"], display: "swap" });
+// Lettering for the T-shirt prints in the price builder.
+const alfa = Alfa_Slab_One({ subsets: ["latin"], weight: "400", variable: "--font-alfa", display: "swap", preload: false });
+const anton = Anton({ subsets: ["latin"], weight: "400", variable: "--font-anton", display: "swap", preload: false });
+const pacifico = Pacifico({ subsets: ["latin"], weight: "400", variable: "--font-pacifico", display: "swap", preload: false });
+
+// The merchandising slots (/admin placements) render nothing until staff place
+// a card in them.
 export default async function Page() {
-  // Category tiles and popular products come from the live catalog.
-  const [reviews, catalog] = await Promise.all([loadBusinessReviews(), loadHomeCatalog()]);
+  const data = await loadHomeV2();
   return (
     <>
       <div className="mx-auto w-full max-w-7xl space-y-10 px-4 pt-8 empty:hidden sm:px-6 lg:px-8">
         <Slot slotKey="home_hero" />
         <Slot slotKey="home_featured" heading="Featured products" />
       </div>
-      <HomePage reviews={reviews} categories={catalog.categories} products={catalog.products} />
+      <div className={`${inter.className} ${alfa.variable} ${anton.variable} ${pacifico.variable}`}>
+        <HomeV2Page data={data} />
+      </div>
     </>
   );
 }

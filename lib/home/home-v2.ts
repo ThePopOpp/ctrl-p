@@ -1,4 +1,4 @@
-// Server-only: everything the second homepage option (/home-2) shows, from the
+// Server-only: everything the homepage (/) shows, from the
 // live catalog. Nothing here is invented: product names, photos and "from"
 // prices are the shop's own (lib/products/slot-resolver), the price builder
 // gets the same retail matrices the product pages use (never cost), Wall

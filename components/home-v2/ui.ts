@@ -1,4 +1,4 @@
-// Shared class names for the second homepage option (/home-2). The look comes
+// Shared class names for the homepage (/). The look comes
 // from the owner's mockup (docs/homepage-moo-style): ink #18181b, lime #a8ff00,
 // chunky "key" buttons with a hard offset shadow, 1320px content width.
 

@@ -1,4 +1,4 @@
-// The second homepage option (/home-2): an e-commerce-first layout from the
+// The homepage (/): an e-commerce-first layout from the
 // owner's mockup (docs/homepage-moo-style). Section order follows the mockup;
 // all products, photos, prices and reviews are live (lib/home/home-v2.ts).
 

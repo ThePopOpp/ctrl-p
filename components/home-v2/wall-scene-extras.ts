@@ -1,4 +1,4 @@
-// Extra designs for the /home-2 wall scene, drawn in code (original SVGs).
+// Extra designs for the homepage wall scene, drawn in code (original SVGs).
 // Wall Studio's live catalog (ws_products) only has a handful of wall designs,
 // so these fill out the swatch row. They are previews of the kind of thing the
 // shop prints, not Wall Studio products: lib/home/home-v2.ts shows them after
@@ -21,7 +21,7 @@ export type WallSceneExtra = {
  * `<slug>.webp` (1600 wide) and `<slug>-thumb.webp` (swatch). Each has a
  * ws_products row with the same slug and the same image in Storage
  * (artwork/products/wall-wraps), added inactive. Until a row is activated in
- * the Wall Studio admin, this local copy stands in for it on /home-2; once it
+ * the Wall Studio admin, this local copy stands in for it on the homepage; once it
  * is live, wallScene() shows the row (with its own price) and keeps only the
  * local thumbnail for the swatch.
  */

@@ -1,6 +1,6 @@
 // ─── Sample rooms ────────────────────────────────────────────────────────────
 //
-// Photo rooms for the /home-2 wall scene and Wall Studio's visualizer, built
+// Photo rooms for the homepage wall scene and Wall Studio's visualizer, built
 // from docs/products/Wall Wraps/Wall Wrap Scene (scene-1 … scene-4). Each room
 // is a 16:9 photo (2720×1530 original) split into WebP layers, 1920 and 960
 // wide, bottom to top:
@@ -34,7 +34,7 @@ export type WallRoom = {
   wall: { left: number; top: number; right: number; bottom: number };
   /** Rough real size of that wall, in feet: Wall Studio's starting calibration. */
   feet: { w: number; h: number };
-  /** The wall design this room shows first on /home-2 (until the shopper picks one). */
+  /** The wall design this room shows first on the homepage (until the shopper picks one). */
   suggest: string;
 };
 
