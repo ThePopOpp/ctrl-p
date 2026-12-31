@@ -5,8 +5,12 @@
 //   artworkPrompt: Gemini image model → flat, print-ready artwork that fills
 //     the product's print area (placed on the canvas as an image layer).
 //   LAYOUT_SYSTEM + layoutPrompt: Gemini text model → editable layout JSON
-//     (text, rules, rectangles) that the designer turns into real layers.
+//     (text, shapes and icons in the designer's element format,
+//     lib/designer/design-elements.ts) that the designer turns into real layers.
 //   TRANSCRIBE_SYSTEM: voice note → the customer's request as plain text.
+
+import { elementSchemaDoc } from "@/lib/ai/design-edit";
+import { sanitizeElement, type DesignElement } from "@/lib/designer/design-elements";
 
 export const AI_DESIGN_STYLES = ["Minimal", "Bold", "Luxury", "Playful", "Corporate", "Retro", "Modern", "Elegant"] as const;
 export type AiDesignStyle = (typeof AI_DESIGN_STYLES)[number];
@@ -230,17 +234,13 @@ export function refinePrompt(c: DesignContext, instruction: string): string {
   ].filter(Boolean).join("\n");
 }
 
-export const LAYOUT_SYSTEM = `You are a print design layout assistant inside an online product designer. Return ONLY a JSON object with this structure:
-{
-  "name": "Short design name",
-  "elements": [
-    { "type": "rect", "xr": 0.5, "yr": 0.5, "wr": 1.0, "hr": 1.0, "color": "#18181b" },
-    { "type": "text", "text": "...", "xr": 0.5, "yr": 0.35, "sizer": 0.065, "font": "Georgia, serif", "bold": true, "italic": false, "align": "center", "color": "#ffffff", "letterSpacing": 0, "uppercase": false },
-    { "type": "rule", "xr": 0.5, "yr": 0.55, "wr": 0.4, "color": "#a3e635", "thick": 1 }
-  ]
-}
-Coordinates are fractions (0–1) of the print area: xr/yr are the element's center, wr/hr its width/height, sizer the font size as a fraction of the print-area width (0.025 small – 0.14 large). fonts: only "Inter, sans-serif", "Georgia, serif" or "Arial, sans-serif". colors: hex. align: center, left or right.
-Rules: elements are listed back to front; 3–10 elements; a full-bleed background is a rect with wr 1 and hr 1 listed first; keep text between yr 0.08 and 0.92 and inside the edges; never overlap text; size text for the product's viewing distance (signs and banners need big, few words). Use exactly the words the customer gives; never invent phone numbers, addresses, prices or brand names. When images are attached, follow their style, colors and layout without copying logos.`;
+export const LAYOUT_SYSTEM = `You are a print design layout assistant inside an online product designer. Return ONLY a JSON object:
+{ "name": "Short design name", "elements": [ ...elements, back to front... ] }
+Example elements: { "type": "rect", "bleed": true, "xr": 0.5, "yr": 0.5, "wr": 1, "hr": 1, "color": "#18181b", "name": "Background" }, { "type": "text", "text": "GRAND OPENING", "xr": 0.5, "yr": 0.4, "sizer": 0.1, "font": "Bebas Neue", "color": "#ffffff", "tracking": 0.04, "name": "Headline" }, { "type": "rule", "xr": 0.5, "yr": 0.55, "wr": 0.3, "thick": 2, "color": "#f59e0b" }.
+
+Rules: 3-12 elements; a full background is a bleed rect listed first; keep text between yr 0.08 and 0.92 and inside the edges; never overlap text; size text for the product's viewing distance (signs and banners need big, few words); pick 2-4 colours with strong contrast and fonts that suit the request; name the important layers. Use exactly the words the customer gives; never invent phone numbers, addresses, prices or brand names. When images are attached, follow their style, colours and layout without copying logos.
+
+${elementSchemaDoc()}`;
 
 /** The user turn for the editable-layout request. */
 export function layoutPrompt(c: DesignContext): string {
@@ -259,19 +259,8 @@ export const TRANSCRIBE_SYSTEM = "You transcribe a customer's voice note describ
 
 // ─── Layout validation ───────────────────────────────────────────────────────
 
-export type LayoutElement =
-  | { type: "text"; text: string; xr: number; yr: number; sizer: number; font: string; bold: boolean; italic: boolean; align: "left" | "center" | "right"; color: string; letterSpacing: number; uppercase: boolean }
-  | { type: "rule"; xr: number; yr: number; wr: number; color: string; thick: number }
-  | { type: "rect"; xr: number; yr: number; wr: number; hr: number; color: string };
-
-export type Layout = { name: string; elements: LayoutElement[] };
-
-const FONTS = ["Inter, sans-serif", "Georgia, serif", "Arial, sans-serif"];
-const clamp = (v: unknown, min: number, max: number, fallback: number) => {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
-};
-const hex = (v: unknown, fallback: string) => (typeof v === "string" && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(v.trim()) ? v.trim() : fallback);
+export type LayoutElement = DesignElement;
+export type Layout = { name: string; elements: DesignElement[] };
 
 /** Parse the model's JSON (tolerating code fences) into a safe layout, or null. */
 export function parseLayout(raw: string): Layout | null {
@@ -290,25 +279,12 @@ export function parseLayout(raw: string): Layout | null {
   }
   const obj = data as { name?: unknown; elements?: unknown };
   if (!obj || !Array.isArray(obj.elements)) return null;
-  const elements: LayoutElement[] = [];
-  for (const e of obj.elements.slice(0, 14) as Record<string, unknown>[]) {
-    if (!e || typeof e !== "object") continue;
-    if (e.type === "text") {
-      const text = typeof e.text === "string" ? e.text.trim().slice(0, 200) : "";
-      if (!text) continue;
-      const align = e.align === "left" || e.align === "right" ? e.align : "center";
-      elements.push({
-        type: "text", text, align,
-        xr: clamp(e.xr, 0, 1, 0.5), yr: clamp(e.yr, 0, 1, 0.5), sizer: clamp(e.sizer, 0.015, 0.2, 0.06),
-        font: FONTS.includes(String(e.font)) ? String(e.font) : FONTS[0],
-        bold: e.bold === true, italic: e.italic === true, uppercase: e.uppercase === true,
-        color: hex(e.color, "#18181b"), letterSpacing: clamp(e.letterSpacing, 0, 8, 0),
-      });
-    } else if (e.type === "rule") {
-      elements.push({ type: "rule", xr: clamp(e.xr, 0, 1, 0.5), yr: clamp(e.yr, 0, 1, 0.5), wr: clamp(e.wr, 0.02, 1, 0.4), color: hex(e.color, "#e4e4e7"), thick: clamp(e.thick, 0.5, 12, 1) });
-    } else if (e.type === "rect") {
-      elements.push({ type: "rect", xr: clamp(e.xr, 0, 1, 0.5), yr: clamp(e.yr, 0, 1, 0.5), wr: clamp(e.wr, 0.02, 1, 1), hr: clamp(e.hr, 0.02, 1, 1), color: hex(e.color, "#18181b") });
-    }
+  const elements: DesignElement[] = [];
+  for (const e of obj.elements.slice(0, 16)) {
+    const el = sanitizeElement(e);
+    if (!el) continue;
+    delete el.id;
+    elements.push(el);
   }
   if (!elements.length) return null;
   const name = typeof obj.name === "string" && obj.name.trim() ? obj.name.trim().slice(0, 60) : "AI Design";

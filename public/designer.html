@@ -431,9 +431,9 @@
       <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>Add Image
     </button>
     <button onclick="setTool('designs')" id="tool-designs" class="tool-btn">
-      <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>Designs
+      <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>Templates
     </button>
-    <button onclick="setTool('styles')" id="tool-styles" class="tool-btn" title="Pick a design style and Gemini designs your product in it">
+    <button onclick="setTool('styles')" id="tool-styles" class="tool-btn" title="Design styles: monogram, vintage, gothic, retro… as layers you can edit">
       <svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.8-1.7 1.7-1.7h2c3.1 0 5.6-2.5 5.6-5.6C22 6 17.5 2 12 2z"/></svg>Styles
     </button>
     <button onclick="setTool('ai')" id="tool-ai" class="tool-btn" title="Describe, speak or show examples and Gemini designs it">
@@ -450,6 +450,12 @@
     </button>
     <button onclick="setTool('patterns')" id="tool-patterns" class="tool-btn">
       <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h7v7h-7z"/><path d="M3 10l7-7M14 10l7-7M3 21l7-7M14 21l7-7"/></svg>Patterns
+    </button>
+    <button onclick="setTool('colors')" id="tool-colors" class="tool-btn" title="Recolour your design and save your brand kit">
+      <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 100 18c1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 005-5c0-4.1-4-7.4-9-7.4z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/></svg>Colors &amp; Brand
+    </button>
+    <button onclick="setTool('qr')" id="tool-qr" class="tool-btn" title="Add a QR code">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2"/></svg>QR Code
     </button>
     <button onclick="setTool('layers')" id="tool-layers" class="tool-btn">
       <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>Manage Layers
@@ -514,6 +520,7 @@
 </div>
 
 <script src="/designer/js/fonts.js"></script>
+<script src="/designer/js/shapes.js"></script>
 <script>
 // ─── Product state ───
 // Slug → legacy designer key. FALLBACK ONLY: the product list now comes from
@@ -3238,35 +3245,6 @@ function getTemplatePreview(tpl) {
   return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" style="display:block;">${shapes}</svg>`;
 }
 
-function renderDesigns() {
-  const tabs = [['business','Business'],['promo','Promo'],['signage','Signage'],['luxury','Luxury'],['food','Food'],['health','Health'],['realestate','Real Estate'],['events','Events'],['trades','Trades'],['dark','Dark'],['ai','AI ✦']];
-  const list = designTemplates.filter(t =>
-    t.category === designStyleTab && (!designSearch || t.name.toLowerCase().includes(designSearch.toLowerCase()))
-  );
-  return `
-    <div style="padding:8px 10px 6px;border-bottom:1px solid #f0f0f0;">
-      <div style="display:flex;align-items:center;gap:6px;border:1px solid #e4e4e7;border-radius:6px;padding:6px 10px;">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a1a1aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>
-        <input value="${escAttr(designSearch)}" oninput="designSearch=this.value;setTool('designs');" placeholder="Search designs..." style="border:none;outline:none;font-size:12px;color:#52525b;width:100%;background:none;"/>
-      </div>
-      <div style="display:flex;gap:5px;overflow-x:auto;margin-top:8px;padding-bottom:2px;" class="thin-scroll">
-        ${tabs.map(([k,l])=>`<button onclick="${k === 'ai' ? "setTool('ai')" : `designStyleTab='${k}';designSearch='';setTool('designs');`}" style="padding:5px 9px;border:1px solid ${designStyleTab===k?'#18181b':'#e4e4e7'};border-radius:5px;background:${designStyleTab===k?'#18181b':'white'};color:${designStyleTab===k?'white':'#52525b'};font-size:11px;font-weight:${designStyleTab===k?'600':'400'};white-space:nowrap;cursor:pointer;">${l}</button>`).join('')}
-      </div>
-    </div>
-    <div style="padding:8px;overflow-y:auto;flex:1;" class="thin-scroll">
-      ${renderWallDesignsSection()}
-      ${`
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
-          ${list.map(tpl=>`
-            <div onclick="applyDesign('${tpl.id}')" id="dc-${tpl.id}" class="design-card" style="height:80px;flex-direction:column;gap:5px;padding:7px 5px;">
-              <div style="background:#fafafa;border:1px solid #f0f0f0;border-radius:4px;padding:3px;display:flex;align-items:center;justify-content:center;flex:1;">${getTemplatePreview(tpl)}</div>
-              <span style="font-size:9px;font-weight:500;color:#52525b;text-align:center;line-height:1.2;">${tpl.name}</span>
-            </div>`).join('')}
-          ${list.length===0?`<div style="grid-column:1/-1;padding:24px 12px;text-align:center;font-size:12px;color:#a1a1aa;">No designs found.</div>`:''}
-        </div>`}
-    </div>`;
-}
-
 const TEXT_FONTS = ['Inter','Geist','Arial','Georgia','Times New Roman','Montserrat','Playfair Display','Roboto Slab','Libre Baskerville','Courier New'];
 const TEXT_SWATCHES = ['#18181b','#ffffff','#ef4444','#f97316','#eab308','#22c55e','#3b82f6','#8b5cf6','#ec4899','#06b6d4','#64748b','#d4a017'];
 
@@ -3296,6 +3274,9 @@ function renderLayers() {
         <button title="Center Vertical" onclick="alignLayer('cy')" style="flex:1;padding:5px 2px;border:1px solid #e4e4e7;border-radius:5px;background:white;cursor:pointer;display:flex;align-items:center;justify-content:center;" onmouseover="this.style.background='#f4f4f5'" onmouseout="this.style.background='white'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 3v18"/></svg></button>
         <button title="Align Bottom" onclick="alignLayer('bottom')" style="flex:1;padding:5px 2px;border:1px solid #e4e4e7;border-radius:5px;background:white;cursor:pointer;display:flex;align-items:center;justify-content:center;" onmouseover="this.style.background='#f4f4f5'" onmouseout="this.style.background='white'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="2" stroke-linecap="round"><path d="M5 21h14M12 3V17"/></svg></button>
         <button title="Duplicate (Ctrl+D)" onclick="duplicateLayer()" style="flex:1;padding:5px 2px;border:1px solid #e4e4e7;border-radius:5px;background:white;cursor:pointer;display:flex;align-items:center;justify-content:center;" onmouseover="this.style.background='#f4f4f5'" onmouseout="this.style.background='white'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg></button>
+      </div>
+      <div style="padding:0 10px 8px;">
+        <button type="button" onclick="dnEditLayerWithAi()" style="width:100%;padding:6px 8px;border:1px solid #ede9fe;border-radius:6px;background:#faf9ff;color:#6d28d9;font-size:11.5px;font-weight:600;cursor:pointer;">✨ Edit this layer with AI</button>
       </div>` : ''}
     </div>
     <div style="flex:1;overflow-y:auto;" class="thin-scroll">
@@ -4469,7 +4450,7 @@ function setTool(tool) {
   document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
   const btn = document.getElementById('tool-' + tool);
   if (btn) btn.classList.add('active');
-  const map = { swap: renderSwap, image: renderImage, designs: renderDesigns, styles: renderStyles, ai: renderAiDesign, text: renderText, shapes: renderShapes, icons: renderIcons, patterns: renderPatterns, layers: renderLayers, saved: renderSaved };
+  const map = { swap: renderSwap, image: renderImage, designs: renderDesigns, styles: renderStyles, ai: renderAiDesign, text: renderText, shapes: renderShapes, icons: renderIcons, patterns: renderPatterns, layers: renderLayers, saved: renderSaved, colors: renderColors, qr: renderQr };
   const _html = map[tool]?.() || '';
   if (window.innerWidth < 1024) {
     // Phones: the options open in a flyout when the customer taps a tool, not
@@ -4615,7 +4596,7 @@ function dnElementToLayer(el, bounds) {
     const fontSize = Math.max(6, aw * (el.sizer ?? .05));
     const family = dnFamilyName(el.font || 'Inter') || 'Inter';
     const weight = el.weight != null ? Number(el.weight) : (el.bold ? 700 : null);
-    return dnMakeTextLayer({
+    const textLayer = dnMakeTextLayer({
       ...common, name: el.name, text: String(el.text ?? ''), fontSize, fontFamily: family,
       fontWeight: weight || undefined, bold: (weight || 0) >= 700,
       italic: !!el.italic, uppercase: !!el.uppercase, underline: !!el.underline,
@@ -4629,6 +4610,10 @@ function dnElementToLayer(el, bounds) {
       shadow: !!el.shadow, shadowColor: el.shadowColor, shadowBlur: el.shadowBlur ?? 3, shadowOffset: el.shadowOffset ?? 2,
       background: !!el.bg, backgroundColor: el.bgColor || '#ffffff', backgroundPadding: el.bgPad != null ? Number(el.bgPad) * fontSize : 8,
     });
+    // Left/right-aligned text: xr is the anchor edge, the layer's x its centre.
+    if (textLayer.align === 'left') textLayer.x += (textLayer.w || 0) / 2;
+    else if (textLayer.align === 'right') textLayer.x -= (textLayer.w || 0) / 2;
+    return textLayer;
   }
   const fill = el.color || (el.type === 'rule' ? '#e4e4e7' : '#18181b');
   const stroke = el.stroke && el.stroke !== 'none' ? el.stroke : null;
@@ -4656,10 +4641,12 @@ function dnElementToLayer(el, bounds) {
     child.setAttribute('rx', String(w / 2)); child.setAttribute('ry', String(h / 2));
     child.setAttribute('fill', fill);
     name = name || 'Circle';
-  } else if (el.type === 'path' && typeof el.d === 'string') {
+  } else if (el.type === 'path' && (typeof el.d === 'string' || (window.DN_SHAPES || {})[el.shape])) {
+    const shape = (window.DN_SHAPES || {})[el.shape];
     w = aw * (el.wr ?? .3); h = el.hr != null ? ah * el.hr : w;
     child = document.createElementNS(ns, 'path');
-    child.setAttribute('d', el.d);
+    child.setAttribute('d', el.d || shape.d);
+    if (el.evenodd || shape?.evenodd) child.setAttribute('fill-rule', 'evenodd');
     child.setAttribute('transform', `translate(${-w / 2},${-h / 2}) scale(${w / 100},${h / 100})`);
     child.setAttribute('vector-effect', 'non-scaling-stroke');
     child.setAttribute('fill', fill);
@@ -4678,7 +4665,7 @@ function dnElementToLayer(el, bounds) {
     const g = document.getElementById('canvas-design');
     const wrapper = document.createElementNS(ns, 'g');
     wrapper.appendChild(child); g.appendChild(wrapper);
-    return { ...common, name, type: 'shape', color: fill, strokeColor: fill, visible: true, el: wrapper, w, h, scale: 1, scaleX: 1, scaleY: 1, iconKey: el.key };
+    return { ...common, name, type: 'shape', color: fill, strokeColor: fill, visible: true, el: wrapper, w, h, scale: 1, scaleX: 1, scaleY: 1, iconKey: el.key, elType: 'icon' };
   } else {
     return null;
   }
@@ -4687,7 +4674,8 @@ function dnElementToLayer(el, bounds) {
   const g = document.getElementById('canvas-design');
   const wrapper = document.createElementNS(ns, 'g');
   wrapper.appendChild(child); g.appendChild(wrapper);
-  return { ...common, name, type: 'shape', color: fill, strokeColor: stroke || fill, visible: true, el: wrapper, w, h, scale: 1, scaleX: 1, scaleY: 1 };
+  // elType/shapeKey let AI edits describe the layer as the element it came from.
+  return { ...common, name, type: 'shape', color: fill, strokeColor: stroke || fill, visible: true, el: wrapper, w, h, scale: 1, scaleX: 1, scaleY: 1, elType: el.type, ...(el.type === 'path' && !el.d && el.shape ? { shapeKey: el.shape } : {}) };
 }
 
 /**
@@ -4703,11 +4691,17 @@ function dnAddElements(elements, opts = {}) {
     layers.filter(l => l[opts.tag]).forEach(l => { try { l.el?.parentNode?.removeChild(l.el); } catch {} });
     layers = layers.filter(l => !l[opts.tag]);
   }
-  const bounds = getPrintAreaBounds();
+  const full = getPrintAreaBounds();
+  let fitted = full;
+  if (Number(opts.ar) > 0 && full.aw > 0 && full.ah > 0) {
+    const ar = Number(opts.ar);
+    if (full.aw / full.ah > ar) { const w = full.ah * ar; fitted = { ax: full.ax + (full.aw - w) / 2, ay: full.ay, aw: w, ah: full.ah }; }
+    else { const h = full.aw / ar; fitted = { ax: full.ax, ay: full.ay + (full.ah - h) / 2, aw: full.aw, ah: h }; }
+  }
   const added = [];
   for (const el of elements || []) {
     let layer = null;
-    try { layer = dnElementToLayer(el, bounds); } catch (error) { console.warn('Skipped a design element.', error); }
+    try { layer = dnElementToLayer(el, el.bleed ? full : fitted); } catch (error) { console.warn('Skipped a design element.', error); }
     if (!layer) continue;
     if (opts.tag) layer[opts.tag] = true;
     if (opts.group) layer._group = opts.group;
@@ -4831,8 +4825,890 @@ function renderText() {
     </div>`;
 }
 
+// ─── Template & style library (/designer/library/templates.json, styles.json) ──
+// Templates: starting points by business or occasion. Styles: looks
+// (monogram, vintage, gothic, …) added on top of the design. Both are layered
+// element lists (see dnElementToLayer), so every piece stays editable and AI
+// Design can change them. A design has: id, name, category, ar (width ÷
+// height it was drawn for), optional bg (preview / garment colour hint),
+// tags, elements.
+const DN_LIB_VERSION = '1';
+// last: the template/style most recently added from each panel, for "Customize with AI".
+const dnLib = { data: {}, loading: {}, error: {}, cat: { templates: 'all', styles: 'all' }, search: { templates: '', styles: '' }, last: {} };
+
+// The original hand-drawn templates, filed under the new categories.
+const DN_LEGACY_TEMPLATE_CATS = { business: 'business-cards', luxury: 'business-cards', dark: 'business-cards', promo: 'retail', signage: 'signs', food: 'restaurant', health: 'health', realestate: 'real-estate', events: 'events', trades: 'trades' };
+
+async function dnLoadLibrary(kind) {
+  if (dnLib.data[kind] || dnLib.loading[kind]) return;
+  dnLib.loading[kind] = true;
+  dnLib.error[kind] = null;
+  try {
+    const res = await fetch(`/designer/library/${kind}.json?v=${DN_LIB_VERSION}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (kind === 'templates') {
+      for (const t of designTemplates) data.designs.push({ id: `classic-${t.id}`, name: t.name, category: DN_LEGACY_TEMPLATE_CATS[t.category] || 'business-cards', legacy: true, ar: 1.75, elements: t.elements });
+    }
+    dnLib.data[kind] = data;
+  } catch (error) {
+    dnLib.error[kind] = `Couldn't load ${kind} (${error.message}).`;
+  } finally {
+    dnLib.loading[kind] = false;
+  }
+  if (currentTool === (kind === 'templates' ? 'designs' : 'styles')) setTool(currentTool);
+}
+
+/** The print area's width ÷ height, for "fits this product" ordering. */
+function dnAreaAspect() {
+  try { const { aw, ah } = getPrintAreaBounds(); return aw > 0 && ah > 0 ? aw / ah : 1; } catch { return 1; }
+}
+
+/** Mini SVG of a design, drawn with the same rules as the canvas. */
+let dnPreviewSeq = 0;
+function dnPreviewSvg(design, opts = {}) {
+  const ar = Number(design.ar) > 0 ? Number(design.ar) : 1;
+  const W = 300, H = Math.round(W / ar);
+  const parts = [];
+  const esc = (v) => escapeHtml(String(v ?? ''));
+  for (const el of design.elements || []) {
+    const box = el.bleed ? { ax: 0, ay: 0, aw: W, ah: H } : { ax: 0, ay: 0, aw: W, ah: H };
+    const cx = box.ax + (el.xr ?? .5) * box.aw, cy = box.ay + (el.yr ?? .5) * box.ah;
+    const rot = el.rot ? ` transform="rotate(${el.rot} ${cx.toFixed(1)} ${cy.toFixed(1)})"` : '';
+    const op = el.opacity != null && el.opacity < 1 ? ` opacity="${el.opacity}"` : '';
+    if (el.type === 'text') {
+      const fs = Math.max(4, W * (el.sizer ?? .05));
+      const fam = dnFamilyName(el.font || 'Inter');
+      const weight = el.weight || (el.bold ? 700 : (dnFontInfo(fam) ? dnNearestWeight(fam, 500) : 500));
+      const ls = el.tracking != null ? el.tracking * fs : Number(el.letterSpacing || 0) * (W / 300);
+      const anchor = el.align === 'left' ? 'start' : el.align === 'right' ? 'end' : 'middle';
+      const text = el.uppercase ? String(el.text || '').toUpperCase() : String(el.text || '');
+      const stroke = el.outline ? ` stroke="${esc(el.outlineColor || '#fff')}" stroke-width="${(el.outline * fs).toFixed(2)}" paint-order="stroke fill" stroke-linejoin="round"` : '';
+      const shadow = el.shadow ? `filter:drop-shadow(${(el.shadowOffset ?? 2) * .6}px ${(el.shadowOffset ?? 2) * .6}px ${(el.shadowBlur ?? 3) * .6}px ${el.shadowColor || 'rgba(0,0,0,.35)'});` : '';
+      const attrs = `font-size="${fs.toFixed(2)}" fill="${esc(el.color || '#18181b')}" text-anchor="${anchor}" style="font-family:'${esc(fam)}',${dnFontFallback(fam)};font-weight:${weight};${el.italic ? 'font-style:italic;' : ''}letter-spacing:${ls.toFixed(2)}px;${shadow}"${stroke}`;
+      if (el.arch === 'over' || el.arch === 'under') {
+        const id = `dnpv-${++dnPreviewSeq}`;
+        const half = Math.min(W * .48, Math.max(fs * 2, text.length * fs * .32));
+        const bend = (el.bend ?? 1) * fs * (el.arch === 'over' ? -1 : 1);
+        parts.push(`<g${rot}${op}><path id="${id}" d="M${(cx - half).toFixed(1)},${cy.toFixed(1)} Q${cx.toFixed(1)},${(cy + bend).toFixed(1)} ${(cx + half).toFixed(1)},${cy.toFixed(1)}" fill="none"/><text ${attrs} dominant-baseline="middle"><textPath href="#${id}" startOffset="50%" text-anchor="middle">${esc(text.replace(/\n/g, ' '))}</textPath></text></g>`);
+      } else {
+        const lines = text.split('\n');
+        const lh = (el.lineHeight || 1.2) * fs;
+        const y0 = cy - ((lines.length - 1) * lh) / 2;
+        if (el.bg) {
+          // Box behind the text, sized like the canvas estimates it (updateTextLayerMetrics).
+          const longest = lines.reduce((m, ln) => Math.max(m, ln.length), 1);
+          const tw = longest * (fs * ((el.weight || 400) >= 700 ? .68 : .58) + ls), pad = (el.bgPad ?? .3) * fs;
+          const left = anchor === 'start' ? cx - pad : anchor === 'end' ? cx - tw - pad : cx - tw / 2 - pad;
+          parts.push(`<rect x="${left.toFixed(1)}" y="${(cy - lines.length * lh / 2 - pad).toFixed(1)}" width="${(tw + pad * 2).toFixed(1)}" height="${(lines.length * lh + pad * 2).toFixed(1)}" fill="${esc(el.bgColor || '#ffffff')}"${rot}${op}/>`);
+        }
+        parts.push(`<g${rot}${op}><text x="${cx.toFixed(1)}" y="${y0.toFixed(1)}" dominant-baseline="middle" ${attrs}>${lines.map((ln, i) => `<tspan x="${cx.toFixed(1)}" ${i ? `dy="${lh.toFixed(1)}"` : ''}>${esc(ln || ' ')}</tspan>`).join('')}</text></g>`);
+      }
+      continue;
+    }
+    const fill = esc(el.color || (el.type === 'rule' ? '#e4e4e7' : '#18181b'));
+    const stroke = el.stroke && el.stroke !== 'none' ? ` stroke="${esc(el.stroke)}" stroke-width="${Math.max(.5, W * (el.sw ?? .006)).toFixed(2)}"` : '';
+    if (el.type === 'rule') {
+      const w = W * (el.wr ?? .4), h = Math.max(.6, (el.thick ?? 1) * .8);
+      parts.push(`<rect x="${(cx - w / 2).toFixed(1)}" y="${(cy - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}"${rot}${op}/>`);
+    } else if (el.type === 'rect') {
+      const w = box.aw * (el.wr ?? .6), h = box.ah * (el.hr ?? .15);
+      parts.push(`<rect x="${(cx - w / 2).toFixed(1)}" y="${(cy - h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" ${el.rx ? `rx="${(W * el.rx).toFixed(1)}"` : ''} fill="${fill}"${stroke}${rot}${op}/>`);
+    } else if (el.type === 'ellipse') {
+      const w = box.aw * (el.wr ?? .3), h = el.hr != null ? box.ah * el.hr : w;
+      parts.push(`<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${(w / 2).toFixed(1)}" ry="${(h / 2).toFixed(1)}" fill="${fill}"${stroke}${rot}${op}/>`);
+    } else if (el.type === 'path') {
+      const shape = (window.DN_SHAPES || {})[el.shape];
+      const d = el.d || shape?.d;
+      if (!d) continue;
+      const w = box.aw * (el.wr ?? .3), h = el.hr != null ? box.ah * el.hr : w;
+      const rule = el.evenodd || shape?.evenodd ? ' fill-rule="evenodd"' : '';
+      parts.push(`<g${rot}${op}><path d="${esc(d)}" transform="translate(${(cx - w / 2).toFixed(1)},${(cy - h / 2).toFixed(1)}) scale(${(w / 100).toFixed(4)},${(h / 100).toFixed(4)})" fill="${fill}"${rule}${stroke} vector-effect="non-scaling-stroke"/></g>`);
+    } else if (el.type === 'icon') {
+      const icon = iconTypes.find(([k]) => k === el.key);
+      if (!icon) continue;
+      const s = W * (el.wr ?? .15);
+      parts.push(`<g${rot}${op}><path d="${esc(icon[2])}" transform="translate(${(cx - s / 2).toFixed(1)},${(cy - s / 2).toFixed(1)}) scale(${(s / 24).toFixed(4)})" ${el.solid ? `fill="${fill}" stroke="none"` : `fill="none" stroke="${fill}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"`}/></g>`);
+    }
+  }
+  const bg = design.bg ? `<rect width="${W}" height="${H}" fill="${esc(design.bg)}"/>` : '';
+  return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;height:auto;${opts.style || ''}" role="img" aria-label="${esc(design.name)}">${bg}${parts.join('')}</svg>`;
+}
+
+/** Fonts the visible previews use, as one small subset request. */
+function dnPreviewLibraryFonts(designs) {
+  const byFamily = new Map();
+  let chars = '';
+  for (const d of designs) for (const e of d.elements || []) {
+    if (e.type !== 'text') continue;
+    const fam = dnFamilyName(e.font || 'Inter');
+    if (!dnFontInfo(fam)) continue;
+    const w = e.weight || (e.bold ? 700 : dnNearestWeight(fam, 500));
+    byFamily.set(fam, [...new Set([...(byFamily.get(fam) || []), dnNearestWeight(fam, w)])].sort((a, b) => a - b));
+    chars += e.uppercase ? String(e.text).toUpperCase() : String(e.text);
+  }
+  if (byFamily.size) dnPreviewFonts([...byFamily.entries()], chars);
+}
+
+function dnLibraryList(kind) {
+  const data = dnLib.data[kind];
+  if (!data) return [];
+  const cat = dnLib.cat[kind];
+  const q = dnLib.search[kind].trim().toLowerCase();
+  const catName = (id) => (data.categories.find(c => c.id === id)?.name || id).toLowerCase();
+  // A search looks through every category; otherwise show the chosen one.
+  let list = data.designs.filter(d => (q || cat === 'all' || d.category === cat) && (!q || d.name.toLowerCase().includes(q) || catName(d.category).includes(q) || (d.tags || []).some(t => String(t).toLowerCase().includes(q))));
+  // Designs drawn for a shape like this product's print area come first.
+  const aspect = dnAreaAspect();
+  const fit = (d) => Math.abs(Math.log((Number(d.ar) || 1) / aspect));
+  list = list.map((d, i) => ({ d, i })).sort((a, b) => (Math.round(fit(a.d) * 2) - Math.round(fit(b.d) * 2)) || (a.d.legacy === b.d.legacy ? a.i - b.i : a.d.legacy ? 1 : -1)).map(x => x.d);
+  return list;
+}
+
+function dnLibraryGridHtml(kind) {
+  const list = dnLibraryList(kind);
+  const shown = list.slice(0, 60);
+  dnPreviewLibraryFonts(shown);
+  if (!shown.length) return `<div style="grid-column:1/-1;padding:24px 12px;text-align:center;font-size:12px;color:#a1a1aa;">Nothing matches. Try another word or category.</div>`;
+  return shown.map(d => `
+    <button type="button" onclick="dnUseLibraryDesign('${kind}','${escAttr(d.id)}')" title="${escAttr(d.name)}" style="display:flex;flex-direction:column;gap:5px;padding:6px;border:1px solid #e4e4e7;border-radius:8px;background:white;cursor:pointer;text-align:left;">
+      <span style="display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:1;border-radius:5px;overflow:hidden;background:${d.bg ? 'transparent' : '#f4f4f5'};">
+        <span style="display:block;width:${(Number(d.ar) || 1) >= 1 ? '100%' : `${Math.round((Number(d.ar) || 1) * 100)}%`};box-shadow:0 1px 3px rgba(0,0,0,.12);background:${escAttr(d.bg || '#ffffff')};">${dnPreviewSvg(d)}</span>
+      </span>
+      <span style="font-size:10.5px;font-weight:600;color:#3f3f46;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(d.name)}</span>
+    </button>`).join('') + (list.length > shown.length ? `<div style="grid-column:1/-1;font-size:11px;color:#a1a1aa;text-align:center;padding:6px;">Showing 60 of ${list.length}. Search or pick a category to see more.</div>` : '');
+}
+
+function dnRenderLibraryGrid(kind) {
+  const el = document.getElementById(`dn-lib-grid-${kind}`);
+  if (el) el.innerHTML = dnLibraryGridHtml(kind);
+}
+function dnSetLibraryCat(kind, cat) {
+  dnLib.cat[kind] = cat;
+  document.querySelectorAll(`[data-lib-cat-${kind}]`).forEach(b => {
+    const on = b.getAttribute(`data-lib-cat-${kind}`) === cat;
+    b.style.background = on ? '#18181b' : 'white'; b.style.color = on ? 'white' : '#52525b'; b.style.borderColor = on ? '#18181b' : '#e4e4e7';
+  });
+  dnRenderLibraryGrid(kind);
+}
+
+function dnLibraryPanel(kind) {
+  const isTpl = kind === 'templates';
+  const data = dnLib.data[kind];
+  if (!data && !dnLib.error[kind]) setTimeout(() => dnLoadLibrary(kind), 0);
+  const title = isTpl ? 'Templates' : 'Styles';
+  const blurb = isTpl
+    ? 'Ready-made layouts by business and occasion. Pick one, then change any word, colour or shape, or ask AI Design to make it yours.'
+    : 'Design looks: monogram, vintage, gothic, retro and more. Each one adds editable layers to your design that you or AI Design can change.';
+  const cats = data ? [{ id: 'all', name: 'All' }, ...data.categories] : [];
+  return `
+    <div style="padding:10px 10px 6px;border-bottom:1px solid #f0f0f0;">
+      <div style="font-size:14px;font-weight:700;color:#18181b;">${title}</div>
+      <div style="font-size:11.5px;color:#71717a;margin:3px 0 8px;line-height:1.45;">${blurb}</div>
+      <div style="display:flex;align-items:center;gap:6px;border:1px solid #e4e4e7;border-radius:6px;padding:6px 10px;">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a1a1aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input value="${escAttr(dnLib.search[kind])}" oninput="dnLib.search['${kind}']=this.value;dnRenderLibraryGrid('${kind}');" placeholder="Search ${title.toLowerCase()}…" aria-label="Search ${title.toLowerCase()}" style="border:none;outline:none;font-size:12px;color:#52525b;width:100%;background:none;"/>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;">
+        ${cats.map(c => { const on = dnLib.cat[kind] === c.id; return `<button type="button" data-lib-cat-${kind}="${escAttr(c.id)}" onclick="dnSetLibraryCat('${kind}','${escAttr(c.id)}')" style="padding:4px 8px;border:1px solid ${on ? '#18181b' : '#e4e4e7'};border-radius:99px;background:${on ? '#18181b' : 'white'};color:${on ? 'white' : '#52525b'};font-size:10.5px;cursor:pointer;white-space:nowrap;">${escapeHtml(c.name)}</button>`; }).join('')}
+      </div>
+    </div>
+    ${dnLibraryCustomizeHtml(kind)}
+    <div style="padding:8px;overflow-y:auto;flex:1;" class="thin-scroll">
+      ${isTpl ? renderWallDesignsSection() : ''}
+      ${dnLib.error[kind] ? `<div role="alert" style="padding:10px;border-radius:7px;background:#fef2f2;color:#b91c1c;font-size:12px;">${escapeHtml(dnLib.error[kind])} <button type="button" class="mk-small" onclick="dnLib.error['${kind}']=null;dnLoadLibrary('${kind}')">Retry</button></div>` : ''}
+      ${!data && !dnLib.error[kind] ? `<div style="padding:24px;text-align:center;font-size:12px;color:#a1a1aa;">Loading ${title.toLowerCase()}…</div>` : ''}
+      ${data ? `<div id="dn-lib-grid-${kind}" style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">${dnLibraryGridHtml(kind)}</div>` : ''}
+    </div>`;
+}
+
+/** "Customize with AI" for the template/style most recently added (while its layers exist). */
+function dnLibraryCustomizeHtml(kind) {
+  const last = dnLib.last[kind];
+  if (!last || !layers.some(l => l._group === last.group)) return `<div id="dn-lib-custom-${kind}"></div>`;
+  return `<div id="dn-lib-custom-${kind}" style="margin:8px 8px 0;padding:10px;border:1px solid #ede9fe;border-radius:9px;background:#faf9ff;">
+    <div style="font-size:12px;font-weight:700;color:#18181b;margin-bottom:2px;">Make “${escapeHtml(last.name)}” yours</div>
+    <div style="font-size:11px;color:#71717a;margin-bottom:7px;line-height:1.4;">Tell AI your business, words and colours. It edits this ${kind === 'templates' ? 'template' : 'style'}'s layers.</div>
+    ${dnEditBoxHtml(kind)}
+  </div>`;
+}
+
+/** Templates replace the previous template; styles are added on top. */
+function dnUseLibraryDesign(kind, id) {
+  const d = dnLib.data[kind]?.designs.find(x => x.id === id);
+  if (!d) return;
+  const isTpl = kind === 'templates';
+  const added = dnAddElements(d.elements, {
+    tag: isTpl ? '_tpl' : '_style', replace: isTpl, ar: d.legacy ? null : Number(d.ar) || 1,
+    group: `${kind}:${d.id}:${Date.now()}`, keepTool: true,
+  });
+  if (!added.length) return;
+  added.forEach(l => { l._libName = d.name; });
+  dnLib.last[kind] = { group: added[0]._group, name: d.name };
+  dnEdit.summary = null; dnEdit.error = null;
+  const box = document.getElementById(`dn-lib-custom-${kind}`);
+  if (box) box.outerHTML = dnLibraryCustomizeHtml(kind);
+  dnToast(`${d.name} added: ${added.length} layer${added.length === 1 ? '' : 's'} you can edit. AI Design can change them too.`, 'success');
+}
+
+function renderDesigns() { ensureMockupDom(); return dnLibraryPanel('templates'); }
+function renderStyles() { ensureMockupDom(); return dnLibraryPanel('styles'); }
+
 function _applyTemplate(tpl, opts = {}) {
   dnAddElements(tpl.elements || [], { tag: opts.ai ? '_aiLayout' : '_tpl', replace: true, keepTool: opts.keepTool });
+}
+
+// ─── AI edits of the layers ("Edit with AI", "Customize with AI") ──────────
+// The layers in scope go to /api/designer/ai (mode 'edit') as elements with
+// ids, in the same format as templates (lib/designer/design-elements.ts). The
+// answer is the whole scoped design: kept ids are updated in place, left-out
+// ids are deleted, new elements are added. One undo step.
+// Scopes: 'all' (every unlocked layer), 'layer' (one layer, the rest sent as
+// context), 'group' (the layers one template/style added).
+const dnEdit = { busy: false, startedAt: 0, timer: null, error: null, summary: null, text: { ai: '', templates: '', styles: '' }, scope: 'all', layer: null, useBrand: true };
+const DN_EDIT_SUGGESTIONS = ['Make it bolder and easier to read from far away', 'Use a navy and gold colour scheme', 'Make it feel more modern', 'Give it a vintage look', 'Make the headline bigger', 'Tidy up the spacing and alignment'];
+
+const dnR4 = (n) => Math.round(Number(n) * 10000) / 10000;
+function dnHex(v) {
+  const s = String(v || '').trim().toLowerCase();
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(s)) return s;
+  const m = s.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  return m ? '#' + m.slice(1, 4).map(x => Number(x).toString(16).padStart(2, '0')).join('') : null;
+}
+
+/** A layer as a design element (positions relative to bounds b), or null. */
+function dnLayerToElement(layer, b, id) {
+  if (!layer || !layer.el) return null;
+  const sx = Number(layer.scaleX ?? layer.scale ?? 1) || 1, sy = Number(layer.scaleY ?? layer.scale ?? 1) || 1;
+  const w = (Number(layer.w) || 0) * Math.abs(sx), h = (Number(layer.h) || 0) * Math.abs(sy);
+  const el = { id, xr: dnR4((layer.x - b.ax) / b.aw), yr: dnR4((layer.y - b.ay) / b.ah) };
+  if (layer.name) el.name = String(layer.name).slice(0, 40);
+  if (Number(layer.rotation)) el.rot = Math.round(Number(layer.rotation) * 100) / 100;
+  if (!layer.patternKind && layer.opacity != null && Number(layer.opacity) < 1) el.opacity = Math.round(Number(layer.opacity) * 1000) / 1000;
+  if (layer.type === 'text') {
+    const fs = Number(layer.fontSize || 18);
+    if (layer.align === 'left') el.xr = dnR4(el.xr - w / 2 / b.aw);
+    else if (layer.align === 'right') el.xr = dnR4(el.xr + w / 2 / b.aw);
+    Object.assign(el, { type: 'text', text: String(layer.text || ''), sizer: dnR4(fs * Math.abs(sx) / b.aw), font: layer.fontFamily || 'Inter', color: layer.color === 'none' ? 'none' : dnHex(layer.color) || '#18181b' });
+    if (layer.fontWeight) el.weight = Number(layer.fontWeight); else if (layer.bold) el.weight = 700;
+    if (layer.italic) el.italic = true;
+    if (layer.uppercase) el.uppercase = true;
+    if (layer.underline) el.underline = true;
+    if (layer.align === 'left' || layer.align === 'right') el.align = layer.align;
+    if (Number(layer.letterSpacing)) el.tracking = Math.round(Number(layer.letterSpacing) / fs * 1000) / 1000;
+    if (layer.lineHeight) el.lineHeight = Math.round(Number(layer.lineHeight) * 100) / 100;
+    if (layer.arch === 'over' || layer.arch === 'under') { el.arch = layer.arch; el.bend = Math.round(Number(layer.archBend || 55) / fs * 100) / 100; }
+    if (Number(layer.outlineWidth)) { el.outline = Math.round(Number(layer.outlineWidth) / fs * 1000) / 1000; el.outlineColor = dnHex(layer.outlineColor) || '#ffffff'; }
+    if (layer.shadow) { el.shadow = true; const sc = dnHex(layer.shadowColor); if (sc) el.shadowColor = sc; el.shadowBlur = Number(layer.shadowBlur ?? 3); el.shadowOffset = Number(layer.shadowOffset ?? 2); }
+    if (layer.background) { el.bg = true; el.bgColor = dnHex(layer.backgroundColor) || '#ffffff'; el.bgPad = Math.round(Number(layer.backgroundPadding || 0) / fs * 100) / 100; }
+    return el;
+  }
+  const wr = dnR4(w / b.aw), hr = dnR4(h / b.ah);
+  if (layer.type === 'image') return Object.assign(el, { type: 'image', wr, hr });
+  const child = layer.el.firstElementChild;
+  const fill = dnHex(child?.getAttribute('fill'));
+  const strokeAttr = child?.getAttribute('stroke');
+  const stroke = strokeAttr && strokeAttr !== 'none' ? dnHex(strokeAttr) : null;
+  const sw = stroke ? dnR4(Number(child.getAttribute('stroke-width') || 1) * Math.abs(sx) / b.aw) : null;
+  const t = layer.elType;
+  if (t === 'icon' && layer.iconKey) {
+    const solid = child?.getAttribute('fill') && child.getAttribute('fill') !== 'none';
+    return Object.assign(el, { type: 'icon', key: layer.iconKey, wr, color: (solid ? fill : stroke) || dnHex(layer.color) || '#18181b', ...(solid ? { solid: true } : {}) });
+  }
+  if (t === 'rule' && fill) return Object.assign(el, { type: 'rule', wr, thick: Math.round(h * 100) / 100, color: fill });
+  if ((t === 'rect' || t === 'ellipse' || (t === 'path' && layer.shapeKey)) && (fill || child?.getAttribute('fill') === 'none')) {
+    const out = Object.assign(el, { type: t, wr, hr, color: fill || 'none' });
+    if (t === 'path') out.shape = layer.shapeKey;
+    if (stroke) { out.stroke = stroke; out.sw = sw; }
+    if (t === 'rect' && Number(child.getAttribute('rx'))) out.rx = dnR4(Number(child.getAttribute('rx')) * Math.abs(sx) / b.aw);
+    return out;
+  }
+  // Anything else (uploads drawn as shapes, patterns, freehand shapes): move/resize/recolour only.
+  const out = Object.assign(el, { type: 'shape', wr, hr });
+  const c = layer.patternKind ? dnHex(layer.patternFill) : fill || dnHex(layer.color);
+  const s = layer.patternKind ? dnHex(layer.patternOutline) : stroke;
+  if (c) out.color = c;
+  if (s) out.stroke = s;
+  return out;
+}
+
+function dnSetShapeColors(layer, color, stroke) {
+  if (layer.patternKind) {
+    if (color) { layer.patternFill = color; layer.color = color; }
+    if (stroke) { layer.patternOutline = stroke; layer.patternAccent = stroke; layer.strokeColor = stroke; }
+    applyPatternLayerColors(layer);
+    return;
+  }
+  layer.el.querySelectorAll('rect,circle,ellipse,polygon,path,line,polyline').forEach(n => {
+    if (color && n.getAttribute('fill') && (n.getAttribute('fill') !== 'none' || color === 'none')) n.setAttribute('fill', color);
+    if (stroke && n.getAttribute('stroke') && n.getAttribute('stroke') !== 'none') n.setAttribute('stroke', stroke);
+  });
+  if (color && color !== 'none') layer.color = color;
+  if (stroke) layer.strokeColor = stroke;
+}
+
+/** Apply one returned element to its existing layer: only the fields that changed. */
+function dnUpdateLayerFromElement(layer, el, before, b) {
+  const changed = (k) => JSON.stringify(el[k]) !== JSON.stringify(before[k]);
+  const sx = Number(layer.scaleX ?? layer.scale ?? 1) || 1, sy = Number(layer.scaleY ?? layer.scale ?? 1) || 1;
+  if (changed('rot')) layer.rotation = Number(el.rot || 0);
+  if (changed('opacity') && !layer.patternKind) layer.opacity = el.opacity ?? 1;
+  if (el.name && changed('name')) layer.name = el.name;
+  if (layer.type === 'text') {
+    const sizeChanged = changed('sizer');
+    if (sizeChanged) layer.fontSize = Math.max(4, el.sizer * b.aw / Math.abs(sx));
+    const fs = Number(layer.fontSize || 18);
+    if (changed('text')) layer.text = el.text;
+    if (changed('font')) { layer.fontFamily = el.font; dnEnsureFont(el.font); }
+    if (changed('weight')) { if (el.weight) { layer.fontWeight = el.weight; layer.bold = el.weight >= 700; } else { delete layer.fontWeight; layer.bold = false; } }
+    ['italic', 'uppercase', 'underline', 'shadow'].forEach(k => { if (changed(k)) layer[k] = !!el[k]; });
+    if (changed('align')) layer.align = el.align || 'center';
+    if (changed('color')) layer.color = el.color;
+    if (changed('tracking') || sizeChanged) layer.letterSpacing = Number(el.tracking || 0) * fs;
+    if (changed('lineHeight')) layer.lineHeight = el.lineHeight || 1.2;
+    if (changed('arch')) layer.arch = el.arch || 'none';
+    if (changed('bend') || sizeChanged) layer.archBend = Number(el.bend ?? 1) * fs;
+    if (changed('outline') || sizeChanged) layer.outlineWidth = Number(el.outline || 0) * fs;
+    if (changed('outlineColor') && el.outlineColor) layer.outlineColor = el.outlineColor;
+    if (changed('shadowColor')) layer.shadowColor = el.shadowColor;
+    if (changed('shadowBlur')) layer.shadowBlur = el.shadowBlur ?? 3;
+    if (changed('shadowOffset')) layer.shadowOffset = el.shadowOffset ?? 2;
+    if (changed('bg')) layer.background = !!el.bg;
+    if (changed('bgColor') && el.bgColor) layer.backgroundColor = el.bgColor;
+    if (changed('bgPad') || sizeChanged) layer.backgroundPadding = Number(el.bgPad ?? .3) * fs;
+    updateTextLayerMetrics(layer);
+    applyTextLayerStyle(layer);
+    // Left/right-aligned text keeps its anchor edge where xr says.
+    const w = (Number(layer.w) || 0) * Math.abs(sx);
+    if (changed('xr') || (layer.align || 'center') !== 'center') layer.x = b.ax + el.xr * b.aw + (layer.align === 'left' ? w / 2 : layer.align === 'right' ? -w / 2 : 0);
+    if (changed('yr')) layer.y = b.ay + el.yr * b.ah;
+    return;
+  }
+  if (changed('xr')) layer.x = b.ax + el.xr * b.aw;
+  if (changed('yr')) layer.y = b.ay + el.yr * b.ah;
+  const baseW = Number(layer.w) || 1, baseH = Number(layer.h) || 1;
+  const sizeChanged = changed('wr') || changed('hr');
+  if (sizeChanged) {
+    const nx = Math.sign(sx) * Math.max(.02, el.wr * b.aw / baseW);
+    if (el.type === 'icon') { layer.scaleX = nx; layer.scaleY = Math.sign(sy) * Math.abs(nx); }
+    else if (el.type === 'rule') { layer.scaleX = nx; }
+    else {
+      const targetH = el.hr != null ? el.hr * b.ah : el.wr * b.aw;
+      layer.scaleX = nx; layer.scaleY = Math.sign(sy) * Math.max(.02, targetH / baseH);
+    }
+    layer.scale = 1;
+  }
+  const child = layer.el.firstElementChild;
+  if (el.type === 'icon' && child) {
+    if (changed('solid') || changed('color')) {
+      if (el.solid) { child.setAttribute('fill', el.color); child.setAttribute('stroke', 'none'); }
+      else { child.setAttribute('fill', 'none'); child.setAttribute('stroke', el.color); child.setAttribute('stroke-width', '2.2'); }
+      layer.color = layer.strokeColor = el.color;
+    }
+  } else if (el.type === 'rule' && child) {
+    if (changed('color')) { child.setAttribute('fill', el.color); layer.color = el.color; }
+    if (changed('thick')) { child.setAttribute('height', String(el.thick)); child.setAttribute('y', String(-el.thick / 2)); layer.h = el.thick; }
+  } else {
+    if (changed('color') || changed('stroke')) dnSetShapeColors(layer, changed('color') ? el.color : null, changed('stroke') ? el.stroke : null);
+    if (child && el.stroke && changed('stroke') && (!child.getAttribute('stroke') || child.getAttribute('stroke') === 'none')) {
+      child.setAttribute('stroke', el.stroke); child.setAttribute('stroke-width', String(Math.max(.5, (el.sw ?? .006) * b.aw / Math.abs(sx)))); layer.strokeColor = el.stroke;
+    }
+    if (child && changed('sw') && el.sw && el.stroke) child.setAttribute('stroke-width', String(Math.max(.5, el.sw * b.aw / Math.abs(sx))));
+    if (child && !el.stroke && before.stroke) child.setAttribute('stroke', 'none');
+    if (child && el.type === 'rect' && changed('rx')) child.setAttribute('rx', String((el.rx || 0) * b.aw / Math.abs(sx)));
+    if (child && el.type === 'path' && changed('shape') && window.DN_SHAPES?.[el.shape]) {
+      const shape = window.DN_SHAPES[el.shape];
+      child.setAttribute('d', shape.d);
+      if (shape.evenodd) child.setAttribute('fill-rule', 'evenodd'); else child.removeAttribute('fill-rule');
+      layer.shapeKey = el.shape;
+    }
+  }
+}
+
+/** Apply the AI's elements to the scope (sent: id → { layer, el }). One undo step. */
+function dnApplyAiEdit(elements, sent, b, opts = {}) {
+  saveHistory();
+  const scopeLayers = [...sent.values()].map(v => v.layer).filter(l => layers.includes(l));
+  const scopeSet = new Set(scopeLayers);
+  const firstIdx = Math.min(...scopeLayers.map(l => layers.indexOf(l)));
+  const tagFrom = scopeLayers[0] || {};
+  const result = [];
+  const added = [];
+  for (const el of elements || []) {
+    const hit = el.id ? sent.get(el.id) : null;
+    if (hit && layers.includes(hit.layer)) {
+      try { dnUpdateLayerFromElement(hit.layer, el, hit.el, b); } catch (error) { console.warn('Skipped an AI change.', error); }
+      result.push(hit.layer);
+      continue;
+    }
+    if (el.type === 'image' || el.type === 'shape') continue;
+    let layer = null;
+    try { layer = dnElementToLayer(el, b); } catch (error) { console.warn('Skipped an AI element.', error); }
+    if (!layer) continue;
+    if (opts.group) {
+      layer._group = opts.group;
+      ['_tpl', '_style', '_aiLayout'].forEach(t => { if (tagFrom[t]) layer[t] = true; });
+      if (tagFrom._libName) layer._libName = tagFrom._libName;
+    }
+    result.push(layer);
+    added.push(layer);
+  }
+  const keep = new Set(result);
+  scopeLayers.filter(l => !keep.has(l)).forEach(l => { try { l.el?.remove(); } catch {} });
+  const others = layers.filter(l => !scopeSet.has(l));
+  const at = Number.isFinite(firstIdx) ? layers.slice(0, firstIdx).filter(l => !scopeSet.has(l)).length : 0;
+  layers = [...others.slice(0, at), ...result.slice().reverse(), ...others.slice(at)];
+  refreshLayerIndexes();
+  added.forEach(l => registerLayerElement(l, layers.indexOf(l)));
+  result.forEach(l => applyLayerTransform(l));
+  syncLayerStack();
+  hideProductPlaceholder();
+  document.getElementById('btn-undo').disabled = false;
+  selLayer = opts.focus && layers.includes(opts.focus) ? layers.indexOf(opts.focus) : -1;
+  updateSelectionBox();
+  return { changed: result.length, added: added.length, removed: scopeLayers.length - [...keep].filter(l => scopeSet.has(l)).length };
+}
+
+/** ctx: 'ai' (AI Design panel: whole design or one layer), 'templates'/'styles' (the last one added). */
+function dnEditTarget(ctx) {
+  if (ctx === 'templates' || ctx === 'styles') {
+    const last = dnLib.last?.[ctx];
+    const group = last && layers.some(l => l._group === last.group) ? last.group : null;
+    return group ? { kind: 'group', group, label: last.name, layers: layers.filter(l => l._group === group && !l.locked) } : null;
+  }
+  if (dnEdit.scope === 'layer' && dnEdit.layer && layers.includes(dnEdit.layer)) {
+    return { kind: 'layer', layer: dnEdit.layer, label: dnEdit.layer.name || 'Selected layer', layers: layers.filter(l => !l.locked) };
+  }
+  return { kind: 'all', label: 'Whole design', layers: layers.filter(l => !l.locked) };
+}
+
+async function dnAiEditRun(ctx) {
+  if (dnEdit.busy) return;
+  const instruction = String(dnEdit.text[ctx] || '').trim();
+  const target = dnEditTarget(ctx);
+  dnEdit.error = null; dnEdit.summary = null;
+  if (!instruction) { dnEdit.error = "Say what you'd like to change."; dnEditRefresh(); return; }
+  if (!target || !target.layers.length) { dnEdit.error = 'Add something to your design first.'; dnEditRefresh(); return; }
+  const token = getCustomerAccessToken();
+  if (!token) { ai2SignIn(); return; }
+  const b = getPrintAreaBounds();
+  const sent = new Map();
+  const elements = [];
+  target.layers.slice().reverse().forEach((layer, i) => {
+    const el = dnLayerToElement(layer, b, `L${i + 1}`);
+    if (el) { sent.set(el.id, { layer, el }); elements.push(el); }
+  });
+  if (elements.length > 60) { dnEdit.error = 'Your design has too many layers for the AI to edit at once. Select one layer and edit that.'; dnEditRefresh(); return; }
+  const focusId = target.kind === 'layer' ? [...sent].find(([, v]) => v.layer === target.layer)?.[0] || null : null;
+  dnEdit.busy = true; dnEdit.startedAt = Date.now(); dnEdit.ctx = ctx;
+  clearInterval(dnEdit.timer); dnEdit.timer = setInterval(dnEditRefreshButton, 1000);
+  dnEditRefresh();
+  try {
+    if (designerCatalogStatus !== 'ready') await loadDesignerCatalog(true);
+    const rec = designerCurrentRecord();
+    const spec = ai2CurrentSize();
+    const res = await fetch('/api/designer/ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ mode: 'edit', product_id: rec?.id || null, size: spec.size, material: spec.material, summary: spec.summary || null, instruction, design: { ar: b.aw / b.ah, elements }, focus_id: focusId, brand: dnEdit.useBrand ? dnBrandForAi() : null }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `AI edit failed (HTTP ${res.status}).`);
+    const r = dnApplyAiEdit(data.elements, sent, b, { group: target.group || null, focus: target.layer || null });
+    dnEdit.summary = data.summary || 'Updated your design.';
+    dnEdit.text[ctx] = '';
+    dnToast(`${dnEdit.summary}${r.added ? ` Added ${r.added} layer${r.added === 1 ? '' : 's'}.` : ''}`, 'success');
+    if (currentTool === 'layers') setTool('layers');
+  } catch (error) {
+    dnEdit.error = error?.message || 'AI edit failed.';
+  } finally {
+    clearInterval(dnEdit.timer);
+    dnEdit.busy = false;
+    dnEditRefresh();
+  }
+}
+
+function dnEditUndo() { undoDesign(); dnEdit.summary = null; dnEditRefresh(); }
+
+/** Open AI Design in edit mode for one layer (layers panel "Edit with AI"). */
+function dnEditLayerWithAi(index = selLayer) {
+  const layer = layers[index];
+  if (!layer) return;
+  dnEdit.scope = 'layer'; dnEdit.layer = layer; dnEdit.error = null; dnEdit.summary = null;
+  ai2.mode = 'edit';
+  setTool('ai');
+}
+function dnEditWholeDesign() { dnEdit.scope = 'all'; dnEdit.layer = null; dnEditRefresh(); }
+function dnSetAiMode(mode) { ai2.mode = mode; ai2Render(); }
+
+function dnEditBoxHtml(ctx) {
+  const signedIn = !!getCustomerAccessToken();
+  const target = dnEditTarget(ctx);
+  const busyHere = dnEdit.busy && dnEdit.ctx === ctx;
+  const elapsed = busyHere ? Math.round((Date.now() - dnEdit.startedAt) / 1000) : 0;
+  const placeholder = ctx === 'templates' ? 'e.g. For Rosa’s Taqueria, phone (480) 555-0142, red and yellow, add a taco icon'
+    : ctx === 'styles' ? 'e.g. Change the initials to KM and make it gold on black'
+    : target?.kind === 'layer' ? (target.layer.type === 'text' ? 'e.g. Make this gold with a dark outline, and a little bigger' : 'e.g. Make this navy and move it to the top right')
+    : 'e.g. Make it feel premium: navy and gold, a serif headline, more space around the words';
+  const scopeLine = ctx === 'ai' ? `<div style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:#52525b;margin-bottom:6px;">
+      <span>Editing: <b style="color:#18181b;">${escapeHtml(target.label)}</b>${target.kind === 'all' ? ` <span style="color:#a1a1aa;">(${target.layers.length} layer${target.layers.length === 1 ? '' : 's'})</span>` : ''}</span>
+      ${target.kind === 'layer' ? `<button type="button" onclick="dnEditWholeDesign()" style="margin-left:auto;border:none;background:none;color:#6d28d9;font-size:11px;font-weight:600;cursor:pointer;padding:0;">Whole design instead</button>` : ''}
+    </div>` : '';
+  return `<div data-aiedit-box="${ctx}">
+    ${scopeLine}
+    <textarea oninput="dnEdit.text['${ctx}']=this.value" ${busyHere ? 'disabled' : ''} placeholder="${escAttr(placeholder)}" aria-label="What should AI change?" style="width:100%;box-sizing:border-box;height:${ctx === 'ai' ? 84 : 64}px;border:1.5px solid #e4e4e7;border-radius:8px;padding:8px 10px;font-size:12.5px;color:#18181b;resize:vertical;outline:none;line-height:1.45;display:block;" onfocus="this.style.borderColor='#18181b'" onblur="this.style.borderColor='#e4e4e7'" onkeydown="if(event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();dnAiEditRun('${ctx}');}">${escapeHtml(dnEdit.text[ctx] || '')}</textarea>
+    ${ctx === 'ai' ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;">${DN_EDIT_SUGGESTIONS.map(s => `<button type="button" onclick="dnEdit.text.ai=${escAttr(JSON.stringify(s))};dnEditRefresh();" style="font-size:10.5px;padding:3px 8px;border:1px solid #e4e4e7;border-radius:99px;background:white;color:#52525b;cursor:pointer;">${escapeHtml(s)}</button>`).join('')}</div>` : ''}
+    ${dnBrandForAi() ? `<label style="display:flex;align-items:center;gap:6px;margin-top:7px;font-size:11.5px;color:#3f3f46;cursor:pointer;"><input type="checkbox" ${dnEdit.useBrand ? 'checked' : ''} onchange="dnEdit.useBrand=this.checked"/> Use my brand kit${dnBrandKit().name ? ` (${escapeHtml(dnBrandKit().name)})` : ''}</label>` : ''}
+    ${signedIn ? `<button type="button" data-aiedit-run="${ctx}" onclick="dnAiEditRun('${ctx}')" ${dnEdit.busy ? 'disabled' : ''} style="width:100%;margin-top:8px;padding:9px;border-radius:8px;border:none;background:${dnEdit.busy ? '#a1a1aa' : '#6d28d9'};color:white;font-size:12.5px;font-weight:700;cursor:${dnEdit.busy ? 'not-allowed' : 'pointer'};display:flex;align-items:center;justify-content:center;gap:7px;">${busyHere ? `<span class="mk-spin" style="border-color:#d4d4d8;border-top-color:white;"></span> Editing… ${elapsed}s` : ctx === 'ai' ? '✨ Apply with AI' : '✨ Customize with AI'}</button>`
+      : `<button type="button" onclick="ai2SignIn()" style="width:100%;margin-top:8px;padding:9px;border-radius:8px;border:none;background:#18181b;color:white;font-size:12.5px;font-weight:700;cursor:pointer;">Sign in to edit with AI</button>`}
+    ${dnEdit.error && (dnEdit.ctx === ctx || !dnEdit.ctx) ? `<div role="alert" style="margin-top:7px;padding:7px 9px;border-radius:7px;background:#fef2f2;color:#b91c1c;font-size:11.5px;line-height:1.4;">${escapeHtml(dnEdit.error)}</div>` : ''}
+    ${dnEdit.summary && dnEdit.ctx === ctx ? `<div style="margin-top:7px;padding:7px 9px;border-radius:7px;background:#f5f3ff;color:#4c1d95;font-size:11.5px;line-height:1.4;display:flex;gap:8px;align-items:flex-start;"><span style="flex:1;">✓ ${escapeHtml(dnEdit.summary)}</span><button type="button" onclick="dnEditUndo()" style="border:none;background:none;color:#6d28d9;font-weight:700;font-size:11px;cursor:pointer;padding:0;">Undo</button></div>` : ''}
+  </div>`;
+}
+
+function dnEditRefresh() {
+  document.querySelectorAll('[data-aiedit-box]').forEach(el => { el.outerHTML = dnEditBoxHtml(el.getAttribute('data-aiedit-box')); });
+}
+function dnEditRefreshButton() {
+  const btn = document.querySelector(`[data-aiedit-run="${dnEdit.ctx}"]`);
+  if (btn && dnEdit.busy) btn.innerHTML = `<span class="mk-spin" style="border-color:#d4d4d8;border-top-color:white;"></span> Editing… ${Math.round((Date.now() - dnEdit.startedAt) / 1000)}s`;
+}
+
+function dnAiModeToggle() {
+  const mode = ai2.mode === 'edit' ? 'edit' : 'create';
+  const btn = (m, label) => `<button type="button" onclick="dnSetAiMode('${m}')" style="flex:1;padding:6px 8px;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;background:${mode === m ? 'white' : 'transparent'};color:${mode === m ? '#18181b' : '#71717a'};box-shadow:${mode === m ? '0 1px 2px rgba(0,0,0,.12)' : 'none'};">${label}</button>`;
+  return `<div style="display:flex;gap:2px;padding:3px;border-radius:8px;background:#f4f4f5;margin:12px 12px 0;">${btn('create', 'Create new')}${btn('edit', 'Edit my design')}</div>`;
+}
+
+function renderAiEditPanel() {
+  ensureMockupDom();
+  return `${dnAiModeToggle()}
+  <div style="padding:12px;">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <div style="font-size:14px;font-weight:700;color:#18181b;">Edit with AI</div>
+      <span style="font-size:10px;font-weight:600;color:#6d28d9;background:#f5f3ff;border-radius:99px;padding:2px 7px;">Gemini</span>
+    </div>
+    <div style="font-size:11.5px;color:#71717a;margin:3px 0 10px;line-height:1.45;">Say what to change and AI edits your text, shapes, templates and styles directly. Everything stays editable, and Undo puts it back.</div>
+    ${layers.length ? dnEditBoxHtml('ai') : `<div style="padding:16px;border:1px dashed #e4e4e7;border-radius:8px;text-align:center;font-size:12px;color:#71717a;">Your design is empty. Add a template, style or text first, or <button type="button" onclick="dnSetAiMode('create')" style="border:none;background:none;color:#6d28d9;font-weight:600;cursor:pointer;padding:0;font-size:12px;">create a new design</button>.</div>`}
+    <div style="font-size:10.5px;color:#a1a1aa;margin-top:8px;line-height:1.4;">Tip: select a layer and choose “Edit with AI” in Layers to change just that one. Uploaded pictures can be moved, resized or removed, not redrawn.</div>
+  </div>`;
+}
+
+// ─── Colors & Brand tool ────────────────────────────────────────────────────
+// Every colour in the design (click one to replace it everywhere), ready-made
+// palettes (mapped onto the design light-to-dark, so contrast survives), and
+// the customer's brand kit (saved in this browser): their details, colours,
+// fonts and logo, one click to apply, and used by AI edits when ticked.
+const DN_PALETTES = [
+  ['Navy & gold', ['#0f2a4a', '#1e3a5f', '#c9a227', '#f5efe0', '#ffffff']],
+  ['Sunset', ['#2b1b3d', '#d94e34', '#f28c38', '#f9c74f', '#fff3e0']],
+  ['Forest', ['#1b3a2b', '#2f6b4f', '#8bb174', '#e9dcc0', '#faf7f0']],
+  ['Ocean', ['#03254c', '#1167b1', '#3e9be0', '#d0efff', '#ffffff']],
+  ['Bold red', ['#111111', '#a4161a', '#e63946', '#f1faee', '#ffffff']],
+  ['Mint', ['#0b3d3a', '#14746f', '#52b69a', '#b5e48c', '#f6fff8']],
+  ['Blush', ['#4a2c2a', '#b5838d', '#e5989b', '#ffcdb2', '#fff8f5']],
+  ['Black & white', ['#0a0a0a', '#3f3f46', '#a1a1aa', '#e4e4e7', '#ffffff']],
+  ['Neon night', ['#0d0221', '#261447', '#f6019d', '#2de2e6', '#f9f871']],
+  ['Desert', ['#3d2b1f', '#a0522d', '#d2a679', '#efe1c6', '#fffaf0']],
+  ['Royal', ['#1a0b3d', '#4b1d8f', '#7b2cbf', '#e0aaff', '#ffffff']],
+  ['Citrus', ['#1f2d16', '#3a7d44', '#ee964b', '#f4d35e', '#fffdf5']],
+];
+const DN_BRAND_KEY = 'dn-brand-kit-v1';
+const DN_BRAND_FIELDS = [['name', 'Business name', 'Desert Peak Realty'], ['tagline', 'Tagline', 'Homes with a view'], ['phone', 'Phone', '(480) 555-0142'], ['website', 'Website', 'yourwebsite.com'], ['email', 'Email', 'hello@yourbusiness.com'], ['address', 'Address', '123 Main Street, Chandler AZ']];
+
+function dnBrandKit() {
+  try { const k = JSON.parse(localStorage.getItem(DN_BRAND_KEY) || 'null'); return k && typeof k === 'object' ? k : {}; } catch { return {}; }
+}
+function dnSaveBrandKit(kit) {
+  try { localStorage.setItem(DN_BRAND_KEY, JSON.stringify(kit)); return true; }
+  catch { dnToast('Your brand kit is too large to save in this browser. Try a smaller logo.', 'error'); return false; }
+}
+function dnBrandHasData(kit = dnBrandKit()) {
+  return !!(DN_BRAND_FIELDS.some(([k]) => String(kit[k] || '').trim()) || (kit.colors || []).length || kit.headingFont || kit.bodyFont);
+}
+/** The kit for AI edits (no logo). */
+function dnBrandForAi() {
+  const k = dnBrandKit();
+  if (!dnBrandHasData(k)) return null;
+  const out = {};
+  DN_BRAND_FIELDS.forEach(([f]) => { if (String(k[f] || '').trim()) out[f] = String(k[f]).trim(); });
+  if ((k.colors || []).length) out.colors = k.colors;
+  if (k.headingFont) out.headingFont = k.headingFont;
+  if (k.bodyFont) out.bodyFont = k.bodyFont;
+  return out;
+}
+function dnSetBrandField(field, value) {
+  const k = dnBrandKit(); k[field] = value; dnSaveBrandKit(k);
+}
+function dnSetBrandColor(i, value) {
+  const k = dnBrandKit(); const c = Array.isArray(k.colors) ? k.colors.slice(0, 5) : [];
+  if (value) c[i] = value; else c.splice(i, 1);
+  k.colors = c.filter(Boolean); dnSaveBrandKit(k); setTool('colors');
+}
+function dnBrandLogoPick() {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = 'image/png,image/jpeg,image/webp,image/svg+xml';
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    const raw = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); });
+    const data = file.type === 'image/svg+xml' ? raw : await ai2ShrinkImage(raw, 800);
+    const k = dnBrandKit(); k.logo = data;
+    if (dnSaveBrandKit(k)) { dnToast('Logo saved to your brand kit.', 'success', 1800); setTool('colors'); }
+  };
+  input.click();
+}
+function dnBrandRemoveLogo() { const k = dnBrandKit(); delete k.logo; dnSaveBrandKit(k); setTool('colors'); }
+
+const dnLum = (hex) => {
+  const h = dnHex(hex); if (!h) return 0;
+  const full = h.length === 4 ? '#' + [...h.slice(1)].map(c => c + c).join('') : h;
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(full.slice(i, i + 2), 16) / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  return .2126 * r + .7152 * g + .0722 * b;
+};
+
+/** Colours used by the design's layers, most used first: [{ color, count }]. */
+function dnDesignColors() {
+  const counts = new Map();
+  const add = (c, n = 1) => { const h = dnHex(c); if (h) counts.set(h, (counts.get(h) || 0) + n); };
+  for (const l of layers) {
+    if (l.type === 'text') {
+      add(l.color, 3);
+      if (Number(l.outlineWidth)) add(l.outlineColor);
+      if (l.background) add(l.backgroundColor, 2);
+      if (l.shadow && l.shadowColor) add(l.shadowColor);
+    } else if (l.patternKind) {
+      add(l.patternFill, 2); add(l.patternOutline);
+    } else if (l.type === 'shape' && l.el) {
+      l.el.querySelectorAll('rect,circle,ellipse,polygon,path,line,polyline').forEach(n => {
+        const f = n.getAttribute('fill'), s = n.getAttribute('stroke');
+        if (f && f !== 'none') add(f, 2);
+        if (s && s !== 'none') add(s);
+      });
+    }
+  }
+  return [...counts].map(([color, count]) => ({ color, count })).sort((a, b) => b.count - a.count);
+}
+
+/** Recolour the whole design with a Map(fromHex → toHex). One undo step. */
+function dnRecolor(map) {
+  if (!map.size) return 0;
+  saveHistory();
+  let n = 0;
+  const to = (c) => { const h = dnHex(c); return h && map.has(h) ? map.get(h) : null; };
+  for (const l of layers) {
+    if (l.locked) continue;
+    if (l.type === 'text') {
+      let hit = false;
+      for (const k of ['color', 'outlineColor', 'backgroundColor', 'shadowColor']) { const v = to(l[k]); if (v) { l[k] = v; hit = true; } }
+      if (hit) { applyTextLayerStyle(l); n++; }
+    } else if (l.patternKind) {
+      const f = to(l.patternFill), o = to(l.patternOutline);
+      if (f) { l.patternFill = f; l.color = f; }
+      if (o) { l.patternOutline = o; l.patternAccent = o; l.strokeColor = o; }
+      if (f || o) { applyPatternLayerColors(l); n++; }
+    } else if (l.type === 'shape' && l.el) {
+      let hit = false;
+      l.el.querySelectorAll('rect,circle,ellipse,polygon,path,line,polyline').forEach(node => {
+        const f = node.getAttribute('fill'), s = node.getAttribute('stroke');
+        const nf = f && f !== 'none' ? to(f) : null, ns = s && s !== 'none' ? to(s) : null;
+        if (nf) { node.setAttribute('fill', nf); hit = true; }
+        if (ns) { node.setAttribute('stroke', ns); hit = true; }
+      });
+      const c = to(l.color), sc = to(l.strokeColor);
+      if (c) l.color = c;
+      if (sc) l.strokeColor = sc;
+      if (hit) n++;
+    }
+  }
+  if (currentTool === 'layers') setTool('layers');
+  return n;
+}
+
+function dnReplaceColor(from, to) {
+  const n = dnRecolor(new Map([[dnHex(from), dnHex(to) || to]]));
+  if (currentTool === 'colors') setTool('colors');
+  if (n) dnToast(`Changed ${n} layer${n === 1 ? '' : 's'}.`, 'success', 1600);
+}
+
+/** Map the design's colours onto a palette by lightness, so dark stays dark and light stays light. */
+function dnApplyPalette(palette) {
+  const design = dnDesignColors().map(c => c.color).sort((a, b) => dnLum(a) - dnLum(b));
+  const pal = palette.map(dnHex).filter(Boolean).sort((a, b) => dnLum(a) - dnLum(b));
+  if (!design.length) { dnToast('Add something to your design first.', 'info'); return; }
+  if (!pal.length) return;
+  const map = new Map();
+  design.forEach((c, i) => {
+    const idx = design.length === 1 ? (dnLum(c) < .4 ? 0 : pal.length - 1) : Math.round(i * (pal.length - 1) / (design.length - 1));
+    map.set(c, pal[idx]);
+  });
+  const n = dnRecolor(map);
+  if (currentTool === 'colors') setTool('colors');
+  dnToast(`New colours on ${n} layer${n === 1 ? '' : 's'}. Undo to go back.`, 'success', 2200);
+}
+
+/** Brand fonts: the biggest text gets the heading font, the rest the body font. */
+function dnApplyBrandFonts() {
+  const k = dnBrandKit();
+  const texts = layers.filter(l => l.type === 'text' && !l.locked);
+  if (!texts.length) { dnToast('Add some text first.', 'info'); return; }
+  if (!k.headingFont && !k.bodyFont) { dnToast('Choose your heading and body fonts in the brand kit first.', 'info'); return; }
+  saveHistory();
+  const size = (l) => Number(l.fontSize || 0) * Math.abs(Number(l.scaleX ?? l.scale ?? 1));
+  const biggest = Math.max(...texts.map(size));
+  texts.forEach(l => {
+    const fam = size(l) >= biggest * .8 ? (k.headingFont || k.bodyFont) : (k.bodyFont || k.headingFont);
+    if (!fam) return;
+    l.fontFamily = fam; dnEnsureFont(fam);
+    if (l.fontWeight && typeof dnFontWeights === 'function') l.fontWeight = dnNearestWeight(fam, l.fontWeight);
+    updateTextLayerMetrics(l); applyTextLayerStyle(l); applyLayerTransform(l);
+  });
+  dnToast('Brand fonts applied.', 'success', 1600);
+}
+
+function dnAddBrandDetails() {
+  const k = dnBrandKit();
+  const els = [];
+  const font = k.headingFont || 'Montserrat', body = k.bodyFont || k.headingFont || 'Inter';
+  const ink = (k.colors || [])[0] || '#18181b';
+  if (k.name) els.push({ type: 'text', text: k.name, xr: .5, yr: .36, sizer: .075, font, weight: 700, color: ink, name: 'Business name' });
+  if (k.tagline) els.push({ type: 'text', text: k.tagline, xr: .5, yr: .47, sizer: .036, font: body, color: ink, name: 'Tagline' });
+  const contact = [k.phone, k.website].filter(Boolean).join('  ·  ');
+  if (contact) els.push({ type: 'text', text: contact, xr: .5, yr: .58, sizer: .032, font: body, weight: 600, color: ink, name: 'Contact' });
+  if (k.email) els.push({ type: 'text', text: k.email, xr: .5, yr: .65, sizer: .028, font: body, color: ink, name: 'Email' });
+  if (k.address) els.push({ type: 'text', text: k.address, xr: .5, yr: .72, sizer: .026, font: body, color: ink, name: 'Address' });
+  if (!els.length) { dnToast('Fill in your business details first.', 'info'); return; }
+  dnAddElements(els, { group: `brand:${Date.now()}`, keepTool: true });
+  dnToast('Your details were added as editable text.', 'success', 1800);
+}
+
+function dnAddBrandLogo() {
+  const k = dnBrandKit();
+  if (!k.logo) { dnBrandLogoPick(); return; }
+  addImageToCanvas(k.logo, `${k.name || 'Brand'} logo`, { keepTool: true });
+}
+
+function renderColors() {
+  const lbl = (t, extra = '') => `<div style="display:flex;align-items:center;justify-content:space-between;font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.06em;margin:14px 0 6px;"><span>${t}</span>${extra}</div>`;
+  const used = dnDesignColors().slice(0, 16);
+  const kit = dnBrandKit();
+  const kitColors = (kit.colors || []).slice(0, 5);
+  const fontOpts = (sel) => `<option value="">Choose…</option>` + Object.entries(window.DN_FONT_GROUPS || {}).map(([g, list]) => `<optgroup label="${escAttr(g)}">${list.map(([n]) => `<option value="${escAttr(n)}" ${sel === n ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}</optgroup>`).join('');
+  const input = 'width:100%;box-sizing:border-box;border:1px solid #e4e4e7;border-radius:6px;padding:6px 8px;font-size:12px;color:#18181b;outline:none;';
+  return `
+  <div style="padding:12px;">
+    <div style="font-size:14px;font-weight:700;color:#18181b;">Colors &amp; Brand</div>
+    <div style="font-size:11.5px;color:#71717a;margin-top:3px;line-height:1.45;">Recolour your whole design in one click, and keep your business details, colours, fonts and logo ready for every product.</div>
+
+    ${lbl('Colours in your design')}
+    ${used.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;">${used.map(c => `
+      <label title="Replace ${c.color} everywhere" style="position:relative;width:34px;height:34px;border-radius:8px;background:${c.color};border:1px solid rgba(0,0,0,.12);cursor:pointer;display:block;">
+        <input type="color" value="${c.color.length === 4 ? '#' + [...c.color.slice(1)].map(x => x + x).join('') : c.color}" onchange="dnReplaceColor('${c.color}', this.value)" style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;border:none;padding:0;"/>
+      </label>`).join('')}</div>
+      <div style="font-size:10.5px;color:#a1a1aa;margin-top:5px;">Click a colour to replace it everywhere it's used.</div>`
+      : `<div style="font-size:12px;color:#a1a1aa;">Add text, shapes or a template to see its colours here.</div>`}
+
+    ${lbl('Palettes')}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">${DN_PALETTES.map(([name, cols], i) => `
+      <button type="button" onclick="dnApplyPalette(DN_PALETTES[${i}][1])" title="Apply the ${escAttr(name)} palette" style="padding:5px;border:1px solid #e4e4e7;border-radius:7px;background:white;cursor:pointer;text-align:left;">
+        <span style="display:flex;height:18px;border-radius:4px;overflow:hidden;">${cols.map(c => `<span style="flex:1;background:${c};"></span>`).join('')}</span>
+        <span style="display:block;font-size:10.5px;color:#52525b;margin-top:4px;font-weight:600;">${escapeHtml(name)}</span>
+      </button>`).join('')}</div>
+
+    ${lbl('My brand kit', dnBrandHasData(kit) ? '<span style="color:#16a34a;text-transform:none;letter-spacing:0;font-weight:600;">Saved in this browser</span>' : '')}
+    <div style="display:grid;gap:6px;">
+      ${DN_BRAND_FIELDS.map(([k, label, ph]) => `<label style="font-size:10.5px;color:#71717a;font-weight:600;">${label}<input value="${escAttr(kit[k] || '')}" placeholder="${escAttr(ph)}" oninput="dnSetBrandField('${k}', this.value)" style="${input}margin-top:2px;font-weight:400;"/></label>`).join('')}
+    </div>
+    <div style="font-size:10.5px;color:#71717a;font-weight:600;margin-top:8px;">Brand colours</div>
+    <div style="display:flex;gap:6px;margin-top:4px;align-items:center;">
+      ${kitColors.map((c, i) => `<label title="Change" style="position:relative;width:30px;height:30px;border-radius:7px;background:${c};border:1px solid rgba(0,0,0,.12);cursor:pointer;"><input type="color" value="${c}" onchange="dnSetBrandColor(${i}, this.value)" style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;border:none;padding:0;"/><button type="button" onclick="event.preventDefault();event.stopPropagation();dnSetBrandColor(${i}, '')" aria-label="Remove colour" style="position:absolute;top:-6px;right:-6px;width:15px;height:15px;border-radius:50%;border:none;background:#18181b;color:white;font-size:9px;line-height:15px;padding:0;cursor:pointer;">×</button></label>`).join('')}
+      ${kitColors.length < 5 ? `<label title="Add a brand colour" style="position:relative;width:30px;height:30px;border-radius:7px;border:1.5px dashed #d4d4d8;display:flex;align-items:center;justify-content:center;color:#a1a1aa;font-size:16px;cursor:pointer;">+<input type="color" value="#1e3a5f" onchange="dnSetBrandColor(${kitColors.length}, this.value)" style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;border:none;padding:0;"/></label>` : ''}
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px;">
+      <label style="font-size:10.5px;color:#71717a;font-weight:600;">Heading font<select onchange="dnSetBrandField('headingFont', this.value);dnEnsureFont(this.value);" style="${input}margin-top:2px;font-weight:400;">${fontOpts(kit.headingFont)}</select></label>
+      <label style="font-size:10.5px;color:#71717a;font-weight:600;">Body font<select onchange="dnSetBrandField('bodyFont', this.value);dnEnsureFont(this.value);" style="${input}margin-top:2px;font-weight:400;">${fontOpts(kit.bodyFont)}</select></label>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+      ${kit.logo ? `<img src="${kit.logo}" alt="Your logo" style="width:44px;height:44px;object-fit:contain;border:1px solid #e4e4e7;border-radius:6px;background:#fafafa;"/>` : ''}
+      <button type="button" class="mk-small" onclick="dnBrandLogoPick()">${kit.logo ? 'Change logo' : 'Upload logo'}</button>
+      ${kit.logo ? `<button type="button" class="mk-small" onclick="dnBrandRemoveLogo()">Remove</button>` : ''}
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px;">
+      <button type="button" onclick="dnApplyPalette(dnBrandKit().colors || [])" ${kitColors.length ? '' : 'disabled'} style="padding:8px;border-radius:7px;border:1.5px solid #e4e4e7;background:white;font-size:11.5px;font-weight:600;cursor:pointer;color:#18181b;opacity:${kitColors.length ? 1 : .5};">Use my colours</button>
+      <button type="button" onclick="dnApplyBrandFonts()" style="padding:8px;border-radius:7px;border:1.5px solid #e4e4e7;background:white;font-size:11.5px;font-weight:600;cursor:pointer;color:#18181b;">Use my fonts</button>
+      <button type="button" onclick="dnAddBrandLogo()" style="padding:8px;border-radius:7px;border:1.5px solid #e4e4e7;background:white;font-size:11.5px;font-weight:600;cursor:pointer;color:#18181b;">Add my logo</button>
+      <button type="button" onclick="dnAddBrandDetails()" style="padding:8px;border-radius:7px;border:1.5px solid #e4e4e7;background:white;font-size:11.5px;font-weight:600;cursor:pointer;color:#18181b;">Add my details</button>
+    </div>
+    <button type="button" onclick="ai2.mode='edit';dnEdit.scope='all';dnEdit.text.ai='Make this design mine using my brand kit: my business details, colours and fonts.';setTool('ai');" style="width:100%;margin-top:8px;padding:9px;border-radius:8px;border:none;background:#6d28d9;color:white;font-size:12.5px;font-weight:700;cursor:pointer;">✨ Brand my design with AI</button>
+    <div style="font-size:10.5px;color:#a1a1aa;margin-top:6px;line-height:1.4;">Your brand kit stays in this browser. AI edits use it when “Use my brand kit” is ticked.</div>
+  </div>`;
+}
+
+// ─── QR Code tool ───────────────────────────────────────────────────────────
+// POST /api/designer/qr builds the code (lib/designer/qr.ts) as one vector
+// path; it's added as a shape layer (plus an optional white box behind it, the
+// quiet zone scanners need).
+const dnQr = { kind: 'url', fields: { url: '', phone: '', email: '', subject: '', ssid: '', password: '', text: '' }, color: '#000000', box: true, busy: false, error: null };
+const DN_QR_KINDS = [['url', 'Website'], ['phone', 'Phone'], ['email', 'Email'], ['wifi', 'Wi-Fi'], ['text', 'Text']];
+
+function renderQr() {
+  const input = 'width:100%;box-sizing:border-box;border:1.5px solid #e4e4e7;border-radius:7px;padding:8px 10px;font-size:12.5px;color:#18181b;outline:none;margin-top:3px;';
+  const field = (k, label, ph, type = 'text') => `<label style="display:block;font-size:10.5px;color:#71717a;font-weight:600;margin-top:8px;">${label}<input type="${type}" value="${escAttr(dnQr.fields[k] || '')}" placeholder="${escAttr(ph)}" oninput="dnQr.fields['${k}']=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();dnAddQr();}" style="${input}font-weight:400;"/></label>`;
+  const kit = dnBrandKit();
+  const fields = {
+    url: field('url', 'Web address', kit.website || 'yourwebsite.com'),
+    phone: field('phone', 'Phone number', kit.phone || '(480) 555-0142', 'tel'),
+    email: field('email', 'Email address', kit.email || 'hello@yourbusiness.com', 'email') + field('subject', 'Subject (optional)', 'Quote request'),
+    wifi: field('ssid', 'Network name', 'Cafe Guest') + field('password', 'Password (leave empty for an open network)', ''),
+    text: field('text', 'Text', 'Any message'),
+  }[dnQr.kind];
+  return `
+  <div style="padding:12px;">
+    <div style="font-size:14px;font-weight:700;color:#18181b;">QR Code</div>
+    <div style="font-size:11.5px;color:#71717a;margin-top:3px;line-height:1.45;">Add a scannable code that opens your website, calls you, sends an email or joins your Wi-Fi. It prints sharp at any size.</div>
+    <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:10px;">${DN_QR_KINDS.map(([k, label]) => `<button type="button" onclick="dnQr.kind='${k}';dnQr.error=null;setTool('qr');" class="opt-btn${dnQr.kind === k ? ' active' : ''}" style="font-size:11px;padding:5px 9px;">${label}</button>`).join('')}</div>
+    ${fields}
+    <div style="display:flex;align-items:center;gap:10px;margin-top:10px;">
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#3f3f46;">Colour <input type="color" value="${dnQr.color}" onchange="dnQr.color=this.value" style="width:34px;height:26px;border:1px solid #e4e4e7;border-radius:5px;padding:1px;background:white;cursor:pointer;"/></label>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#3f3f46;cursor:pointer;"><input type="checkbox" ${dnQr.box ? 'checked' : ''} onchange="dnQr.box=this.checked"/> White box behind</label>
+    </div>
+    <button type="button" onclick="dnAddQr()" ${dnQr.busy ? 'disabled' : ''} style="width:100%;margin-top:12px;padding:10px;border-radius:8px;border:none;background:${dnQr.busy ? '#a1a1aa' : '#18181b'};color:white;font-size:13px;font-weight:700;cursor:pointer;">${dnQr.busy ? 'Making your code…' : 'Add QR code'}</button>
+    ${dnQr.error ? `<div role="alert" style="margin-top:8px;padding:8px 10px;border-radius:7px;background:#fef2f2;color:#b91c1c;font-size:11.5px;">${escapeHtml(dnQr.error)}</div>` : ''}
+    <div style="font-size:10.5px;color:#a1a1aa;margin-top:10px;line-height:1.45;">For reliable scanning: dark code on a light background, at least 1 in (2.5 cm) wide on cards and flyers, bigger on signs. Scan it with your phone before you order.</div>
+  </div>`;
+}
+
+async function dnAddQr() {
+  if (dnQr.busy) return;
+  const kit = dnBrandKit();
+  const fields = { ...dnQr.fields };
+  // An empty field falls back to the brand kit's detail shown as the placeholder.
+  if (dnQr.kind === 'url' && !fields.url.trim() && kit.website) fields.url = kit.website;
+  if (dnQr.kind === 'phone' && !fields.phone.trim() && kit.phone) fields.phone = kit.phone;
+  if (dnQr.kind === 'email' && !fields.email.trim() && kit.email) fields.email = kit.email;
+  dnQr.busy = true; dnQr.error = null; setTool('qr');
+  try {
+    const res = await fetch('/api/designer/qr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: dnQr.kind, fields, level: dnQr.box ? 'M' : 'Q' }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.d) throw new Error(data.error || 'The QR code couldn’t be made.');
+    const { aw, ah } = getPrintAreaBounds();
+    const side = Math.min(aw, ah) * .32;
+    const els = [];
+    if (dnQr.box) {
+      const pad = side * (4 / Math.max(21, data.modules || 25));
+      els.push({ type: 'rect', xr: .5, yr: .5, wr: (side + pad * 2) / aw, hr: (side + pad * 2) / ah, color: '#ffffff', rx: .004, name: 'QR background' });
+    }
+    els.push({ type: 'path', d: data.d, xr: .5, yr: .5, wr: side / aw, hr: side / ah, color: dnQr.color, name: `QR code (${DN_QR_KINDS.find(k => k[0] === dnQr.kind)?.[1] || 'QR'})` });
+    const added = dnAddElements(els, { group: `qr:${Date.now()}`, keepTool: true });
+    added.forEach(l => { l.qrText = data.text; });
+    if (!dnQr.box && dnLum(dnQr.color) > .4) dnToast('Light codes on a light product may not scan. Add the white box or pick a darker colour.', 'info', 4200);
+    else dnToast('QR code added. Drag to place it, and test-scan it before ordering.', 'success');
+  } catch (error) {
+    dnQr.error = error?.message || 'The QR code couldn’t be made.';
+  } finally {
+    dnQr.busy = false;
+    if (currentTool === 'qr') setTool('qr');
+  }
 }
 
 function addTextLayer() {
@@ -5109,7 +5985,10 @@ function applyTextLayerStyle(layer) {
     }
     const bend = arch === 'over' ? -archBend : archBend;
     archPath.setAttribute('id', pathId);
-    archPath.setAttribute('d', `M${-contentW/2},0 Q0,${bend} ${contentW/2},0`);
+    // Same arc width as the Templates/Styles previews (dnPreviewSvg), wider only for widely spaced text.
+    const chars = lines.join(' ').length;
+    const archHalf = Math.max(fontSize * 2, chars * fontSize * .32, contentW / 2 * .9);
+    archPath.setAttribute('d', `M${-archHalf},0 Q0,${bend} ${archHalf},0`);
     const textPath = document.createElementNS('http://www.w3.org/2000/svg', 'textPath');
     textPath.setAttribute('href', `#${pathId}`);
     textPath.setAttribute('startOffset', layer.align === 'left' ? '0%' : (layer.align === 'right' ? '100%' : '50%'));
@@ -7957,14 +8836,15 @@ function ai2SpeechSupported() { return !!(window.SpeechRecognition || window.web
 
 function renderAiDesign() {
   ensureMockupDom(); // shared .mk-spin / .mk-small styles
-  if (ai2.stage !== 'compose' && ai2Cur()) return renderAiResult();
+  if (ai2.mode === 'edit') return renderAiEditPanel();
+  if (ai2.stage !== 'compose' && ai2Cur()) return dnAiModeToggle() + renderAiResult();
   const signedIn = !!getCustomerAccessToken();
   if (signedIn && ai2.past === null) setTimeout(ai2LoadPast, 0);
   const lbl = (t) => `<div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.06em;margin:12px 0 6px;">${t}</div>`;
   const chip = (on, onclick, text) => `<button type="button" onclick="${onclick}" class="opt-btn${on ? ' active' : ''}" style="font-size:10.5px;padding:4px 8px;">${text}</button>`;
   const elapsed = ai2.busy ? Math.round((Date.now() - ai2.startedAt) / 1000) : 0;
   const allowance = ai2.unlimited ? 'Unlimited (staff)' : ai2.remaining !== null && ai2.dailyLimit ? `${ai2.remaining} of ${ai2.dailyLimit} AI images left today` : '';
-  return `
+  return `${dnAiModeToggle()}
   <div style="padding:12px;" ondragover="event.preventDefault();" ondrop="ai2Drop(event)">
     <div style="display:flex;align-items:center;gap:8px;">
       <div style="font-size:14px;font-weight:700;color:#18181b;">AI Design</div>
@@ -8654,7 +9534,8 @@ async function styGenerate(again) {
   ai2Render();
 }
 
-function renderStyles() {
+/** The earlier Gemini "Styles" picker (design_styles). No longer in the tool rail: those styles drive the shop's product photos. */
+function renderGeminiStyles() {
   ensureMockupDom();
   setTimeout(styLoad, 0);
   const productName = ai2ProductName();
@@ -8741,10 +9622,8 @@ function renderStyles() {
 function styBootFromUrl() {
   const slug = new URLSearchParams(window.location.search).get('style');
   if (!slug || !/^[a-z0-9-]{1,80}$/.test(slug)) return;
-  sty.pendingSlug = slug;
-  sty.forKey = '';
-  sty.list = null;
   setTool('styles');
+  dnLoadLibrary('styles').then(() => { if (dnLib.data.styles?.categories.some(c => c.id === slug)) { dnLib.cat.styles = slug; if (currentTool === 'styles') setTool('styles'); } });
 }
 
 // "Photorealistic mockup": rasterize the current design to PNG in the browser,

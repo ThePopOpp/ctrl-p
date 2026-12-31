@@ -95,5 +95,6 @@ export const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
   "/api/designer/ai": () => import("@/app/api/designer/ai/route"),
   "/api/designer/mockup": () => import("@/app/api/designer/mockup/route"),
   "/api/designer/products": () => import("@/app/api/designer/products/route"),
+  "/api/designer/qr": () => import("@/app/api/designer/qr/route"),
   "/api/designer/styles": () => import("@/app/api/designer/styles/route"),
 };

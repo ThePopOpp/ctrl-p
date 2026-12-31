@@ -2937,9 +2937,12 @@
       "body_fields": [
         "audio",
         "base_id",
+        "brand",
         "current_design",
+        "design",
         "design_draft_id",
         "examples",
+        "focus_id",
         "instruction",
         "logo",
         "material",
@@ -3018,6 +3021,27 @@
       "tables": [
         "products"
       ],
+      "multipart": false
+    },
+    {
+      "path": "/api/designer/qr",
+      "file": "app/api/designer/qr/route.ts",
+      "domain": "designer",
+      "description": "The designer's QR Code tool (public/designer.html): { kind, fields, level } → { d, modules, text }, the code as one SVG path in a 100×100 box. Public (anyone designing can add a QR code); light per-address rate limit.",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "fields",
+        "kind",
+        "level"
+      ],
+      "query_params": [],
+      "tables": [],
       "multipart": false
     },
     {

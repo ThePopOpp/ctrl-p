@@ -96,7 +96,24 @@ describe("parseLayout", () => {
     expect(layout?.name).toBe("Sale");
     expect(layout?.elements).toHaveLength(2);
     const text = layout?.elements[1];
-    expect(text).toMatchObject({ type: "text", text: "SALE", xr: 1, sizer: 0.2, font: "Inter, sans-serif", color: "#18181b", align: "center" });
+    expect(text).toMatchObject({ type: "text", text: "SALE", xr: 1, sizer: 0.4, font: "Inter", color: "#18181b" });
+    expect(text).not.toHaveProperty("align");
+  });
+  it("reads library fonts, weights, shapes and icons", () => {
+    const layout = parseLayout(JSON.stringify({ elements: [
+      { type: "text", text: "Howdy", font: "Rye", weight: 700 },
+      { type: "text", text: "Hi", font: "Georgia, serif", bold: true, id: "x" },
+      { type: "path", shape: "starburst", wr: 0.4 },
+      { type: "path", d: "M0 0 L10 10" },
+      { type: "icon", key: "coffee", wr: 0.1, solid: true },
+      { type: "image", wr: 0.2, hr: 0.2 },
+    ] }));
+    expect(layout?.elements).toHaveLength(4);
+    expect(layout?.elements[0]).toMatchObject({ font: "Rye", weight: 400 });
+    expect(layout?.elements[1]).toMatchObject({ font: "Georgia", weight: 700 });
+    expect(layout?.elements[1]).not.toHaveProperty("id");
+    expect(layout?.elements[2]).toMatchObject({ type: "path", shape: "starburst" });
+    expect(layout?.elements[3]).toMatchObject({ type: "icon", key: "coffee", solid: true });
   });
   it("drops unknown and empty elements", () => {
     const layout = parseLayout('{"elements":[{"type":"circle"},{"type":"text","text":"  "},{"type":"rule","wr":0.3}]}');

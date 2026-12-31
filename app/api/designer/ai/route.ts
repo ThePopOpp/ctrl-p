@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/admin/server-auth";
 import { GeminiImageError, generateImage, geminiConfigured, geminiImageModel, nearestAspectRatio, parseDataUrl, type InlineImage } from "@/lib/ai/gemini-image";
 import { generateText } from "@/lib/ai/gemini-text";
+import { EDIT_SYSTEM, editPrompt, parseEdit, readBrandKit, readEditDesign, type EditDesign } from "@/lib/ai/design-edit";
 import { artworkPrompt, isAiDesignStyle, LAYOUT_SYSTEM, layoutPrompt, parseLayout, refinePrompt, styledArtworkPrompt, TRANSCRIBE_SYSTEM, type DesignContext } from "@/lib/ai/design-prompts";
 import { customerVars, fillRecipe, productLabel, quotedText, readCustomerFields, type DesignStyle } from "@/lib/design/showcase";
 import { aiTextLimiter } from "@/lib/designer/ai-rate-limit";
@@ -10,7 +11,7 @@ import { normalizeSurfaces } from "@/lib/designer/designer-products";
 import { mockupQuota, verifyMockupUser } from "@/lib/designer/mockup-auth";
 
 // AI Design for the product designer (public/designer.html, "AI Design" tool).
-// Signed-in users only. One endpoint, four modes:
+// Signed-in users only. One endpoint, five modes:
 //   transcribe: a voice note (audio data URL) → the request as text
 //   layout:     request + example images → editable layout JSON (text/shapes)
 //   artwork:    request + example images (+ current design) → a flat artwork
@@ -19,10 +20,13 @@ import { mockupQuota, verifyMockupUser } from "@/lib/designer/mockup-auth";
 //               (kind 'ai_design'). Counts against the daily mockup allowance.
 //   refine:     a previous artwork (base_id, the user's own ai_design row) +
 //               what to change → a new version, saved and counted the same way.
+//   edit:       the canvas layers as elements with ids (design) + what to change
+//               (+ focus_id for one layer) → the design back with ids kept,
+//               changed, added or left out. Text model only; rate-limited.
 //   artwork + style_slug: the designer's Styles tool. The design_styles recipe
 //               filled with the customer's style_fields (business, headline,
 //               phone…) drives the look; their logo (data URL) is image 1.
-// Transcribe and layout calls are rate-limited per user (lib/designer/ai-rate-limit).
+// Transcribe, layout and edit calls are rate-limited per user (lib/designer/ai-rate-limit).
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -57,6 +61,12 @@ type Body = {
   style_fields?: unknown;
   /** artwork + style_slug: the customer's own logo (image data URL). */
   logo?: string | null;
+  /** edit: { ar, elements } with an id on every element. */
+  design?: unknown;
+  /** edit: change only this element. */
+  focus_id?: string | null;
+  /** edit: the customer's saved brand kit (name, contact details, colours, fonts). */
+  brand?: unknown;
 };
 
 const bytesOf = (m: InlineImage) => Math.floor((m.data.length * 3) / 4);
@@ -96,9 +106,9 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as Body | null;
   if (!body) return jsonError("A request body is required.");
   const mode = body.mode;
-  if (mode !== "transcribe" && mode !== "layout" && mode !== "artwork" && mode !== "refine") return jsonError("Unknown AI Design mode.");
+  if (mode !== "transcribe" && mode !== "layout" && mode !== "artwork" && mode !== "refine" && mode !== "edit") return jsonError("Unknown AI Design mode.");
   if (!geminiConfigured()) return jsonError("AI Design isn't available yet: the AI service isn't configured on the server.", 501);
-  if ((mode === "transcribe" || mode === "layout") && !actor.isStaff) {
+  if ((mode === "transcribe" || mode === "layout" || mode === "edit") && !actor.isStaff) {
     const limited = aiTextLimiter.check(userId);
     if (!limited.ok) {
       return NextResponse.json({ error: `You're going a little fast. Try again in ${limited.retryAfterSec} seconds.` }, { status: 429, headers: { "Retry-After": String(limited.retryAfterSec) } });
@@ -142,7 +152,15 @@ export async function POST(request: Request) {
     if (!style.artwork_only && !fields.business && !fields.headline && !requestText) return jsonError("Add your business name or a headline.");
   }
 
-  if (mode === "refine") {
+  let editDesign: EditDesign | null = null;
+  const focusId = typeof body.focus_id === "string" && /^[A-Za-z0-9_-]{1,24}$/.test(body.focus_id) ? body.focus_id : null;
+  if (mode === "edit") {
+    if (!instruction) return jsonError("Say what you'd like to change.");
+    const read = readEditDesign(body.design);
+    if (typeof read === "string") return jsonError(read);
+    if (focusId && !read.elements.some((e) => e.id === focusId)) return jsonError("That layer isn't in your design any more.");
+    editDesign = read;
+  } else if (mode === "refine") {
     if (!instruction) return jsonError("Say what you'd like to change.");
     if (!body.base_id || !UUID.test(String(body.base_id))) return jsonError("Choose the design to adjust.");
   } else if (!style && !requestText && !images.examples.length) {
@@ -199,6 +217,19 @@ export async function POST(request: Request) {
     : style
       ? [...(logo ? [logo] : []), ...images.examples]
       : [...(images.current ? [images.current] : []), ...images.examples];
+
+  // ── Edit the layers ──────────────────────────────────────────────────────
+  if (mode === "edit" && editDesign) {
+    const sizeLabel = width && height ? `${width} × ${height} in` : null;
+    try {
+      const raw = await generateText({ system: EDIT_SYSTEM, prompt: editPrompt({ productName, sizeLabel, details: ctx.details }, editDesign, instruction, focusId, readBrandKit(body.brand)), json: true });
+      const result = parseEdit(raw, editDesign, focusId);
+      if (!result) return jsonError("The AI's changes couldn't be read. Please try again.", 502);
+      return NextResponse.json(result);
+    } catch (e) {
+      return errorResponse(e, "The AI couldn't edit your design.");
+    }
+  }
 
   // ── Editable layout ──────────────────────────────────────────────────────
   if (mode === "layout") {
