@@ -23,7 +23,7 @@ export function BrandsAndReviews({ showcase, reviews }: { showcase: GalleryShowc
               <h2 className={h2}>Made for local brands</h2>
               <p className="mb-0 mt-3 text-lg text-zinc-600 dark:text-zinc-400">Products we&apos;ve designed for local brands we work with.</p>
             </div>
-            <Link href="/templates" className="inline-flex min-h-[44px] items-center font-semibold underline underline-offset-4">See design styles</Link>
+            <Link href="/templates" className="inline-flex min-h-[44px] items-center font-semibold underline underline-offset-4">See templates &amp; styles</Link>
           </div>
           <div className="grid gap-6 md:grid-cols-3">
             {showcase.map((s) => (

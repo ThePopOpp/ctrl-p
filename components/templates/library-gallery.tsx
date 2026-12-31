@@ -10,8 +10,36 @@ import type { LibraryCard, LibraryGallery } from "@/lib/design/library-gallery";
 // The preview frame's inner box is about this wide for its height; wider designs fill its width, taller ones its height.
 const FRAME_RATIO = 1.38;
 
-function DesignCard({ card }: { card: LibraryCard }) {
+/**
+ * A design's SVG preview, centered as a white "sheet" inside a positioned 4:3
+ * frame. `inset` is the margin class (default inset-3). Shared with the homepage.
+ */
+export function DesignPreview({ card, inset = "inset-3" }: { card: LibraryCard; inset?: string }) {
   const wide = card.ar >= FRAME_RATIO;
+  return (
+    <div className={`absolute ${inset} flex items-center justify-center`}>
+      <div
+        className="overflow-hidden bg-white shadow-[0_1px_4px_rgba(0,0,0,.14)] transition-transform duration-200 group-hover:scale-[1.03]"
+        style={{ aspectRatio: String(card.ar), ...(wide ? { width: "100%" } : { height: "100%" }), background: card.bg ?? "#ffffff" }}
+        dangerouslySetInnerHTML={{ __html: card.svg }}
+      />
+    </div>
+  );
+}
+
+/** Google Fonts stylesheets for the previews (React hoists them into <head>). */
+export function PreviewFonts({ urls }: { urls: string[] }) {
+  return (
+    <>
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+      {urls.map((href) => (
+        <link key={href} rel="stylesheet" href={href} precedence="library-fonts" />
+      ))}
+    </>
+  );
+}
+
+function DesignCard({ card }: { card: LibraryCard }) {
   const action = card.kind === "templates" ? "Use this template" : "Add this style";
   return (
     <a
@@ -25,13 +53,7 @@ function DesignCard({ card }: { card: LibraryCard }) {
       style={{ contentVisibility: "auto", containIntrinsicSize: "auto 280px" }}
     >
       <div className="relative aspect-[4/3] bg-zinc-100 dark:bg-zinc-800">
-        <div className="absolute inset-3 flex items-center justify-center">
-          <div
-            className="overflow-hidden bg-white shadow-[0_1px_4px_rgba(0,0,0,.14)] transition-transform duration-200 group-hover:scale-[1.03]"
-            style={{ aspectRatio: String(card.ar), ...(wide ? { width: "100%" } : { height: "100%" }), background: card.bg ?? "#ffffff" }}
-            dangerouslySetInnerHTML={{ __html: card.svg }}
-          />
-        </div>
+        <DesignPreview card={card} />
         <span className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-zinc-900/90 px-3 py-1 text-[11px] font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
           {action} →
         </span>
@@ -49,10 +71,7 @@ export function LibraryGalleryView({ gallery, filters }: { gallery: LibraryGalle
   const styles = gallery.cards.length - templates;
   return (
     <div className="min-h-screen bg-white dark:bg-zinc-950">
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-      {gallery.fontUrls.map((href) => (
-        <link key={href} rel="stylesheet" href={href} precedence="library-fonts" />
-      ))}
+      <PreviewFonts urls={gallery.fontUrls} />
 
       <section className="border-b border-zinc-200 bg-zinc-50 px-4 py-14 text-center dark:border-zinc-800 dark:bg-zinc-900/50">
         <div className="mx-auto max-w-2xl">

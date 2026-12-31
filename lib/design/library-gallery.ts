@@ -92,6 +92,25 @@ export function designerHref(kind: LibraryKind, id: string, productSlug: string 
   return `/designer.html?${params.toString()}`;
 }
 
+type Candidates = ReturnType<typeof designerCandidates>;
+
+function libraryCard(kind: LibraryKind, d: LibraryDesign, candidates: Candidates): LibraryCard {
+  const categoryName = LIBRARIES[kind].categories.find((c) => c.id === d.category)?.name ?? d.category;
+  return {
+    id: d.id,
+    kind,
+    name: d.name,
+    category: d.category,
+    categoryName,
+    tags: d.tags ?? [],
+    ar: d.ar,
+    bg: d.bg ?? null,
+    svg: designPreviewSvg(d, `${kind[0]}-${d.id}`),
+    href: designerHref(kind, d.id, pickProduct(designKinds(kind, d), d.ar, candidates)),
+    search: searchText([d.name, categoryName, ...(d.tags ?? [])]),
+  };
+}
+
 /** Cards and filters for /templates. Products come from the database; designs from the bundled library files. */
 export function buildLibraryGallery(products: GalleryProduct[]): Omit<LibraryGallery, "showcase"> {
   const candidates = designerCandidates(products);
@@ -99,23 +118,8 @@ export function buildLibraryGallery(products: GalleryProduct[]): Omit<LibraryGal
   const categories = {} as Record<LibraryKind, LibraryCategory[]>;
   for (const kind of ["templates", "styles"] as LibraryKind[]) {
     const lib = LIBRARIES[kind];
-    const names = new Map(lib.categories.map((c) => [c.id, c.name]));
     categories[kind] = lib.categories.map((c) => ({ id: c.id, name: c.name, count: lib.designs.filter((d) => d.category === c.id).length })).filter((c) => c.count > 0);
-    for (const d of lib.designs) {
-      cards.push({
-        id: d.id,
-        kind,
-        name: d.name,
-        category: d.category,
-        categoryName: names.get(d.category) ?? d.category,
-        tags: d.tags ?? [],
-        ar: d.ar,
-        bg: d.bg ?? null,
-        svg: designPreviewSvg(d, `${kind[0]}-${d.id}`),
-        href: designerHref(kind, d.id, pickProduct(designKinds(kind, d), d.ar, candidates)),
-        search: searchText([d.name, names.get(d.category) ?? "", ...(d.tags ?? [])]),
-      });
-    }
+    for (const d of lib.designs) cards.push(libraryCard(kind, d, candidates));
   }
   return { cards, categories, fontUrls: previewFontUrls([...LIBRARIES.templates.designs, ...LIBRARIES.styles.designs]) };
 }
@@ -126,4 +130,40 @@ export async function loadLibraryGallery(): Promise<LibraryGallery> {
   const products = await loadGalleryProducts(db);
   const showcase = await loadShowcaseStrip(db, products).catch(() => []);
   return { ...buildLibraryGallery(products), showcase };
+}
+
+/** The homepage's picks: a few templates and styles that show the range (ids missing from the library are skipped). */
+export const HOME_PICKS: [LibraryKind, string][] = [
+  ["templates", "re-for-sale-classic"],
+  ["styles", "west-sheriff-star"],
+  ["templates", "rs-pizza-night-sign"],
+  ["styles", "vint-heritage-badge"],
+  ["templates", "business-cards-dark-luxury"],
+  ["styles", "varsity-university-bar"],
+  ["templates", "rt-big-sale-banner"],
+  ["styles", "retro-sunburst"],
+];
+
+export type LibraryPicks = { cards: LibraryCard[]; fontUrls: string[]; counts: Record<LibraryKind, number> };
+
+export function buildLibraryPicks(picks: [LibraryKind, string][], products: GalleryProduct[]): LibraryPicks {
+  const candidates = designerCandidates(products);
+  const designs = picks.flatMap(([kind, id]) => {
+    const d = LIBRARIES[kind].designs.find((x) => x.id === id);
+    return d ? [{ kind, d }] : [];
+  });
+  return {
+    cards: designs.map(({ kind, d }) => libraryCard(kind, d, candidates)),
+    fontUrls: previewFontUrls(designs.map(({ d }) => d)),
+    counts: { templates: LIBRARIES.templates.designs.length, styles: LIBRARIES.styles.designs.length },
+  };
+}
+
+/** Homepage: the picked designs and the showcase photo strip, with one products query. */
+export async function loadHomeLibrary(): Promise<LibraryPicks & { showcase: GalleryShowcase[] }> {
+  const db = galleryDb();
+  if (!db) return { ...buildLibraryPicks(HOME_PICKS, []), showcase: [] };
+  const products = await loadGalleryProducts(db);
+  const showcase = await loadShowcaseStrip(db, products).catch(() => []);
+  return { ...buildLibraryPicks(HOME_PICKS, products), showcase };
 }

@@ -5,6 +5,7 @@
 import { AccountBand } from "@/components/home-v2/account";
 import { AiDesign } from "@/components/home-v2/ai-design";
 import { BrandsAndReviews } from "@/components/home-v2/brands-and-reviews";
+import { DesignLibrary } from "@/components/home-v2/design-library";
 import { CategoryGrid, TrustStrip, type CategoryTile } from "@/components/home-v2/categories";
 import { FinalCta, MobileOrderBar } from "@/components/home-v2/final-cta";
 import { HeroV2, type HeroSlide } from "@/components/home-v2/hero";
@@ -63,6 +64,7 @@ export function HomeV2Page({ data }: { data: HomeV2Data }) {
       <CategoryGrid tiles={tiles} />
       <PriceBuilder builder={data.builder} />
       <AiDesign />
+      <DesignLibrary library={data.library} />
       <PopularProducts products={bestSellers} />
       <WallPreview designs={data.wall} />
       <WrapsBand />

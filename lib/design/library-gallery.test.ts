@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildLibraryGallery, designerCandidates, designKinds, pickProduct, searchText } from "./library-gallery";
+import { HOME_PICKS, buildLibraryGallery, buildLibraryPicks, designerCandidates, designKinds, pickProduct, searchText } from "./library-gallery";
 import { foldSearch } from "./library-search";
 
 const product = (slug: string, name: string, category: string, w: number, h: number, featured = false) => ({ id: slug, slug, name, category, featured, designer_surfaces: [{ key: "front", width: w, height: h }] });
@@ -58,6 +58,16 @@ describe("library gallery", () => {
     expect(new Set(g.cards.map((c) => `${c.kind}:${c.id}`)).size).toBe(g.cards.length);
     expect(g.fontUrls.length).toBeGreaterThan(0);
     for (const u of g.fontUrls) expect(u.length).toBeLessThan(2000);
+  });
+
+  it("builds the homepage picks: every pick exists, with only their fonts", () => {
+    const picks = buildLibraryPicks(HOME_PICKS, PRODUCTS);
+    expect(picks.cards.map((c) => `${c.kind}:${c.id}`)).toEqual(HOME_PICKS.map(([k, id]) => `${k}:${id}`));
+    expect(picks.cards.filter((c) => c.kind === "templates").length).toBeGreaterThan(0);
+    expect(picks.cards.filter((c) => c.kind === "styles").length).toBeGreaterThan(0);
+    expect(picks.counts.templates).toBeGreaterThanOrEqual(90);
+    expect(picks.fontUrls.join("").length).toBeLessThan(buildLibraryGallery(PRODUCTS).fontUrls.join("").length);
+    expect(buildLibraryPicks([["templates", "no-such-design"]], PRODUCTS).cards).toEqual([]);
   });
 
   it("links without a product when none are loaded (designer default)", () => {

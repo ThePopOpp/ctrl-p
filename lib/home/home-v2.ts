@@ -3,12 +3,14 @@
 // prices are the shop's own (lib/products/slot-resolver), the price builder
 // gets the same retail matrices the product pages use (never cost), Wall
 // Studio designs and their per-sq-ft prices come from ws_products, the design
-// styles and brand showcase from the /templates gallery, and reviews are the
+// templates and styles from the designer's library (as on /templates), the
+// brand showcase photos from the database, and reviews are the
 // shop's published ones. Any piece that fails to load comes back empty and its
 // section hides or falls back, so the page still renders.
 
 import { loadHomeCatalog, type HomeCategory, type HomeProduct } from "@/lib/home/home-catalog";
-import { loadTemplatesGallery, type GalleryShowcase } from "@/lib/design/templates-gallery";
+import { HOME_PICKS, buildLibraryPicks, loadHomeLibrary, type LibraryPicks } from "@/lib/design/library-gallery";
+import type { GalleryShowcase } from "@/lib/design/templates-gallery";
 import { normalizeSurfaces } from "@/lib/designer/designer-products";
 import { garmentColors, type GarmentColor } from "@/lib/products/garment-colors";
 import { loadRetailMatrix } from "@/lib/products/pricing-server";
@@ -35,8 +37,6 @@ export type V2Product = {
 
 export type V2Popular = HomeProduct & { designHref: string | null };
 
-export type V2Style = { slug: string; name: string; look: string; image: string; href: string | null };
-
 export type V2Builder = {
   tee: { slug: string; matrix: RetailMatrix; colors: GarmentColor[] } | null;
   sign: { slug: string; matrix: RetailMatrix } | null;
@@ -50,7 +50,8 @@ export type HomeV2Data = {
   products: Record<string, V2Product>;
   builder: V2Builder;
   wall: V2WallDesign[];
-  styles: V2Style[];
+  /** A few templates and styles from the designer's library, with SVG previews. */
+  library: LibraryPicks;
   showcase: GalleryShowcase[];
   reviews: PublicReview[];
 };
@@ -155,20 +156,12 @@ export async function loadHomeV2(): Promise<HomeV2Data> {
     loadHomeCatalog(),
     settle(loadProducts(), { products: {}, designable: new Set<string>(), wallArt: null, teeColors: [] }, "products"),
     settle(loadStudioCatalog().then((c) => c.products), [], "Wall Studio"),
-    settle(loadTemplatesGallery(), { styles: [], showcase: [] }, "design styles"),
+    settle(loadHomeLibrary(), { ...buildLibraryPicks(HOME_PICKS, []), showcase: [] }, "design library"),
     loadBusinessReviews(),
   ]);
   const builder = await settle(loadBuilder(extra.teeColors), { tee: null, sign: null, banner: null }, "price builder");
 
   const wall = wallScene(studio);
-
-  // Sign styles first (the section's examples are signs), then the rest in gallery order.
-  const signRank = (kinds: string[]) => (kinds[0] === "sign" ? 2 : kinds.includes("sign") ? 1 : 0);
-  const styles: V2Style[] = [...gallery.styles]
-    .filter((s) => s.preview_url && s.look)
-    .sort((a, b) => signRank(b.kinds) - signRank(a.kinds))
-    .slice(0, 3)
-    .map((s) => ({ slug: s.slug, name: s.name, look: s.look!, image: s.preview_url!, href: s.href }));
 
   return {
     categories: extra.wallArt ? [...catalog.categories, extra.wallArt] : catalog.categories,
@@ -176,7 +169,7 @@ export async function loadHomeV2(): Promise<HomeV2Data> {
     products: extra.products,
     builder,
     wall,
-    styles,
+    library: { cards: gallery.cards, fontUrls: gallery.fontUrls, counts: gallery.counts },
     showcase: pickShowcase(gallery.showcase),
     reviews,
   };
