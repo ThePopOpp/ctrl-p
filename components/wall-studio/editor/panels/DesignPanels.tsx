@@ -281,7 +281,7 @@ export function AdjustPanel({ ed }: { ed: Editor }) {
               onLive={(v) => ed.actLive({ type: "setAdjust", id: w.id, patch: { cover: v / 100 } })}
               onEnd={ed.endGesture}
             />
-            <Hint>For cladding, slats or a wainscot that stops partway up. The price follows the covered height.</Hint>
+            <Hint>For cladding, slats or a wainscot that stops partway up. You can also drag the ↕ handle on the wall. The price follows the covered height.</Hint>
           </Section>
 
           <Section

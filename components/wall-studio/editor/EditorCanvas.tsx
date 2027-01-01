@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Aperture, Check, Loader2, Maximize, Minus, Move, Plus, Square, X } from "lucide-react";
+import { Aperture, Check, Loader2, Maximize, Minus, Move, MoveVertical, Plus, Square, X } from "lucide-react";
 
 import { containSize } from "@/components/wall-studio/editor/image-utils";
 import { MAX_ZOOM, MIN_ZOOM, type Editor } from "@/components/wall-studio/editor/use-wall-editor";
@@ -18,12 +18,14 @@ import {
   snapPoint,
   surfaceDeltaToOffset,
   translatePoints,
+  wallPoint,
+  wallUV,
 } from "@/lib/wall-studio/editor-geometry";
 import { adj, projection, projectPoint } from "@/lib/wall-studio/homography";
 import { money } from "@/lib/wall-studio/pricing";
 import { roomLayer } from "@/lib/wall-studio/rooms";
 import type { Corner, Cutout } from "@/lib/wall-studio/types";
-import { coveredCorners, coveredDims, quoteWall, uid, wallDims, MAX_WALLS, type Wall } from "@/lib/wall-studio/walls";
+import { COVER_PRESETS, coveredCorners, coveredDims, quoteWall, uid, wallDims, MAX_WALLS, type Wall } from "@/lib/wall-studio/walls";
 
 const CORNER_LABELS = ["Top-left", "Top-right", "Bottom-left", "Bottom-right"];
 const STAGE_SIZES = "100vw";
@@ -33,12 +35,15 @@ const STATUS_H = 48;
 type Drag = { cancel: () => void };
 
 const MODE_HINT: Record<Editor["mode"], string> = {
-  edit: "Drag the corners to fit the wall · drag the design to move it",
+  edit: "Drag the corners to fit the wall · drag the design to move it · drag the ↕ handle to set its height",
   calibrate: "Draw a line over something of known length on this wall",
   tape: "Draw a line on the wall to measure it",
   "cut-poly": "Click around the window or object · click the first point (or Enter) to finish",
   "cut-rect": "Drag a rectangle over the window or door",
 };
+
+/** Where along the wall (0 = left, 1 = right) the height handle sits. */
+const COVER_HANDLE_U = 0.72;
 
 export function EditorCanvas({ ed }: { ed: Editor }) {
   const vpRef = useRef<HTMLDivElement>(null);
@@ -253,6 +258,38 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
     );
   }
 
+  /** Drag the height handle: how far up from the floor the design runs (snaps to the presets; Alt = free). */
+  function startCoverDrag(e: React.PointerEvent) {
+    const w = wall;
+    ed.beginGesture();
+    startDrag(
+      e,
+      (ev) => {
+        const { v } = wallUV(w.corners, toFrac(ev.clientX, ev.clientY));
+        if (!Number.isFinite(v)) return;
+        let cover = Math.min(1, Math.max(0.1, 1 - v));
+        if (ed.snapOn && !ev.altKey) {
+          const near = COVER_PRESETS.find((c) => Math.abs(c.value - cover) < 0.03);
+          if (near) cover = near.value;
+        }
+        ed.actLive({ type: "setAdjust", id: w.id, patch: { cover } });
+        priceTip({ ...w, adjust: { ...w.adjust, cover } }, wallPoint(w.corners, COVER_HANDLE_U, 1 - cover));
+      },
+      () => {
+        ed.endGesture();
+        setTip(null);
+      },
+    );
+  }
+
+  function onCoverKey(e: React.KeyboardEvent) {
+    const step = e.shiftKey ? 0.01 : 0.05;
+    const d = e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : e.key === "Home" ? 1 : e.key === "End" ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    ed.act({ type: "setAdjust", id: wall.id, patch: { cover: Math.min(1, Math.max(0.1, Math.round((wall.adjust.cover + d) * 100) / 100)) } });
+  }
+
   function startWallMove(e: React.PointerEvent) {
     const w = wall;
     const p0 = toFrac(e.clientX, e.clientY);
@@ -413,6 +450,7 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
     if (handle && mode === "edit") return startCornerDrag(e, Number(handle.dataset.corner));
     const lineEnd = t.closest<HTMLElement>("[data-line-end]");
     if (lineEnd) return startLineEndDrag(e, lineEnd.dataset.lineId!, lineEnd.dataset.kind as "line" | "ref", lineEnd.dataset.lineEnd as "a" | "b");
+    if (t.closest("[data-cover]") && mode === "edit") return startCoverDrag(e);
     if (t.closest("[data-wall-move]")) return startWallMove(e);
     const cut = t.closest<HTMLElement>("[data-cutout]");
     if (cut && (mode === "edit" || mode === "cut-rect")) return startCutoutDrag(e, Number(cut.dataset.cutout));
@@ -878,6 +916,40 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
                   }}
                 />
               ))}
+              {ed.designOf(wall) && (() => {
+                // Height handle on the covered part's top edge, right of centre (clear of the move handle and the label).
+                const cover = wall.adjust.cover;
+                const at = wallPoint(wall.corners, COVER_HANDLE_U, 1 - cover);
+                const ft = coveredDims(wall).h;
+                return (
+                  <button
+                    type="button"
+                    data-cover
+                    role="slider"
+                    aria-label={`How far up ${wall.name} the design runs`}
+                    aria-valuemin={10}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(cover * 100)}
+                    aria-valuetext={cover >= 1 ? "Full height" : `${formatFeet(ft)} up from the floor`}
+                    title="Drag to set how far up the design runs (hold Alt to skip snapping)"
+                    onKeyDown={onCoverKey}
+                    className="absolute z-[9] flex items-center gap-1 rounded-full border-2 bg-white px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums text-zinc-900 shadow-md outline-none focus-visible:ring-4 focus-visible:ring-[color:var(--ws-accent)]/50"
+                    style={{
+                      left: at.x * W,
+                      top: at.y * H,
+                      borderColor: accent,
+                      transform: `${inv} translate(-50%, -50%)`,
+                      transformOrigin: "0 0",
+                      cursor: "ns-resize",
+                      touchAction: "none",
+                      minHeight: compact ? 30 : undefined,
+                    }}
+                  >
+                    <MoveVertical className="h-3.5 w-3.5" aria-hidden />
+                    {cover >= 1 ? "Full" : formatFeet(ft)}
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 data-wall-move
