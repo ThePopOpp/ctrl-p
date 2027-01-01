@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown, ChevronUp, Grid3X3, ImageIcon, List, Minus, Plus, ShoppingCart, Table2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Grid3X3, List, Minus, Plus, ShoppingCart, Table2, X } from "lucide-react";
 
 import { CartProvider, lineKey, useCart } from "@/lib/cart/cart-context";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +11,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { activeSale } from "@/lib/pricing/product-price";
 import { isQuoteOnly } from "@/lib/products/quote-only";
 import { categoryLabel, resolveCategoryFilter, shopTabs, subCategories } from "@/components/shop/shop-categories";
+import { ProductFallbackArt } from "@/components/shop/product-fallback-art";
+import { featuredOrder, productPhoto } from "@/components/shop/shop-ranking";
 import { cn } from "@/lib/utils";
 
 type Product = {
@@ -26,6 +28,7 @@ type Product = {
   featured: boolean | null;
   stock_status: string | null;
   availability?: string | null;
+  image_url?: string | null;
   photo_gallery: unknown;
   materials?: unknown;
   pricing_method?: string | null;
@@ -87,21 +90,6 @@ function PriceTag({ product, price, size = "lg" }: { product: Product; price: nu
       <span className={cn("font-bold leading-none tabular-nums", size === "lg" ? "text-lg" : "text-sm")}>{money.format(price)}</span>
     </span>
   );
-}
-
-function getImageUrl(gallery: unknown): string | null {
-  if (!gallery) return null;
-  if (typeof gallery === "string") return gallery;
-  if (Array.isArray(gallery) && gallery.length) return String(gallery[0]);
-  if (typeof gallery === "object" && gallery !== null) {
-    const obj = gallery as Record<string, unknown>;
-    if (obj.url) return String(obj.url);
-    if (obj.src) return String(obj.src);
-    const first = Object.values(obj)[0];
-    if (typeof first === "string") return first;
-    if (Array.isArray(first) && first.length) return String(first[0]);
-  }
-  return null;
 }
 
 function extractMaterials(product: Product): string[] {
@@ -194,7 +182,7 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
   const { addItem } = useCart();
   const [added, setAdded] = useState(false);
   const price = displayPrice(product);
-  const imageUrl = getImageUrl(product.photo_gallery);
+  const imageUrl = productPhoto(product);
   const isOutOfStock = product.stock_status === "out_of_stock";
   // Matrix-priced products and quantity-pack products (business cards) need options chosen on the product page.
   const chooseOptions = needsOptions(product);
@@ -219,9 +207,7 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
             {imageUrl ? (
               <img src={imageUrl} alt={product.name} className="h-full w-full object-cover" />
             ) : (
-              <div className="flex h-full w-full items-center justify-center text-muted-foreground/60">
-                <ImageIcon className="h-7 w-7" aria-hidden />
-              </div>
+              <ProductFallbackArt category={product.category} size="thumb" />
             )}
             {isOnSale && (
               <div className="absolute right-1 top-1">
@@ -264,10 +250,7 @@ function ProductCard({ product, view }: { product: Product; view: "grid" | "list
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           />
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-muted-foreground/70">
-            <ImageIcon className="h-9 w-9" aria-hidden />
-            <span className="text-xs">Photo coming soon</span>
-          </div>
+          <ProductFallbackArt category={product.category} />
         )}
         {product.featured && (
           <div className="absolute left-2 top-2">
@@ -501,11 +484,12 @@ function ShopContent() {
 
   // Sorting
   const sorted = useMemo(() => {
+    // Featured: photos first, categories taking turns, accessories last (shop-ranking.ts).
+    if (sortBy === "featured") return featuredOrder(filtered);
     const arr = [...filtered];
     if (sortBy === "price_asc") arr.sort((a, b) => displayPrice(a) - displayPrice(b));
     else if (sortBy === "price_desc") arr.sort((a, b) => displayPrice(b) - displayPrice(a));
     else if (sortBy === "name_asc") arr.sort((a, b) => a.name.localeCompare(b.name));
-    else arr.sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0));
     return arr;
   }, [filtered, sortBy]);
 
@@ -553,9 +537,9 @@ function ShopContent() {
   const effectivePriceMax = priceMax ?? maxProductPrice;
 
   return (
-    <div className="min-h-screen bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100">
+    <div className="bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100">
 
-      <main className="mx-auto max-w-7xl px-4 py-8">
+      <main className="mx-auto max-w-7xl px-4 pb-16 pt-8">
         {/* Page header */}
         <div className="mb-6">
           <nav className="mb-3 flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -845,20 +829,7 @@ function ShopContent() {
                         <tbody className="divide-y">
                           {pageProducts.map((product) => {
                             const price = displayPrice(product);
-                            const imageUrl = (() => {
-                              const g = product.photo_gallery;
-                              if (!g) return null;
-                              if (typeof g === "string") return g;
-                              if (Array.isArray(g) && g.length) return String(g[0]);
-                              if (typeof g === "object") {
-                                const obj = g as Record<string, unknown>;
-                                if (obj.url) return String(obj.url);
-                                const first = Object.values(obj)[0];
-                                if (typeof first === "string") return first;
-                                if (Array.isArray(first) && first.length) return String(first[0]);
-                              }
-                              return null;
-                            })();
+                            const imageUrl = productPhoto(product);
                             return (
                               <tr key={product.id} className="hover:bg-accent/30 transition-colors">
                                 <td className="px-4 py-3">
@@ -866,7 +837,7 @@ function ShopContent() {
                                     <div className="h-10 w-10 shrink-0 rounded-lg overflow-hidden bg-secondary/40">
                                       {imageUrl
                                         ? <img src={imageUrl} alt={product.name} className="h-full w-full object-cover" />
-                                        : <div className="h-full w-full" />}
+                                        : <ProductFallbackArt category={product.category} size="thumb" />}
                                     </div>
                                     <div>
                                       <div className="font-medium group-hover:underline underline-offset-2 line-clamp-1">{product.name}</div>

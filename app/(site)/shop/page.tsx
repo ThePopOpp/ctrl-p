@@ -1,5 +1,6 @@
 import { Slot } from "@/components/placements/slot";
 import { ProductCardGrid } from "@/components/shop/product-card-grid";
+import { ShopClosingCta } from "@/components/shop/shop-closing-cta";
 import { ShopPage } from "@/components/shop/shop-page";
 
 export const metadata = {
@@ -27,6 +28,8 @@ export default function Page() {
         />
       </div>
       <ShopPage />
+      {/* A clear end to the catalog before the site footer (the footer itself is in app/(site)/layout.tsx). */}
+      <ShopClosingCta />
     </>
   );
 }
