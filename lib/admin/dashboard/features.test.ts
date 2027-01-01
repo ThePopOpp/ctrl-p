@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { canSeeCard, featuresForRole, shortcutFeaturesForRole } from "@/lib/admin/dashboard/features";
+import { orderColumnsFor, PRODUCTION_ORDER_COLUMNS } from "@/lib/admin/order-columns";
 
 const hrefs = (role: string) => featuresForRole(role).map((f) => f.href);
 
@@ -43,8 +44,9 @@ describe("dashboard features follow the sidebar's role rules", () => {
 describe("dashboard data is scoped by role", () => {
   const route = readFileSync("app/api/admin/dashboard-data/route.ts", "utf8");
   it("production roles get their jobs' orders without money or contact details", () => {
-    const production = route.match(/PRODUCTION_ORDER_COLUMNS =\s*"([^"]+)"/)?.[1] ?? "";
-    expect(production).toBeTruthy();
+    const production = orderColumnsFor("installer");
+    expect(production).toBe(PRODUCTION_ORDER_COLUMNS);
+    expect(route).toMatch(/\.select\(orderColumnsFor\(role\)\)/);
     for (const column of ["total", "subtotal", "discount_amount", "customer_email", "customer_phone"]) {
       expect(production.split(", ")).not.toContain(column);
     }

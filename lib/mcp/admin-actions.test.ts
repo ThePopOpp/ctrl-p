@@ -150,7 +150,7 @@ describe("path allow-list", () => {
     expect(() => resolveAction("POST", "/api/checkout/order")).toThrow(/isn't a dashboard action/);
     expect(() => resolveAction("POST", "/api/admin/agent")).toThrow(/isn't available.*AI chat/);
     expect(() => resolveAction("GET", "/api/admin/communications/token")).toThrow(/isn't available/);
-    expect(() => resolveAction("DELETE", "/api/admin/orders")).toThrow(/supports POST, PATCH, not DELETE/);
+    expect(() => resolveAction("DELETE", "/api/admin/orders")).toThrow(/supports GET, POST, PATCH, not DELETE/);
     expect(() => resolveAction("TRACE", "/api/admin/orders")).toThrow(/method must be/);
   });
 });

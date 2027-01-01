@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Ban, CalendarClock, CircleDollarSign, CircleDot, ClipboardList, Download, Factory, FileQuestion, Hourglass, MapPin, NotebookPen, Package, PanelRightOpen, Plus, Printer, RefreshCw, Tag, Truck, UserCog, UserRound, Wallet } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 
@@ -30,7 +30,7 @@ import {
 } from "@/components/admin/collection/collection-view";
 import { IconTile } from "@/components/admin/collection/kit";
 import { dateOnly, exportCsv, isPast, loadOrderExtras, localDay, orderAddress, runEach, withinDays } from "@/components/admin/orders/collection-helpers";
-import { loadOrderJobs, printOrders, type OrderJob } from "@/components/admin/orders/order-actions";
+import { loadOrderDetail, loadOrderItems, loadOrderJobs, loadOrderPage, printOrdersAfter, type OrderDetail, type OrderJob, type OrderListRow } from "@/components/admin/orders/order-actions";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -122,11 +122,23 @@ const count = <T,>(rows: T[], test: (row: T) => boolean) => rows.reduce((n, row)
 const appendNote = (existing: string | null | undefined, note: string) =>
   `${existing?.trim() ? `${existing.trimEnd()}\n` : ""}[${new Date().toLocaleDateString()}] ${note.trim()}`;
 const UNASSIGNED = "__unassigned__";
+/** Orders loaded without asking; past that, "Load more" / "Load all". */
+const AUTO_LOAD = 1000;
+const countFmt = new Intl.NumberFormat("en-US");
 
 export function AdminOrders() {
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
   const [role, setRole] = useState<string | null>(null);
   const [data, setData] = useState<AdminDashboardData | null>(null);
+  // The orders themselves come a page at a time from /api/admin/orders (newest
+  // first). The first AUTO_LOAD load on their own; "Load more" / "Load all" fetch the rest.
+  const [list, setList] = useState<OrderListRow[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [detail, setDetail] = useState<OrderDetail | null>(null);
+  const loaded = useRef(0);
+  const generation = useRef(0);
   const [extras, setExtras] = useState<Awaited<ReturnType<typeof loadOrderExtras>> | null>(null);
   const [jobs, setJobs] = useState<Map<string, OrderJob[]>>(() => new Map());
   const [loading, setLoading] = useState(true);
@@ -142,23 +154,71 @@ export function AdminOrders() {
   const office = roleIn(role, OFFICE_STAFF_ROLES);
   const canAssign = roleIn(role, PRODUCTION_ROLES);
 
+  // Reload from the newest order, as far as was loaded before (at least AUTO_LOAD).
   const refresh = useCallback(async (openOrderId?: string) => {
+    const gen = ++generation.current;
     setLoading(true);
     try {
-      const next = await loadAdminDashboardData();
-      setData(next);
+      const want = Math.max(AUTO_LOAD, loaded.current);
+      const [support, first] = await Promise.all([loadAdminDashboardData(), loadOrderPage(null)]);
+      if (gen !== generation.current) return;
+      setData(support);
       setLoadError(null);
-      if (openOrderId) setSelectedOrder(next.orders.find((order) => order.id === openOrderId) ?? null);
-      const ids = next.orders.map((order) => order.id);
+      let all = first.orders;
+      let cursor = first.next_cursor;
+      setList(all);
+      setTotal(first.total);
+      setNextCursor(cursor);
+      while (cursor && all.length < want) {
+        const page = await loadOrderPage(cursor);
+        if (gen !== generation.current) return;
+        all = [...all, ...page.orders];
+        cursor = page.next_cursor;
+        setList(all);
+        setNextCursor(cursor);
+      }
+      loaded.current = all.length;
+      if (openOrderId) setSelectedOrder(all.find((order) => order.id === openOrderId) ?? null);
+      const ids = all.map((order) => order.id);
       const [nextExtras, nextJobs] = await Promise.all([loadOrderExtras(ids), loadOrderJobs(ids)]);
+      if (gen !== generation.current) return;
       setExtras(nextExtras);
       setJobs(nextJobs);
     } catch (error) {
-      setLoadError(errorText(error));
+      if (gen === generation.current) setLoadError(errorText(error));
     } finally {
-      setLoading(false);
+      if (gen === generation.current) setLoading(false);
     }
   }, []);
+
+  // Next pages: up to another AUTO_LOAD orders, or everything that's left.
+  const loadMore = async (everything: boolean) => {
+    if (!nextCursor || loadingMore) return;
+    const gen = generation.current;
+    setLoadingMore(true);
+    try {
+      let cursor: string | null = nextCursor;
+      const added: OrderListRow[] = [];
+      while (cursor && (everything || added.length < AUTO_LOAD)) {
+        const page = await loadOrderPage(cursor, 500);
+        if (gen !== generation.current) return;
+        added.push(...page.orders);
+        cursor = page.next_cursor;
+        setList((current) => [...current, ...page.orders]);
+        setNextCursor(cursor);
+      }
+      loaded.current += added.length;
+      const ids = added.map((order) => order.id);
+      const [moreExtras, moreJobs] = await Promise.all([loadOrderExtras(ids), loadOrderJobs(ids)]);
+      if (gen !== generation.current) return;
+      setExtras((current) => (current ? { orders: new Map([...current.orders, ...moreExtras.orders]), userAddresses: new Map([...current.userAddresses, ...moreExtras.userAddresses]) } : moreExtras));
+      setJobs((current) => new Map([...current, ...moreJobs]));
+    } catch (error) {
+      setMessage({ text: errorText(error), error: true });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     async function boot() {
@@ -174,7 +234,27 @@ export function AdminOrders() {
     boot();
   }, [refresh]);
 
-  const orders = useMemo(() => data?.orders ?? [], [data]);
+  const orders = list;
+
+  // The drawer's items, payments, artwork, proofs and messages, for this order only.
+  useEffect(() => {
+    if (!selectedOrder) {
+      setDetail(null);
+      return;
+    }
+    let live = true;
+    setDetail(null);
+    loadOrderDetail(selectedOrder.id, finance)
+      .then((next) => live && setDetail(next))
+      .catch((error) => {
+        if (!live) return;
+        setDetail({ items: [], payments: [], messages: [], artwork: [], proofs: [] });
+        setMessage({ text: `Couldn't load that order's details: ${errorText(error)}`, error: true });
+      });
+    return () => {
+      live = false;
+    };
+  }, [selectedOrder, finance]);
   const payments = data?.payments ?? [];
   const users = useMemo(() => data?.users ?? [], [data]);
   const staff = useMemo(() => users.filter((user) => roleIn(user.role, PRODUCTION_ROLES) && user.status === "active"), [users]);
@@ -188,12 +268,6 @@ export function AdminOrders() {
   );
 
   const rows: OrderRow[] = useMemo(() => {
-    const shipped = new Map<string, string>();
-    for (const shipment of data?.shipments ?? []) {
-      if (!shipment.shipped_at) continue;
-      const prev = shipped.get(shipment.order_id);
-      if (!prev || shipment.shipped_at > prev) shipped.set(shipment.order_id, shipment.shipped_at);
-    }
     return orders.map((order) => {
       const extra = extras?.orders.get(order.id);
       const ship = extras && office ? orderAddress(extra, extras.userAddresses, order.user_id) : null;
@@ -201,21 +275,21 @@ export function AdminOrders() {
       const assigneeId = orderJobs.find((job) => job.assigned_staff_id)?.assigned_staff_id ?? null;
       return {
         ...order,
-        created_at: extra?.created_at ?? null,
-        shipping_method: extra?.shipping_method ?? null,
+        created_at: order.created_at ?? extra?.created_at ?? null,
+        shipping_method: order.shipping_method ?? extra?.shipping_method ?? null,
         address: ship?.address ?? null,
         address_source: ship?.source ?? null,
         customer: customerName(order),
-        shipped_at: shipped.get(order.id) ?? null,
+        shipped_at: order.shipped_at ?? null,
         jobs: orderJobs,
         assignee_id: assigneeId,
         assignee: personName(assigneeId),
       };
     });
-  }, [orders, extras, jobs, data, office, personName]);
+  }, [orders, extras, jobs, office, personName]);
 
   const patchLocal = (ids: string[], patch: Partial<Order>) =>
-    setData((current) => (current ? { ...current, orders: current.orders.map((order) => (ids.includes(order.id) ? { ...order, ...patch } : order)) } : current));
+    setList((current) => current.map((order) => (ids.includes(order.id) ? { ...order, ...patch } : order)));
 
   // One PATCH per order (the API takes one at a time), then reload. Only
   // finance roles may change payment status (the API refuses others), so it's
@@ -358,7 +432,7 @@ export function AdminOrders() {
   ];
 
   const stats: CollectionStat<OrderRow>[] = [
-    { id: "open", label: "Open orders", icon: ClipboardList, filter: "open", value: (shown) => count(shown, isOpen), hint: (_shown, all) => `${count(all, isOpen)} open of ${all.length} loaded` },
+    { id: "open", label: "Open orders", icon: ClipboardList, filter: "open", value: (shown) => count(shown, isOpen), hint: (_shown, all) => `${count(all, isOpen)} open of ${countFmt.format(all.length)}${total !== null && total > all.length ? ` (of ${countFmt.format(total)})` : ""} loaded` },
     { id: "awaiting-payment", label: "Awaiting payment", icon: Hourglass, tone: "warn", filter: "awaiting-payment", value: (shown) => count(shown, awaitsPayment), hint: () => "Unpaid, pending or part paid" },
     { id: "in-production", label: "In production", icon: Factory, filter: "in-production", value: (shown) => count(shown, inProduction), hint: (shown) => `${count(shown, (order) => !["completed", "ready", "delivered"].includes(order.production_status))} in the production queue` },
     { id: "shipped-week", label: "Shipped this week", icon: Truck, tone: "good", filter: "shipped-week", value: (shown) => count(shown, shippedThisWeek), hint: () => "From shipment records" },
@@ -423,7 +497,6 @@ export function AdminOrders() {
     { id: "shipped", label: "Shipped", get: (order) => order.shipped_at },
   ];
 
-  const itemsFor = (orderId: string) => (data?.orderItems ?? []).filter((item) => item.order_id === orderId);
 
   const actions: CollectionAction<OrderRow>[] = [
     { label: "Open", icon: PanelRightOpen, single: true, run: (targets) => setSelectedOrder(targets[0]) },
@@ -458,8 +531,10 @@ export function AdminOrders() {
       icon: Printer,
       more: true,
       run: (targets) =>
-        printOrders(
-          targets.map((order) => ({
+        printOrdersAfter(async () => {
+          const items = await loadOrderItems(targets.map((order) => order.id));
+          const itemsFor = (orderId: string) => items.filter((item) => item.order_id === orderId);
+          return targets.map((order) => ({
             number: orderNo(order),
             customer: order.customer,
             status: human(order.status),
@@ -472,8 +547,8 @@ export function AdminOrders() {
             customerNotes: order.customer_notes,
             internalNotes: order.internal_notes,
             assignee: order.assignee,
-          })),
-        ),
+          }));
+        }),
     },
     {
       label: "Export CSV",
@@ -573,6 +648,25 @@ export function AdminOrders() {
               }
               actions={actions}
               onOpen={(order) => setSelectedOrder(order)}
+              toolbar={
+                total !== null && (nextCursor || list.length < total) ? (
+                  <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span>
+                      {countFmt.format(list.length)} of {countFmt.format(total)} loaded
+                    </span>
+                    {nextCursor && (
+                      <>
+                        <Button size="sm" variant="outline" className="h-8" disabled={loadingMore || loading} onClick={() => void loadMore(false)}>
+                          {loadingMore ? "Loading…" : "Load more"}
+                        </Button>
+                        <Button size="sm" variant="ghost" className="h-8" disabled={loadingMore || loading} onClick={() => void loadMore(true)}>
+                          Load all
+                        </Button>
+                      </>
+                    )}
+                  </span>
+                ) : null
+              }
               storageKey="admin-orders"
               defaultView="table"
               noun={["order", "orders"]}
@@ -585,7 +679,7 @@ export function AdminOrders() {
           </>}
 
         <CreateOrderSheet open={createOpen} onOpenChange={setCreateOpen} data={data} onCreated={async (orderId) => { await refresh(orderId); setMessage({ text: "Order created." }); }} />
-        <OrderDrawer order={selectedOrder} data={data} finance={finance} open={Boolean(selectedOrder)} onOpenChange={(open) => !open && setSelectedOrder(null)} onRefresh={refresh} />
+        <OrderDrawer order={selectedOrder} detail={detail} jobs={selectedOrder ? jobs.get(selectedOrder.id) ?? [] : []} finance={finance} open={Boolean(selectedOrder)} onOpenChange={(open) => !open && setSelectedOrder(null)} onRefresh={refresh} />
         </>
       )}
     </AdminShell>
@@ -682,7 +776,7 @@ function CreateOrderSheet({ open, onOpenChange, data, onCreated }: { open: boole
   return <Sheet open={open} onOpenChange={onOpenChange}><SheetContent className="overflow-y-auto sm:max-w-[60rem]"><SheetHeader><SheetTitle>Create order</SheetTitle><SheetDescription>Add the customer, user, product, payment, artwork, production, and shipping starting point for a new order.</SheetDescription></SheetHeader><div className="mt-6 space-y-4"><div className="grid gap-3 sm:grid-cols-3"><FieldSelect label="Customer / user" value={userId} onChange={setUserId} items={[{ value: "manual", label: "Manual customer" }, ...users.map((user) => ({ value: user.id, label: `${user.full_name || user.email || user.id.slice(0, 8)} - ${human(user.role)}` }))]} /><FieldSelect label="Product" value={productId} onChange={setProductId} items={products.map((product) => ({ value: product.id, label: `${product.name} - ${product.sku}` }))} placeholder="Select product" /><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Quantity</div><Input value={quantity} onChange={(event) => setQuantity(event.target.value)} inputMode="numeric" /></div></div><div className="grid gap-3 sm:grid-cols-3"><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Unit price</div><Input value={unitPrice} onChange={(event) => setUnitPrice(event.target.value)} inputMode="decimal" /></div><FieldSelect label="Order status" value={status} onChange={setStatus} items={orderStatuses.map((item) => ({ value: item, label: human(item) }))} /><FieldSelect label="Payment status" value={paymentStatus} onChange={setPaymentStatus} items={paymentStatuses.map((item) => ({ value: item, label: human(item) }))} /></div><div className="grid gap-3 sm:grid-cols-3"><FieldSelect label="Production status" value={productionStatus} onChange={setProductionStatus} items={productionStatuses.map((item) => ({ value: item, label: human(item) }))} /><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Due date</div><DatePicker value={dueAt} onChange={setDueAt} /></div><FieldSelect label="Shipping" value={shippingMethod} onChange={setShippingMethod} items={["pickup", "local_delivery", "ship", "install"].map((item) => ({ value: item, label: human(item) }))} /></div><div className="grid gap-3 sm:grid-cols-3"><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Company</div><Input value={company} onChange={(event) => setCompany(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Email</div><Input value={email} onChange={(event) => setEmail(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Phone</div><Input value={phone} onChange={(event) => setPhone(event.target.value)} /></div></div><div className="grid gap-3 sm:grid-cols-2"><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Customer notes</div><Textarea value={customerNotes} onChange={(event) => setCustomerNotes(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Internal notes</div><Textarea value={internalNotes} onChange={(event) => setInternalNotes(event.target.value)} /></div></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Coupon code</div><div className="flex gap-2">{couponResult ? (<div className="flex flex-1 items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300"><span>{couponResult.code} — saves {money.format(couponResult.discount_amount)}</span><button type="button" onClick={() => { setCouponResult(null); setCouponCode(""); setMessage(""); }} className="ml-2 text-xs underline">Remove</button></div>) : (<><Input value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === "Enter" && validateCoupon()} placeholder="COUPON CODE" className="font-mono uppercase" /><Button type="button" variant="outline" onClick={validateCoupon} disabled={couponValidating || !couponCode.trim()}>{couponValidating ? "..." : "Apply"}</Button></>)}</div></div><div className="rounded-lg border bg-secondary/25 px-3 py-2 text-sm text-muted-foreground">{couponResult ? <>Estimated total: {money.format(Math.max(0, Number(quantity || 1) * Number(unitPrice || 0) - couponResult.discount_amount))} (after {couponResult.discount_type === "percentage" ? `${couponResult.discount_value}% discount` : `$${couponResult.discount_value} discount`}).</> : <>Estimated total: {money.format(Number(quantity || 1) * Number(unitPrice || 0))}.</>} A production job is created automatically for the selected product.</div>{message && <div className="rounded-lg border bg-background/35 p-3 text-sm text-muted-foreground">{message}</div>}<div className="flex gap-2"><Button className="flex-1" onClick={create} disabled={saving}>{saving ? "Creating..." : "Create order"}</Button><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button></div></div></SheetContent></Sheet>;
 }
 
-function OrderDrawer({ order, data, finance, open, onOpenChange, onRefresh }: { order: Order | null; data: AdminDashboardData | null; finance: boolean; open: boolean; onOpenChange: (open: boolean) => void; onRefresh: (orderId?: string) => Promise<void> }) {
+function OrderDrawer({ order, detail, jobs, finance, open, onOpenChange, onRefresh }: { order: Order | null; detail: OrderDetail | null; jobs: OrderJob[]; finance: boolean; open: boolean; onOpenChange: (open: boolean) => void; onRefresh: (orderId?: string) => Promise<void> }) {
   const [status, setStatus] = useState("new");
   const [paymentStatus, setPaymentStatus] = useState("unpaid");
   const [productionStatus, setProductionStatus] = useState("new");
@@ -690,12 +784,12 @@ function OrderDrawer({ order, data, finance, open, onOpenChange, onRefresh }: { 
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
-  const items = (data?.orderItems ?? []).filter((item) => item.order_id === order?.id);
-  const payments = (data?.payments ?? []).filter((payment) => payment.order_id === order?.id);
-  const messages = (data?.messages ?? []).filter((item) => item.order_id === order?.id);
-  const jobs = (data?.productionJobs ?? []).filter((job) => job.order_id === order?.id);
-  const artwork = (data?.artworkFiles ?? []).filter((file) => file.order_id === order?.id || items.some((item) => item.id === file.order_item_id));
-  const proofs = (data?.proofs ?? []).filter((proof) => items.some((item) => item.id === proof.order_item_id));
+  // Loaded for this order when the drawer opens (see loadOrderDetail).
+  const items = detail?.items ?? [];
+  const payments = detail?.payments ?? [];
+  const messages = detail?.messages ?? [];
+  const artwork = detail?.artwork ?? [];
+  const proofs = detail?.proofs ?? [];
 
   useEffect(() => { setStatus(order?.status || "new"); setPaymentStatus(order?.payment_status || "unpaid"); setProductionStatus(order?.production_status || "new"); setDueAt(order?.due_at ? new Date(order.due_at).toISOString().slice(0, 10) : ""); setNotes(order?.internal_notes || ""); setMessage(""); }, [order]);
 

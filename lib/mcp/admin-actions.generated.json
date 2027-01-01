@@ -1126,6 +1126,11 @@
       "description": "Orders: POST creates an order (customer, product, quantity, price, coupon), PATCH updates status, payment/production status, notes, due date.",
       "params": [],
       "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET: the orders list, newest first, a page at a time. ?limit=250 (max 500) &cursor=<next_cursor from the previous page> Returns { orders, next_cursor, total } (total only on the first page)."
+        },
         "POST": {
           "risk": "write",
           "reason": "changes data"
@@ -1153,7 +1158,10 @@
         "unit_price",
         "user_id"
       ],
-      "query_params": [],
+      "query_params": [
+        "cursor",
+        "limit"
+      ],
       "tables": [
         "activity_logs",
         "coupons",
@@ -1161,7 +1169,8 @@
         "order_status_history",
         "orders",
         "production_jobs",
-        "products"
+        "products",
+        "shipments"
       ],
       "multipart": false
     },

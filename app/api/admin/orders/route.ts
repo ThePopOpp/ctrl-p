@@ -1,7 +1,86 @@
 import { NextResponse } from "next/server";
 
+import { afterCursorFilter, decodeOrderCursor, encodeOrderCursor, orderColumnsFor, pageSizeFrom } from "@/lib/admin/order-columns";
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
-import { FINANCE_ROLES, roleIn } from "@/lib/rbac/roles";
+import { ADMIN_CONSOLE_ROLES, FINANCE_ROLES, OFFICE_STAFF_ROLES, roleIn, ROLES } from "@/lib/rbac/roles";
+
+export const dynamic = "force-dynamic";
+
+type Row = Record<string, unknown> & { id: string; created_at: string };
+
+/** Latest shipped_at per order, read in chunks (PostgREST URLs get long). */
+async function shippedDates(db: Awaited<ReturnType<typeof verifyAdminRequest>>["adminClient"], orderIds: string[]) {
+  const shipped = new Map<string, string>();
+  for (let i = 0; i < orderIds.length; i += 150) {
+    const { data, error } = await db!.from("shipments").select("order_id, shipped_at").in("order_id", orderIds.slice(i, i + 150)).not("shipped_at", "is", null);
+    if (error) break;
+    for (const row of (data ?? []) as { order_id: string; shipped_at: string }[]) {
+      const prev = shipped.get(row.order_id);
+      if (!prev || row.shipped_at > prev) shipped.set(row.order_id, row.shipped_at);
+    }
+  }
+  return shipped;
+}
+
+// GET: the orders list, newest first, a page at a time.
+//   ?limit=250 (max 500) &cursor=<next_cursor from the previous page>
+// Returns { orders, next_cursor, total } (total only on the first page).
+// Same role scoping as /api/admin/dashboard-data (lib/admin/order-columns):
+// money for finance roles only, contact details for office staff only;
+// production managers see orders that have production jobs, installers only
+// orders behind jobs assigned to them.
+export async function GET(request: Request) {
+  const verified = await verifyAdminRequest(request, [...ADMIN_CONSOLE_ROLES]);
+  if (verified.error) return verified.error;
+  const db = verified.adminClient;
+  const role = verified.actor.role;
+  const url = new URL(request.url);
+  const limit = pageSizeFrom(url.searchParams.get("limit"));
+  const rawCursor = url.searchParams.get("cursor");
+  const cursor = decodeOrderCursor(rawCursor);
+  if (rawCursor && !cursor) return jsonError("That page link has expired. Reload the orders list.", 400);
+  const columns = `${orderColumnsFor(role)}, created_at, shipping_method`;
+
+  let rows: Row[];
+  let total: number | null = null;
+
+  if (roleIn(role, OFFICE_STAFF_ROLES)) {
+    let query = db.from("orders").select(columns, cursor ? undefined : { count: "exact" }).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit + 1);
+    if (cursor) query = query.or(afterCursorFilter(cursor));
+    const result = await query;
+    if (result.error) return jsonError(`orders: ${result.error.message}`, 500);
+    rows = (result.data ?? []) as unknown as Row[];
+    total = cursor ? null : result.count ?? null;
+  } else {
+    // Production roles: only orders behind their production jobs. That set is
+    // small, so it's read whole and paged here.
+    let jobs = db.from("production_jobs").select("order_id").not("order_id", "is", null).limit(5000);
+    if (role === ROLES.INSTALLER) jobs = jobs.eq("assigned_staff_id", verified.actorId);
+    const jobRows = await jobs;
+    if (jobRows.error) return jsonError(`production_jobs: ${jobRows.error.message}`, 500);
+    const ids = [...new Set((jobRows.data ?? []).map((row) => row.order_id as string))];
+    const all: Row[] = [];
+    for (let i = 0; i < ids.length; i += 150) {
+      const result = await db.from("orders").select(columns).in("id", ids.slice(i, i + 150));
+      if (result.error) return jsonError(`orders: ${result.error.message}`, 500);
+      all.push(...((result.data ?? []) as unknown as Row[]));
+    }
+    all.sort((a, b) => (a.created_at === b.created_at ? (a.id < b.id ? 1 : -1) : a.created_at < b.created_at ? 1 : -1));
+    const start = cursor ? all.findIndex((row) => row.created_at < cursor.createdAt || (row.created_at === cursor.createdAt && row.id < cursor.id)) : 0;
+    rows = start < 0 ? [] : all.slice(start, start + limit + 1);
+    total = cursor ? null : all.length;
+  }
+
+  const more = rows.length > limit;
+  const page = more ? rows.slice(0, limit) : rows;
+  const last = page[page.length - 1];
+  const shipped = await shippedDates(db, page.map((row) => row.id));
+  return NextResponse.json({
+    orders: page.map((row) => ({ ...row, shipped_at: shipped.get(row.id) ?? null })),
+    next_cursor: more && last ? encodeOrderCursor({ createdAt: last.created_at, id: last.id }) : null,
+    total,
+  });
+}
 
 const ORDER_STATUSES = new Set([
   "new", "proof_pending", "proof_approved", "in_production", "shipped", "delivered", "cancelled", "refunded",
