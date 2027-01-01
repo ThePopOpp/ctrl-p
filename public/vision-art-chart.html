@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<script>try{var t=localStorage.getItem('cp-theme');if(t==='dark')document.documentElement.classList.add('dark');else if(t==='light')document.documentElement.classList.remove('dark');else if(window.matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.classList.add('dark');}catch(e){}</script>
+<title>Vision Art Chart Builder — ControlP.io</title>
+<meta name="description" content="Design a custom eye-chart art print with your state and cities, then choose the size, print material and frame." />
+<link rel="canonical" href="https://controlp.io/vision-art-chart.html" />
+<link rel="icon" type="image/png" href="/logos/favicon.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&family=Playfair+Display:wght@400;600;700&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/vision-art-chart/builder.css?v=20270101" />
+</head>
+<body>
+
+<div id="vac-app">
+  <div id="vac-app-loading">Loading the Vision Art Chart builder…</div>
+</div>
+
+<noscript>
+  <div class="vac-noscript">
+    <h1>Vision Art Chart builder</h1>
+    <p>The builder needs JavaScript. You can still order on the <a href="/shop/vision-art-chart">Vision Art Chart product page</a> or <a href="/contact?type=new_client">request a quote</a>.</p>
+  </div>
+</noscript>
+
+<!-- React 18 + htm (pinned). jsPDF loads on demand for PDF export. -->
+<script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/htm@3.1.1/dist/htm.umd.js"></script>
+
+<!-- Sizes, materials, frames and prices: browser copy of lib/products/vision-art-chart.ts -->
+<script src="/vision-art-chart/rules.js?v=20270101"></script>
+<!-- The builder -->
+<script src="/vision-art-chart/vision-chart.js?v=20270101" defer></script>
+</body>
+</html>

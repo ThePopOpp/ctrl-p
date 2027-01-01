@@ -25,7 +25,7 @@ const COMPANY_LINKS = [
 /** Shared marketing footer used across all public/frontend pages. */
 export function SiteFooter() {
   return (
-    <footer className="bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border-t border-zinc-200 dark:border-zinc-800 pt-16 pb-8">
+    <footer className="bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border-t border-zinc-200 dark:border-zinc-800 pt-16 pb-24">
       <div className="max-w-[1280px] mx-auto px-6">
         <div className="grid md:grid-cols-5 gap-8 pb-12 border-b border-zinc-200 dark:border-zinc-800">
           {/* Brand col */}

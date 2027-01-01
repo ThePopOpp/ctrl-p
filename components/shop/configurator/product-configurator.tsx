@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Clock, ExternalLink, Minus, Palette, Plus, Save, ShoppingCart, UserCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Clock, ExternalLink, LayoutGrid, Minus, Palette, Plus, Save, ShoppingCart, UserCheck } from "lucide-react";
 
 import { useCart, type CartArtworkRef } from "@/lib/cart/cart-context";
 import { cleanSizeQty, garmentSizes, quoteProductPrice, type PriceConfig, type PriceQuote, type RetailMatrix } from "@/lib/pricing/product-price";
-import { styleFrontArea, teeAreaLabel, teeLocationCenter } from "@/lib/products/apparel-photos";
+import { APPAREL_PHOTO_FRAMES, styleFrontArea, teeAreaLabel, teeLocationCenter } from "@/lib/products/apparel-photos";
 import { colorImage, colorLabel, colorsForStyle, resolveColor, type GarmentColor } from "@/lib/products/garment-colors";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -51,11 +51,31 @@ import {
   turnaroundOptions,
   uniq,
   wantsBackArtwork,
+  configuratorSteps,
+  frontPrintArea,
+  fullPrintMethod,
+  isFullPrint,
+  methodChoices,
+  pickAddon,
+  printMethodInfo,
+  printZone,
+  printZones,
+  resolveZoneConflicts,
+  resumeStep,
+  topUpSizes,
+  visionChartLink,
+  visionChartPrefill,
+  zoneConflicts,
   type ArtworkSide,
   type PrintAreaSurface,
+  type PrintZone,
   type ShippingChoice,
   type SpecSelection,
+  type StepId,
 } from "./options";
+import { PrintLocationsStep } from "./print-locations-step";
+import { PrintMethodPicker } from "./print-method-picker";
+import type { NumberedZone } from "./print-zones";
 import { Field, StepCard, StepSection, outlinePill, primaryPill } from "./step-shell";
 
 export type ConfiguratorProduct = {
@@ -91,12 +111,29 @@ export type ApparelPreview = {
   area: { w: number; h: number } | null;
   /** Where the area's center sits from the photo's print center, in inches (chest logos, bigger prints). */
   offset?: { x: number; y: number } | null;
+  /**
+   * Tees: the chosen print locations (numbered, in tee-photo px; see
+   * options.ts printZones) and the one being previewed (hovered / focused).
+   * showZones: draw them on the photo (the Print locations step).
+   */
+  zones?: NumberedZone[];
+  zonePreview?: PrintZone | null;
+  showZones?: boolean;
+  /** The shirt color (hex) and long sleeves, for the drawn back view. */
+  garmentHex?: string | null;
+  longSleeve?: boolean;
 };
 
 /** Business-card style quantity packs (retail pack totals from /api/products/options). */
 export type PackOption = { id: string; option_group: string; option_key: string; label: string; pack_total: number; sort_order: number };
 
-const TOTAL_STEPS = 3;
+/** Step titles (eyebrow) and the "Continue to …" button text. */
+const STEP_NAMES: Record<StepId, { eyebrow: string; next: string }> = {
+  options: { eyebrow: "Product options", next: "Product Options" },
+  locations: { eyebrow: "Print locations & extras", next: "Print Locations" },
+  delivery: { eyebrow: "Turnaround & shipping", next: "Turnaround & Shipping" },
+  artwork: { eyebrow: "Artwork", next: "Artwork" },
+};
 const COMMON_SIZES: [number, number][] = [[12, 18], [18, 24], [24, 36], [36, 48], [24, 72], [36, 72], [48, 96]];
 const triggerCls = "h-11 rounded-xl bg-background text-left [&>span]:truncate";
 const altCard = "group block w-full rounded-xl border p-3 text-left transition-colors hover:border-zinc-400 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:border-zinc-500 dark:hover:bg-zinc-900";
@@ -120,6 +157,8 @@ type Draft = {
   legacy: { size: string | null; material: string | null; finish: string | null; sides: string };
   color?: string | null;
   sizeQty?: Record<string, number> | null;
+  /** The step the draft was saved on (older drafts: none, start at the first). */
+  stepId?: StepId;
   savedAt: string;
 };
 const draftKey = (slug: string) => `ctrlp_product_draft:${slug}`;
@@ -174,7 +213,11 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
   const { addItem } = useCart();
   const saved = useMemo(() => readDraft(product.slug), [product.slug]);
 
-  const [step, setStep] = useState(1);
+  // The step shown; a draft resumes where it was saved (after signing in to upload, say).
+  const [stepId, setStepId] = useState<StepId>(saved?.stepId && saved.projectName?.trim() ? saved.stepId : "options");
+  // Print locations: the option being hovered / focused (previewed on the shirt) and a note after a full print removed zones.
+  const [hoverKey, setHoverKey] = useState<string | null>(null);
+  const [zoneNote, setZoneNote] = useState("");
   const [direction, setDirection] = useState<"forward" | "back">("forward");
   const [attempted, setAttempted] = useState(false);
 
@@ -207,6 +250,17 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
   useEffect(() => {
     sessionToken().then((t) => setSignedIn(!!t));
   }, []);
+
+  // Vision Art Chart: the builder links back with ?size=18x24&substrate=paper&frame=none&qty=1;
+  // start on that selection (after mount, so the server render matches).
+  useEffect(() => {
+    if (product.slug !== "vision-art-chart" || typeof window === "undefined") return;
+    const pre = visionChartPrefill(new URLSearchParams(window.location.search));
+    if (!pre) return;
+    if (pre.sel.size || pre.sel.stock) setSel((s) => ({ ...s, ...pre.sel }));
+    if (Object.keys(pre.addonSel).length) setAddonSel((a) => ({ ...a, ...pre.addonSel }));
+    if (pre.qty) setQtyInput(pre.qty);
+  }, [product.slug]);
 
   // ── Pricing state ──────────────────────────────────────────────────────
   const method = matrix.method;
@@ -259,8 +313,18 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
   const line = isMatrix ? activeLine(method, spec.lines, sizeMode ? Math.max(qty, limits.min) : qty, wIn, hIn) : undefined;
   const groups = addonGroups(line);
   const knownAddons = useMemo(() => addonIndex(matrix), [matrix]);
-  const chosen = selectedAddons(groups, addonSel, knownAddons);
+  // A full front / back print covers the other zones on its side: those count as None.
+  const rawChosen = selectedAddons(groups, addonSel, knownAddons);
+  const conflicts = zoneConflicts(groups, rawChosen);
+  const chosen = resolveZoneConflicts(groups, rawChosen);
   const { locations: locationGroups, extras: extraGroups } = splitLocationGroups(groups);
+  // Tees get a Print locations step (locations + extras); turnaround then joins shipping.
+  const steps = configuratorSteps(locationGroups.length > 0);
+  const hasLocStep = steps.includes("locations");
+  const step = resumeStep(steps, stepId);
+  const stepNo = steps.indexOf(step) + 1;
+  const nextStep = steps[stepNo] ?? null;
+  const prevStep = stepNo > 1 ? steps[stepNo - 2] : null;
   // Apparel print locations: the chosen front size and the other locations (back, sleeves…).
   const printAreas = chosenPrintAreas(chosen);
   const frontPrint = printAreas.find((p) => p.area.location === "front")?.area ?? null;
@@ -306,6 +370,10 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
     if (quote.ok && line?.turnaround.length && !turnarounds.length) {
       const cap = Math.max(...line.turnaround.map((t) => t.max_qty ?? Infinity));
       quote = { ok: false, error: `We can make up to ${cap.toLocaleString()} per set online. For more, add another set or contact us for a quote.` };
+    }
+    // Apparel under the print method's minimum (screen print: 24): say so plainly.
+    if (!quote.ok && sizeMode && sizeTotal < limits.min) {
+      quote = { ok: false, error: `${printMethodInfo(spec.resolved.colorspec).name} starts at ${limits.min} pieces. Add more, or choose full color.` };
     }
   }
   const subtotal = quote.ok ? quote.total : 0;
@@ -374,15 +442,32 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
   const frontArea = kind ? sideSize("front") : null;
   const previewPhoto = kind ? colorImage(garment, spec.resolved.stock) : null;
   const previewStyle = spec.resolved.stock ?? null;
-  const areaW = frontArea?.w ?? null;
-  const areaH = frontArea?.h ?? null;
-  const frontCenter = kind === "garment" && frontPrint ? teeLocationCenter(frontPrint) : null;
-  const offX = frontCenter?.x ?? 0;
-  const offY = frontCenter?.y ?? 0;
+  const frontCenter = kind === "garment" && frontPrint && !isFullPrint(frontPrint) ? teeLocationCenter(frontPrint) : null;
+  // A full front covers the shirt body: the artwork preview fills it.
+  const TEE = APPAREL_PHOTO_FRAMES.tee;
+  const fullFront = kind === "garment" && frontPrint && isFullPrint(frontPrint) ? printZone({ key: "front", area: frontPrint })?.rect ?? null : null;
+  const areaW = fullFront ? fullFront.w / TEE.ppi : frontArea?.w ?? null;
+  const areaH = fullFront ? fullFront.h / TEE.ppi : frontArea?.h ?? null;
+  const offX = fullFront ? (fullFront.x + fullFront.w / 2 - TEE.cx) / TEE.ppi : frontCenter?.x ?? 0;
+  const offY = fullFront ? (fullFront.y + fullFront.h / 2 - TEE.cy) / TEE.ppi : frontCenter?.y ?? 0;
+
+  // Tee print zones: every chosen location, numbered, and the one being hovered / focused.
+  const frontAreaChosen = frontPrintArea(chosen);
+  const zones: NumberedZone[] = kind === "garment" ? printZones(chosen).map((z, i) => ({ ...z, n: i + 1 })) : [];
+  const hoverAddon = hoverKey && step === "locations" ? groups.flatMap((g, i) => (conflicts.has(i) ? [] : g.options)).find((o) => o.key === hoverKey) ?? null : null;
+  const zonePreview = kind === "garment" && hoverAddon ? printZone(hoverAddon, frontAreaChosen) : null;
+  const showZones = kind === "garment" && step === "locations";
+  const zonesKey = JSON.stringify(zones);
+  const zonePreviewKey = JSON.stringify(zonePreview);
+  const garmentHex = garment?.hex ?? null;
+  const longSleeve = /long sleeve/i.test(spec.resolved.stock ?? "");
   useEffect(() => {
     if (!onPreview) return;
-    onPreview(kind ? { kind, style: previewStyle, photo: previewPhoto, artwork: frontArt, area: areaW && areaH ? { w: areaW, h: areaH } : null, offset: { x: offX, y: offY } } : null);
-  }, [onPreview, kind, previewStyle, previewPhoto, frontArt, areaW, areaH, offX, offY]);
+    onPreview(kind ? {
+      kind, style: previewStyle, photo: previewPhoto, artwork: frontArt, area: areaW && areaH ? { w: areaW, h: areaH } : null, offset: { x: offX, y: offY },
+      zones: JSON.parse(zonesKey) as NumberedZone[], zonePreview: JSON.parse(zonePreviewKey) as PrintZone | null, showZones, garmentHex, longSleeve,
+    } : null);
+  }, [onPreview, kind, previewStyle, previewPhoto, frontArt, areaW, areaH, offX, offY, zonesKey, zonePreviewKey, showZones, garmentHex, longSleeve]);
 
   async function handleFile(side: ArtworkSide, file: File) {
     const previewUrl = isPreviewable(file) ? URL.createObjectURL(file) : null;
@@ -457,17 +542,19 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
   ];
 
   // ── Actions ────────────────────────────────────────────────────────────
-  function go(to: number) {
-    setDirection(to > step ? "forward" : "back");
-    setStep(to);
+  function go(to: StepId) {
+    setDirection(steps.indexOf(to) > steps.indexOf(step) ? "forward" : "back");
+    setStepId(to);
     setAttempted(false);
+    setHoverKey(null);
+    setZoneNote("");
     if (typeof window !== "undefined") document.getElementById("product-configurator")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   function saveDraft(note = true) {
     const d: Draft = {
       v: 1, projectName, sel: spec.resolved, customW, customH, qty: freeQty, runQty: effRun, packId: pack?.id ?? null,
-      addonSel, turnaroundKey: turnaround?.key ?? null, shipping, legacy, color: garment?.name ?? null, sizeQty: sizeMode ? effSizeQty : null, savedAt: new Date().toISOString(),
+      addonSel, turnaroundKey: turnaround?.key ?? null, shipping, legacy, color: garment?.name ?? null, sizeQty: sizeMode ? effSizeQty : null, stepId: step, savedAt: new Date().toISOString(),
     };
     try {
       localStorage.setItem(draftKey(product.slug), JSON.stringify(d));
@@ -512,13 +599,60 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
     setUploadLater(false);
     setAltMode(null);
     setProjectName("");
-    go(1);
+    go("options");
   }
 
-  // The designer opens on this selection (size, material, sides, color, quantity, options).
-  const designerHref = product.slug === "vision-art-chart"
-    ? "https://controlp.io/vision-art-chart.html"
-    : designerLink(product.slug, isMatrix ? config : null, doubleSided);
+  // The designer opens on this selection (size, material, sides, color, quantity, options);
+  // screen print / vinyl also pass the number of ink colors (?colors) for its color check.
+  const inkColors = kind && isMatrix ? printMethodInfo(spec.resolved.colorspec).colors : null;
+  const designerHref = designerLink(product.slug, isMatrix ? config : null, doubleSided, inkColors);
+  // Vision Art Chart: its own step-by-step chart builder (public/vision-art-chart.html).
+  const isVisionChart = product.slug === "vision-art-chart";
+  const chartHref = visionChartLink(isMatrix ? config : { qty, size: legacySize });
+
+  /** Choose an add-on option; a full print deselects the zones it covers (and says so). */
+  function pickOption(group: string, key: string) {
+    const r = pickAddon(groups, addonSel, group, key, knownAddons);
+    setAddonSel(r.sel);
+    const names = r.removed.map((g) => g.toLowerCase());
+    setZoneNote(names.length ? `Removed ${names.join(" and ")}: the full print covers ${names.length === 1 ? "it" : "them"}.` : "");
+  }
+
+  // Tee print methods as cards (full color vs screen print by color count), priced at this quantity.
+  const methods = kind === "garment" && isMatrix && spec.colorspecs.length > 1 ? methodChoices(matrix, config, spec.colorspecs, qty) : [];
+  const chooseMethod = (cs: string) => setSel((s) => ({ ...s, colorspec: cs }));
+  const fullCs = hasLocStep ? fullPrintMethod(matrix.lines, spec.resolved.stock, spec.resolved.colorspec) : null;
+  const fullMethod = fullCs ? { name: printMethodInfo(fullCs).name, onSwitch: () => chooseMethod(fullCs) } : null;
+  const nextLabel = nextStep === "delivery" && !hasLocStep ? "Proceed to Shipping" : nextStep ? `Continue to ${STEP_NAMES[nextStep].next}` : "";
+
+  const turnaroundSection = turnarounds.length > 0 && (
+    <StepSection title="Turnaround Time" hint="Production time, before shipping">
+      <div role="radiogroup" aria-label="Turnaround time" className="grid gap-2 sm:grid-cols-2">
+        {turnarounds.map((t) => {
+          const active = turnaround?.key === t.key;
+          const base = quoteProductPrice(matrix, { ...config, turnaround: null });
+          const withT = quoteProductPrice(matrix, { ...config, turnaround: t.key });
+          const extra = base.ok && withT.ok ? Number((withT.total - base.total).toFixed(2)) : 0;
+          return (
+            <button key={t.key} type="button" role="radio" aria-checked={active} onClick={() => setTurnaroundKey(t.key)}
+              className={cn("flex items-start gap-3 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                active ? "border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900 dark:border-zinc-100 dark:bg-zinc-900 dark:ring-zinc-100" : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-700 dark:hover:border-zinc-500")}>
+              <span className={cn("mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border", active ? "border-zinc-900 dark:border-zinc-100" : "border-zinc-300 dark:border-zinc-600")}>
+                {active && <span className="h-2 w-2 rounded-full bg-zinc-900 dark:bg-zinc-100" />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold">{t.label}</span>
+                <span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                  <Clock className="h-3 w-3" />Ships by {dayFmt(addBusinessDays(new Date(), businessDays(t.label, 4)))}
+                </span>
+              </span>
+              <span className="text-xs font-medium tabular-nums">{extra > 0 ? `+${formatMoney(extra)}` : "Included"}</span>
+            </button>
+          );
+        })}
+      </div>
+    </StepSection>
+  );
 
   // ── Footer pieces ──────────────────────────────────────────────────────
   const priceBlock = (
@@ -569,19 +703,19 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
 
   return (
     <div id="product-configurator" className="scroll-mt-24">
-      {step === 1 && (
+      {step === "options" && (
         <StepCard
-          eyebrow="Product options"
+          eyebrow={STEP_NAMES.options.eyebrow}
           title={`Configure your ${product.name}`}
-          step={1}
-          total={TOTAL_STEPS}
+          step={stepNo}
+          total={steps.length}
           direction={direction}
           footer={
             <>
               <div className="flex items-center justify-between gap-4">
                 {priceBlock}
-                <button type="button" className={primaryPill} disabled={outOfStock} onClick={() => { setAttempted(true); if (step1Ok) go(2); }}>
-                  Proceed to Shipping<ArrowRight className="h-4 w-4" />
+                <button type="button" className={primaryPill} disabled={outOfStock} onClick={() => { setAttempted(true); if (step1Ok && nextStep) go(nextStep); }}>
+                  {nextLabel}<ArrowRight className="h-4 w-4" />
                 </button>
               </div>
               {outOfStock && <p className="mt-2 text-xs font-medium text-destructive">Currently out of stock.</p>}
@@ -675,7 +809,17 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
                   </div>
                 </Field>
               )}
-              {isMatrix && spec.colorspecs.length > 0 && (
+              {methods.length > 0 ? (
+                <Field label={labels.colorspec} className="sm:col-span-2">
+                  <PrintMethodPicker
+                    choices={methods}
+                    current={spec.resolved.colorspec}
+                    qty={qty}
+                    onChoose={chooseMethod}
+                    onTopUp={sizeMode ? (min) => setSizeQty(topUpSizes(effSizeQty, min, defaultSize)) : null}
+                  />
+                </Field>
+              ) : isMatrix && spec.colorspecs.length > 0 && (
                 <Field label={labels.colorspec} className="sm:col-span-2">
                   <Select value={spec.resolved.colorspec ?? ""} onValueChange={(v) => setSel((s) => ({ ...s, colorspec: v }))}>
                     <SelectTrigger className={triggerCls} aria-label={labels.colorspec}><SelectValue /></SelectTrigger>
@@ -840,57 +984,12 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
             )}
           </StepSection>
 
-          {locationGroups.length > 0 && (
-            <StepSection title="Print Locations" hint="Add as many as you like · priced per piece">
-              <div className="space-y-2">
-                {locationGroups.map(({ group: g, index: i }) => {
-                  const real = g.options.filter((o) => o.key !== NONE_KEY);
-                  const none = g.options.find((o) => o.key === NONE_KEY);
-                  const pick = (key: string) => setAddonSel((p) => ({ ...p, [g.group]: key }));
-                  if (real.length === 1 && none) {
-                    const o = real[0];
-                    const on = chosen[i].key === o.key;
-                    return (
-                      <label key={g.group} className={cn("flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition-colors",
-                        on ? "border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900 dark:border-zinc-100 dark:bg-zinc-900 dark:ring-zinc-100" : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-700")}>
-                        <Checkbox checked={on} onCheckedChange={(v) => pick(v === true ? o.key : NONE_KEY)} aria-label={g.group} />
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-semibold">{g.group}</span>
-                          <span className="block text-xs text-muted-foreground">{o.label}</span>
-                        </span>
-                        <span className="text-xs font-medium tabular-nums">{addonPriceLabel(o) || "Included"}</span>
-                      </label>
-                    );
-                  }
-                  return (
-                    <div key={g.group} className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
-                      <div className="mb-2 text-sm font-semibold">{g.group}</div>
-                      <div role="radiogroup" aria-label={g.group} className="grid gap-1.5 sm:grid-cols-2">
-                        {g.options.map((o) => {
-                          const on = chosen[i].key === o.key;
-                          return (
-                            <button key={o.key} type="button" role="radio" aria-checked={on} onClick={() => pick(o.key)}
-                              className={cn("flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors",
-                                on ? "border-zinc-900 bg-zinc-50 font-semibold ring-1 ring-zinc-900 dark:border-zinc-100 dark:bg-zinc-900 dark:ring-zinc-100" : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-700")}>
-                              <span>{o.key === NONE_KEY ? "None" : o.label}</span>
-                              <span className="shrink-0 tabular-nums text-muted-foreground">{o.key === NONE_KEY ? "" : addonPriceLabel(o) || "Included"}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </StepSection>
-          )}
-
-          {extraGroups.length > 0 && (
+          {!hasLocStep && extraGroups.length > 0 && (
             <StepSection title={labels.options}>
               <div className="grid gap-3 sm:grid-cols-2">
                 {extraGroups.map(({ group: g, index: i }) => (
                   <Field key={`${g.group}-${i}`} label={g.group}>
-                    <Select value={chosen[i].key} onValueChange={(v) => setAddonSel((p) => ({ ...p, [g.group]: v }))}>
+                    <Select value={chosen[i].key} onValueChange={(v) => pickOption(g.group, v)}>
                       <SelectTrigger className={triggerCls} aria-label={g.group}><SelectValue /></SelectTrigger>
                       <SelectContent className="max-h-80">
                         {g.options.map((o) => (
@@ -906,55 +1005,74 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
             </StepSection>
           )}
 
-          {turnarounds.length > 0 && (
-            <StepSection title="Turnaround Time" hint="Production time, before shipping">
-              <div role="radiogroup" aria-label="Turnaround time" className="grid gap-2 sm:grid-cols-2">
-                {turnarounds.map((t) => {
-                  const active = turnaround?.key === t.key;
-                  const base = quoteProductPrice(matrix, { ...config, turnaround: null });
-                  const withT = quoteProductPrice(matrix, { ...config, turnaround: t.key });
-                  const extra = base.ok && withT.ok ? Number((withT.total - base.total).toFixed(2)) : 0;
-                  return (
-                    <button key={t.key} type="button" role="radio" aria-checked={active} onClick={() => setTurnaroundKey(t.key)}
-                      className={cn("flex items-start gap-3 rounded-xl border p-3 text-left transition-colors",
-                        active ? "border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900 dark:border-zinc-100 dark:bg-zinc-900 dark:ring-zinc-100" : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-700 dark:hover:border-zinc-500")}>
-                      <span className={cn("mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border", active ? "border-zinc-900 dark:border-zinc-100" : "border-zinc-300 dark:border-zinc-600")}>
-                        {active && <span className="h-2 w-2 rounded-full bg-zinc-900 dark:bg-zinc-100" />}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold">{t.label}</span>
-                        <span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                          <Clock className="h-3 w-3" />Ships by {dayFmt(addBusinessDays(new Date(), businessDays(t.label, 4)))}
-                        </span>
-                      </span>
-                      <span className="text-xs font-medium tabular-nums">{extra > 0 ? `+${formatMoney(extra)}` : "Included"}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </StepSection>
-          )}
+          {!hasLocStep && turnaroundSection}
         </StepCard>
       )}
 
-      {step === 2 && (
+      {step === "locations" && (
         <StepCard
-          eyebrow="Sets & shipping"
-          title="How should we get it to you?"
-          description={`This order is 1 set of ${qty.toLocaleString()} ${qty === 1 ? "piece" : "pieces"}. Need different artwork per set? Add each set to your cart separately.`}
-          step={2}
-          total={TOTAL_STEPS}
+          eyebrow={STEP_NAMES.locations.eyebrow}
+          title="Where should we print?"
+          description="Pick as many spots as you like. Each one shows on the shirt at its real size."
+          step={stepNo}
+          total={steps.length}
           direction={direction}
           footer={
             <>
-              <div className="flex items-center justify-between gap-3">
-                <button type="button" className={outlinePill} onClick={() => go(1)}><ArrowLeft className="h-4 w-4" />Back</button>
-                <button type="button" className={primaryPill} onClick={() => go(3)}>Continue to Artwork<ArrowRight className="h-4 w-4" /></button>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                {priceBlock}
+                <div className="flex items-center gap-2">
+                  {prevStep && <button type="button" className={outlinePill} onClick={() => go(prevStep)}><ArrowLeft className="h-4 w-4" />Back</button>}
+                  <button type="button" className={primaryPill} onClick={() => { setAttempted(true); if (quote.ok && nextStep) go(nextStep); }}>
+                    Continue<ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
               {draftRow}
             </>
           }
         >
+          <PrintLocationsStep
+            chosen={chosen}
+            locationGroups={locationGroups}
+            extraGroups={extraGroups}
+            conflicts={conflicts}
+            zones={zones}
+            preview={zonePreview}
+            frontArea={frontAreaChosen}
+            onPick={pickOption}
+            note={zoneNote}
+            color={garment?.hex ?? null}
+            colorName={garment?.name ?? null}
+            long={longSleeve}
+            extrasTitle={labels.options}
+            onHover={setHoverKey}
+            fullMethod={fullMethod}
+          />
+        </StepCard>
+      )}
+
+      {step === "delivery" && (
+        <StepCard
+          eyebrow={hasLocStep ? STEP_NAMES.delivery.eyebrow : "Sets & shipping"}
+          title={hasLocStep ? "When and how should we deliver?" : "How should we get it to you?"}
+          description={`This order is 1 set of ${qty.toLocaleString()} ${qty === 1 ? "piece" : "pieces"}. Need different artwork per set? Add each set to your cart separately.`}
+          step={stepNo}
+          total={steps.length}
+          direction={direction}
+          footer={
+            <>
+              <div className="flex items-center justify-between gap-3">
+                {prevStep && <button type="button" className={outlinePill} onClick={() => go(prevStep)}><ArrowLeft className="h-4 w-4" />Back</button>}
+                <button type="button" className={primaryPill} onClick={() => { if (quote.ok && nextStep) go(nextStep); }}>{nextLabel}<ArrowRight className="h-4 w-4" /></button>
+              </div>
+              {!quote.ok && <p role="alert" className="mt-2 text-xs font-medium text-destructive">{quote.error}</p>}
+              {draftRow}
+            </>
+          }
+        >
+          {hasLocStep && turnaroundSection}
+
           <Field label="Shipping type">
             <Select value={ship.value} onValueChange={(v) => setShipping(v as ShippingChoice["value"])}>
               <SelectTrigger className={triggerCls} aria-label="Shipping type"><SelectValue /></SelectTrigger>
@@ -1001,18 +1119,18 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
         </StepCard>
       )}
 
-      {step === 3 && (
+      {step === "artwork" && (
         <StepCard
           eyebrow="Artwork"
           title="Upload Artwork"
           description={sides.length === 2 ? "This product prints on both sides — upload a front and a back." : "This product prints on one side — upload your front artwork."}
-          step={3}
-          total={TOTAL_STEPS}
+          step={stepNo}
+          total={steps.length}
           direction={direction}
           footer={
             <>
               <div className="flex items-center justify-between gap-3">
-                <button type="button" className={outlinePill} onClick={() => go(2)}><ArrowLeft className="h-4 w-4" />Back</button>
+                {prevStep && <button type="button" className={outlinePill} onClick={() => go(prevStep)}><ArrowLeft className="h-4 w-4" />Back</button>}
                 <div className="flex items-center gap-3">
                   <div className="hidden text-right sm:block">{priceBlock}</div>
                   <button type="button" className={primaryPill} disabled={outOfStock || !quote.ok || !step3Ok} onClick={() => { setAttempted(true); handleAddToCart(); }}>
@@ -1061,8 +1179,18 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
           </label>
 
           <StepSection title="Other ways to get artwork">
-            <div className={cn("grid gap-2", product.customizer_enabled ? "sm:grid-cols-2" : "")}>
-              {product.customizer_enabled && (
+            <div className={cn("grid gap-2", product.customizer_enabled || isVisionChart ? "sm:grid-cols-2" : "")}>
+              {isVisionChart ? (
+                <a href={chartHref} target="_blank" rel="noopener noreferrer" data-testid="vision-chart-builder"
+                  onClick={() => { setAltMode("design"); setUploadLater(false); }}
+                  className={cn(altCard, altMode === "design" ? altCardOn : altCardOff)}>
+                  <span className="flex items-center gap-2 text-sm font-semibold"><LayoutGrid className="h-4 w-4" />Vision Art Chart Builder</span>
+                  <span className="mt-1 block text-xs text-muted-foreground">Build your chart online with our step-by-step chart builder.</span>
+                  <span className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold underline-offset-2 group-hover:underline">
+                    <ExternalLink className="h-3.5 w-3.5" />Open the chart builder
+                  </span>
+                </a>
+              ) : product.customizer_enabled && (
                 <a href={designerHref} target="_blank" rel="noopener noreferrer"
                   onClick={() => { setAltMode("design"); setUploadLater(false); }}
                   className={cn(altCard, altMode === "design" ? altCardOn : altCardOff)}>

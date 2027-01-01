@@ -172,8 +172,9 @@
     overflow-y: auto;
     display: none;
     flex-direction: column;
-    /* Option 1: slide in from left */
-    transform: translateX(-102%);
+    /* Option 1: slide in from left (fully past the tool rail when closed: on a
+       390px phone -102% alone left the closed panel covering the rail) */
+    transform: translateX(calc(-100% - 64px));
     transition: transform .24s cubic-bezier(.4,0,.2,1);
   }
   #mobile-flyout.open { transform: translateX(0); }
@@ -330,7 +331,107 @@
     #dn-mob-tools-menu { display: block; }
     #dn-mob-tools-bd { display: block; }
     #dn-toolbar { justify-content: space-between !important; }
+    .tb-tour-label { display: none; }
+    /* The cart bar covers the bottom 60px: let the rail's last tools scroll above it. */
+    #dn-rail { padding-bottom: 66px !important; scroll-padding-bottom: 66px; }
   }
+
+  /* ─── Print-area guides: only while a layer is selected, the design is empty, or pinned ─── */
+  #card-svg .dz-area-guide { transition: opacity .15s; }
+  /* Dragging on the canvas (move, box-select) must not select the SVG text. */
+  .canvas-bg, #card-svg { -webkit-user-select:none; user-select:none; }
+  #card-svg:not(.dz-guides-on):not(.dz-guides-hint) .dz-area-guide { visibility: hidden; }
+  #card-svg.dz-guides-hint:not(.dz-guides-on) .dz-area-guide { opacity: .4; }
+  #dn-guides-toggle { position:absolute; right:18px; bottom:16px; z-index:12; display:flex; align-items:center; gap:6px; padding:6px 11px; border-radius:999px; border:1px solid #e4e4e7; background:rgba(255,255,255,.94); color:#52525b; font:600 11.5px/1 Inter,system-ui,sans-serif; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.08); }
+  #dn-guides-toggle:hover { color:#18181b; background:#fff; }
+  #dn-guides-toggle.on { background:#eff6ff; border-color:#93c5fd; color:#1d4ed8; }
+  #dn-ink-chip { position:absolute; left:16px; top:16px; z-index:12; padding:5px 11px; border-radius:999px; border:1px solid #bbf7d0; background:#f0fdf4; color:#166534; font:600 11.5px/1.2 Inter,system-ui,sans-serif; cursor:pointer; white-space:nowrap; }
+  #dn-ink-chip.bad { border-color:#fecaca; background:#fef2f2; color:#b91c1c; }
+  #dn-ink-chip[hidden], #dn-multi-chip[hidden] { display:none !important; }
+  #dn-multi-chip { position:absolute; left:50%; transform:translateX(-50%); top:60px; z-index:13; display:flex; align-items:center; gap:10px; padding:6px 6px 6px 14px; border-radius:999px; background:#18181b; color:#fff; font:600 12px/1 Inter,system-ui,sans-serif; box-shadow:0 6px 18px rgba(0,0,0,.2); white-space:nowrap; }
+  #dn-multi-chip button { border:none; border-radius:999px; background:#a3e635; color:#18181b; font:700 12px/1 Inter,system-ui,sans-serif; padding:6px 12px; cursor:pointer; }
+  @media (max-width: 1023px) {
+    #dn-guides-toggle { right:12px; bottom:74px; }
+    #dn-guides-toggle span { display:none; }
+    #dn-ink-chip { left:50%; top:60px; transform:translateX(-50%); }
+    #dn-multi-chip { top:100px; }
+  }
+
+  /* ─── Layers panel ─── */
+  .dl-panel, .dh-panel { display:flex; flex-direction:column; flex-shrink:0; }
+  .dl-panel > *, .dh-panel > * { flex-shrink:0; }
+  .dl-head { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:10px 12px 8px; border-bottom:1px solid #f0f0f0; }
+  .dl-title { font-size:10px; font-weight:700; color:#a1a1aa; text-transform:uppercase; letter-spacing:.05em; }
+  .dl-count { font-size:11px; color:#a1a1aa; }
+  .dl-head-actions { margin-left:auto; display:flex; gap:4px; flex-wrap:wrap; }
+  .dl-chip { padding:4px 8px; border:1px solid #e4e4e7; border-radius:999px; background:#fff; color:#3f3f46; font-size:11px; font-weight:600; cursor:pointer; }
+  .dl-chip:hover:not(:disabled) { background:#f4f4f5; }
+  .dl-chip:disabled { opacity:.45; cursor:default; }
+  .dl-chip.on { background:#18181b; border-color:#18181b; color:#fff; }
+  .dl-list { max-height:min(44vh, 330px); overflow-y:auto; border-bottom:1px solid #e4e4e7; }
+  .dl-row { display:flex; align-items:center; gap:7px; padding:4px 8px 4px 4px; min-height:38px; border-bottom:1px solid #f4f4f5; cursor:pointer; user-select:none; position:relative; }
+  .dl-row:hover { background:#fafafa; }
+  .dl-row.sel { background:#eff6ff; box-shadow:inset 3px 0 0 #2563eb; }
+  .dl-row.hid .dl-thumb, .dl-row.hid .dl-name { opacity:.4; }
+  .dl-row.hid .dl-name { text-decoration:line-through; text-decoration-color:#d4d4d8; }
+  .dl-row.dl-dragging { opacity:.55; }
+  .dl-row.dl-drop-above::before, .dl-row.dl-drop-below::after { content:''; position:absolute; left:6px; right:6px; height:2px; background:#2563eb; border-radius:2px; }
+  .dl-row.dl-drop-above::before { top:-1px; }
+  .dl-row.dl-drop-below::after { bottom:-1px; }
+  .dl-grip { display:flex; align-items:center; justify-content:center; width:18px; height:30px; color:#c4c4c8; cursor:grab; touch-action:none; flex-shrink:0; }
+  .dl-grip:hover { color:#52525b; }
+  .dl-thumb { width:30px; height:30px; flex-shrink:0; border-radius:5px; border:1px solid #e4e4e7; display:flex; align-items:center; justify-content:center; color:#71717a; overflow:hidden; background:#fff repeating-conic-gradient(#f4f4f5 0% 25%, #fff 0% 50%) 0 0/8px 8px; }
+  .dl-name { flex:1; min-width:0; font-size:12.5px; color:#18181b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dl-ic { display:flex; align-items:center; justify-content:center; width:28px; height:28px; border:none; border-radius:6px; background:none; color:#a1a1aa; cursor:pointer; flex-shrink:0; }
+  .dl-ic:hover { background:#f4f4f5; color:#18181b; }
+  .dl-ic.on { color:#18181b; }
+  .dl-row.dl-base { cursor:default; opacity:.5; padding-left:26px; }
+  .dl-row.dl-base:hover { background:none; }
+  .dl-props { padding:0; }
+  .dl-sec { padding:10px 12px 14px; }
+  .dl-sec-h { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12.5px; font-weight:700; color:#18181b; margin-bottom:8px; }
+  .dl-sel-h { padding:10px 12px 0; margin-bottom:6px; }
+  .dl-sel-h span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dl-sel-h span:last-child { font-weight:600; color:#a1a1aa; font-size:11px; flex-shrink:0; }
+  .dl-link { border:none; background:none; color:#2563eb; font-size:11.5px; font-weight:600; cursor:pointer; padding:2px 4px; }
+  .dl-field { display:flex; justify-content:space-between; align-items:center; font-size:10px; font-weight:700; color:#a1a1aa; text-transform:uppercase; letter-spacing:.05em; margin:8px 0 3px; }
+  .dl-field b { font-size:11px; color:#18181b; letter-spacing:0; }
+  .dl-range { width:100%; accent-color:#18181b; }
+  .dl-sub { font-size:10px; font-weight:700; color:#a1a1aa; text-transform:uppercase; letter-spacing:.05em; margin:12px 0 6px; }
+  .dl-grid6 { display:grid; grid-template-columns:repeat(6,1fr); gap:4px; }
+  .dl-grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin-top:6px; }
+  .dl-grid2 { display:grid; grid-template-columns:1fr 1fr; gap:5px; }
+  .dl-grid4 { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; }
+  .dl-btn { padding:6px 4px; border:1px solid #e4e4e7; border-radius:6px; background:#fff; color:#18181b; font-size:11px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:4px; }
+  .dl-btn:hover:not(:disabled) { background:#f4f4f5; }
+  .dl-btn:disabled { opacity:.4; cursor:default; }
+  .dl-btn.dl-ico { padding:6px 2px; color:#52525b; }
+  .dl-btn.dl-danger { color:#dc2626; }
+  .dl-btn.dl-danger:hover { background:#fef2f2; }
+  .dl-note { font-size:11px; color:#71717a; line-height:1.45; padding:8px 12px; }
+  .dl-hidden-note { padding:6px 12px; background:#fafafa; border-bottom:1px solid #f0f0f0; }
+  .dl-empty { padding:16px 14px; font-size:12px; color:#71717a; line-height:1.5; }
+  .dl-empty span { display:block; margin-top:6px; color:#a1a1aa; font-size:11.5px; }
+  .dl-ink { margin:8px 10px; padding:8px 10px; border-radius:8px; border:1px solid #bbf7d0; background:#f0fdf4; color:#166534; font-size:11.5px; line-height:1.4; }
+  .dl-ink.bad { border-color:#fecaca; background:#fef2f2; color:#991b1b; }
+  .dl-ink-top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:3px; }
+  .dl-ink-sw { display:flex; gap:3px; }
+  .dl-ink-sw i { width:12px; height:12px; border-radius:3px; border:1px solid rgba(0,0,0,.15); display:block; }
+
+  /* ─── History panel ─── */
+  .dh-intro { padding:8px 12px; font-size:11.5px; color:#71717a; line-height:1.45; border-bottom:1px solid #f0f0f0; }
+  .dh-list { padding:4px 0; }
+  .dh-row { display:flex; align-items:center; gap:10px; width:100%; padding:7px 12px; border:none; border-bottom:1px solid #f4f4f5; background:none; text-align:left; cursor:pointer; font:inherit; }
+  .dh-row:hover { background:#fafafa; }
+  .dh-row.cur { background:#f7fee7; box-shadow:inset 3px 0 0 #65a30d; cursor:default; }
+  .dh-row.fut .dh-label, .dh-row.fut .dh-thumb { opacity:.5; }
+  .dh-thumb { width:40px; height:40px; flex-shrink:0; border-radius:6px; border:1px solid #e4e4e7; background:#fff; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  .dh-thumb svg { width:100%; height:100%; display:block; }
+  .dh-thumb svg[width="16"] { width:16px; height:16px; }
+  .dh-txt { display:flex; flex-direction:column; min-width:0; gap:2px; }
+  .dh-label { font-size:12.5px; font-weight:600; color:#18181b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dh-meta { font-size:11px; color:#a1a1aa; }
+  .dh-row.cur .dh-meta { color:#4d7c0f; font-weight:600; }
 </style>
 </head>
 <body>
@@ -403,13 +504,14 @@
     </button>
   </div>
   <div style="display:flex;align-items:center;gap:4px;">
+    <button id="tb-tour-btn" onclick="window.dnStartTour && dnStartTour(true)" class="tb-btn" title="Take the tour" aria-label="Take the tour"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span class="tb-tour-label">Take the tour</span></button>
     <button id="btn-ruler" onclick="toggleRuler()" class="tb-btn tb-mob-hide"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.3 8.7l-8.6 8.6a1 1 0 01-1.4 0l-5.6-5.6a1 1 0 010-1.4l8.6-8.6a1 1 0 011.4 0l5.6 5.6a1 1 0 010 1.4z"/><path d="M7.5 12.5l1.4 1.4M10.5 9.5l1.4 1.4M13.5 6.5l1.4 1.4"/></svg>Ruler</button>
     <div style="position:relative;" class="tb-mob-hide">
       <button id="btn-zoom" onclick="window.innerWidth<1024?dnToggleZoomControl():toggleZoomMenu()" class="tb-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.6569 16.6569L20.9998 20.9998M19 11C19 15.4183 15.4183 19 11 19C6.58172 19 3 15.4183 3 11C3 6.58172 6.58172 3 11 3C15.4183 3 19 6.58172 19 11Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Zoom</button>
     </div>
     <button class="tb-btn tb-mob-hide" onclick="showSpecs()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>Info</button>
-    <button class="tb-btn tb-mob-hide" onclick="openMockupPanel()" title="See your design photographed on the real product"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>Mockup</button>
-    <button onclick="handleDone()" class="tb-mob-hide" style="display:flex;align-items:center;gap:6px;padding:6px 14px;border-radius:6px;font-size:12.5px;font-weight:600;background:#16a34a;color:white;border:none;cursor:pointer;margin-left:6px;">
+    <button id="tb-mockup-btn" class="tb-btn tb-mob-hide" onclick="openMockupPanel()" title="See your design photographed on the real product"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>Mockup</button>
+    <button id="tb-done-btn" onclick="handleDone()" class="tb-mob-hide" style="display:flex;align-items:center;gap:6px;padding:6px 14px;border-radius:6px;font-size:12.5px;font-weight:600;background:#16a34a;color:white;border:none;cursor:pointer;margin-left:6px;">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9.71429 17L4 10.8889" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       Done <span id="price-badge" style="font-size:11px;font-weight:600;background:rgba(255,255,255,0.2);padding:2px 7px;border-radius:99px;margin-left:2px;">$59.00</span>
     </button>
@@ -423,9 +525,9 @@
 <div style="display:flex;height:calc(100vh - 96px);">
 
   <!-- TOOL RAIL -->
-  <div style="width:56px;background:white;border-right:1px solid #e4e4e7;display:flex;flex-direction:column;align-items:center;padding:6px 4px;gap:2px;flex-shrink:0;overflow-y:auto;" class="thin-scroll">
-    <button onclick="setTool('swap')" id="tool-swap" class="tool-btn active">
-      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Swap Product
+  <div id="dn-rail" style="width:56px;background:white;border-right:1px solid #e4e4e7;display:flex;flex-direction:column;align-items:center;padding:6px 4px;gap:2px;flex-shrink:0;overflow-y:auto;" class="thin-scroll">
+    <button onclick="setTool('swap')" id="tool-swap" class="tool-btn active" title="Products: choose the product and its options" aria-label="Products">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Products
     </button>
     <button onclick="setTool('image')" id="tool-image" class="tool-btn">
       <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>Add Image
@@ -457,11 +559,14 @@
     <button onclick="setTool('qr')" id="tool-qr" class="tool-btn" title="Add a QR code">
       <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2"/></svg>QR Code
     </button>
-    <button onclick="setTool('layers')" id="tool-layers" class="tool-btn">
-      <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>Manage Layers
+    <button onclick="setTool('layers')" id="tool-layers" class="tool-btn" title="Layers: show, hide, lock, reorder and select several" aria-label="Layers">
+      <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>Layers
     </button>
-    <button onclick="setTool('saved')" id="tool-saved" class="tool-btn">
-      <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>My Designs
+    <button onclick="setTool('history')" id="tool-history" class="tool-btn" title="History: go back to an earlier point in this session" aria-label="History">
+      <svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><polyline points="3 3.5 3.5 8 8 7.5"/><polyline points="12 7.5 12 12 15 14"/></svg>History
+    </button>
+    <button onclick="setTool('saved')" id="tool-saved" class="tool-btn" title="Designs: save this design and open your saved and AI designs" aria-label="Designs">
+      <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>Designs
     </button>
     <!-- Mobile-only product section shortcuts -->
     <div class="mb-sec-divider"></div>
@@ -1855,6 +1960,9 @@ function buildCanvas() {
   if (rulerVisible) setTimeout(drawRulers, 30);
   // Garment / bottle shading and full-print mask, and the "on other products" column (designer/product-previews.js).
   if (typeof ppAfterBuildCanvas === 'function') ppAfterBuildCanvas();
+  dnMarkAreaGuides();
+  dnSyncAreaGuides();
+  dnUpdateInkChip();
 }
 
 function reattachPreservedLayers(preservedLayers = layers) {
@@ -3264,35 +3372,52 @@ function escAttr(value) {
 
 function renderLayers() {
   const baseRow = `
-    <div class="layer-row" style="opacity:.45;">
+    <div class="dl-row dl-base">
       <div style="width:15px;height:15px;border-radius:3px;flex-shrink:0;background:#dde3ea;border:1px solid #c5cdd6;"></div>
-      <span style="flex:1;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#52525b;">Base ${{ wa:'print', bn:'banner', rs:'sign', af:'insert', fl:'flag' }[currentProduct] || 'card'}</span>
+      <span style="flex:1;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#52525b;">Base ${{ wa:'print', bn:'banner', rs:'sign', af:'insert', fl:'flag', hat:'hat', po:'poster', bb:'bottle' }[currentProduct] || (isGeneric(currentProduct) ? 'product' : 'card')}</span>
       <button class="l-btn"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11.99V11.9999M10 11.99V11.9999M14 11.99V11.9999M18 11.99V11.9999M17.2 18H6.8C5.11984 18 4.27976 18 3.63803 17.673C3.07354 17.3854 2.6146 16.9265 2.32698 16.362C2 15.7202 2 14.8802 2 13.2L2 10.8C2 9.11984 2 8.27976 2.32698 7.63803C2.6146 7.07354 3.07354 6.6146 3.63803 6.32698C4.27976 6 5.11984 6 6.8 6L17.2 6C18.8802 6 19.7202 6 20.362 6.32698C20.9265 6.6146 21.3854 7.07354 21.673 7.63803C22 8.27976 22 9.11984 22 10.8V13.2C22 14.8802 22 15.7202 21.673 16.362C21.3854 16.9265 20.9265 17.3854 20.362 17.673C19.7202 18 18.8802 18 17.2 18Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>`;
+  const sel = dnSelLayers();
+  const multi = sel.length > 1;
+  const hiddenCount = layers.filter(l => l.visible === false).length;
+  const rows = layers.map((l, i) => {
+    const on = sel.includes(l);
+    const hidden = l.visible === false;
+    const nm = escAttr(l.name || 'layer');
+    return `<div class="dl-row${on ? ' sel' : ''}${hidden ? ' hid' : ''}" data-li="${i}" role="option" aria-selected="${on}" onclick="dnLayerRowClick(event, ${i})">
+      <span class="dl-grip" title="Drag to reorder" onpointerdown="dnRowDragStart(event, ${i})" onclick="event.stopPropagation()">${DL_ICON.grip}</span>
+      <span class="dl-thumb">${dnLayerThumb(l)}</span>
+      <span class="dl-name">${escapeHtml(l.name || 'Layer')}</span>
+      <button type="button" class="dl-ic${l.locked ? ' on' : ''}" title="${l.locked ? 'Unlock' : 'Lock'} layer" aria-label="${l.locked ? 'Unlock' : 'Lock'} ${nm}" aria-pressed="${!!l.locked}" onclick="event.stopPropagation();dnToggleLockAt(${i})">${l.locked ? DL_ICON.lock : DL_ICON.unlock}</button>
+      <button type="button" class="dl-ic${hidden ? ' on' : ''}" title="${hidden ? 'Show' : 'Hide'} layer" aria-label="${hidden ? 'Show' : 'Hide'} ${nm}" aria-pressed="${hidden}" onclick="event.stopPropagation();toggleVis(${i})">${hidden ? DL_ICON.eyeOff : DL_ICON.eye}</button>
+    </div>`;
+  }).join('');
+  const props = multi ? dnMultiPropsHtml(sel)
+    : sel.length && sel[0].el ? dnLayerPropsHtml(sel[0], layers.indexOf(sel[0]))
+    : layers.length ? `<div class="dl-empty">Select a layer on the canvas or in the list to edit it.<span>Shift- or Ctrl-click (or tap “Select several”) to pick more than one. Drag on an empty part of the canvas to box-select.</span></div>` : '';
   return `
-    <div style="border-bottom:1px solid #f0f0f0;flex-shrink:0;">
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 12px 6px;">
-        <span style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;">Layers</span>
-        <span style="font-size:11px;color:#a1a1aa;">${layers.length} layer${layers.length!==1?'s':''}</span>
+    <div class="dl-panel">
+      <div class="dl-head">
+        <span class="dl-title">Layers</span>
+        <span class="dl-count">${layers.length} layer${layers.length !== 1 ? 's' : ''}</span>
+        <div class="dl-head-actions">
+          <button type="button" class="dl-chip${dnMultiMode ? ' on' : ''}" aria-pressed="${dnMultiMode}" onclick="dnSetMultiMode(!dnMultiMode)" title="Tap layers on the canvas or in this list to select several (or Shift/Ctrl-click)">Select several</button>
+          <button type="button" class="dl-chip" onclick="dnShowAllLayers(true)" ${hiddenCount ? '' : 'disabled'}>Show all</button>
+          <button type="button" class="dl-chip" onclick="dnShowAllLayers(false)" ${layers.length && hiddenCount < layers.length ? '' : 'disabled'}>Hide all</button>
+        </div>
       </div>
-      ${selLayer >= 0 ? `
-      <div style="display:flex;align-items:center;gap:3px;padding:0 10px 8px;">
-        <button title="Align Left" onclick="alignLayer('left')" style="flex:1;padding:5px 2px;border:1px solid #e4e4e7;border-radius:5px;background:white;cursor:pointer;display:flex;align-items:center;justify-content:center;" onmouseover="this.style.background='#f4f4f5'" onmouseout="this.style.background='white'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="2" stroke-linecap="round"><path d="M3 5v14M7 12H21"/></svg></button>
-        <button title="Center Horizontal" onclick="alignLayer('cx')" style="flex:1;padding:5px 2px;border:1px solid #e4e4e7;border-radius:5px;background:white;cursor:pointer;display:flex;align-items:center;justify-content:center;" onmouseover="this.style.background='#f4f4f5'" onmouseout="this.style.background='white'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="2" stroke-linecap="round"><path d="M12 3v18M5 12H19"/></svg></button>
-        <button title="Align Right" onclick="alignLayer('right')" style="flex:1;padding:5px 2px;border:1px solid #e4e4e7;border-radius:5px;background:white;cursor:pointer;display:flex;align-items:center;justify-content:center;" onmouseover="this.style.background='#f4f4f5'" onmouseout="this.style.background='white'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="2" stroke-linecap="round"><path d="M21 5v14M3 12H17"/></svg></button>
-        <button title="Align Top" onclick="alignLayer('top')" style="flex:1;padding:5px 2px;border:1px solid #e4e4e7;border-radius:5px;background:white;cursor:pointer;display:flex;align-items:center;justify-content:center;" onmouseover="this.style.background='#f4f4f5'" onmouseout="this.style.background='white'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="2" stroke-linecap="round"><path d="M5 3h14M12 7V21"/></svg></button>
-        <button title="Center Vertical" onclick="alignLayer('cy')" style="flex:1;padding:5px 2px;border:1px solid #e4e4e7;border-radius:5px;background:white;cursor:pointer;display:flex;align-items:center;justify-content:center;" onmouseover="this.style.background='#f4f4f5'" onmouseout="this.style.background='white'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 3v18"/></svg></button>
-        <button title="Align Bottom" onclick="alignLayer('bottom')" style="flex:1;padding:5px 2px;border:1px solid #e4e4e7;border-radius:5px;background:white;cursor:pointer;display:flex;align-items:center;justify-content:center;" onmouseover="this.style.background='#f4f4f5'" onmouseout="this.style.background='white'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="2" stroke-linecap="round"><path d="M5 21h14M12 3V17"/></svg></button>
-        <button title="Duplicate (Ctrl+D)" onclick="duplicateLayer()" style="flex:1;padding:5px 2px;border:1px solid #e4e4e7;border-radius:5px;background:white;cursor:pointer;display:flex;align-items:center;justify-content:center;" onmouseover="this.style.background='#f4f4f5'" onmouseout="this.style.background='white'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg></button>
+      ${dnInkStatusHtml()}
+      <div class="dl-list thin-scroll" role="listbox" aria-label="Layers, top first" aria-multiselectable="true">
+        ${layers.length ? rows : `<div style="padding:20px 16px;text-align:center;font-size:12px;color:#a1a1aa;">No layers yet.<br>Add text or designs to start.</div>`}
+        ${baseRow}
       </div>
-      <div style="padding:0 10px 8px;">
-        <button type="button" onclick="dnEditLayerWithAi()" style="width:100%;padding:6px 8px;border:1px solid #ede9fe;border-radius:6px;background:#faf9ff;color:#6d28d9;font-size:11.5px;font-weight:600;cursor:pointer;">✨ Edit this layer with AI</button>
-      </div>` : ''}
-    </div>
-    <div style="flex:1;overflow-y:auto;" class="thin-scroll">
-      ${layers.length === 0
-        ? `<div style="padding:24px 16px;text-align:center;font-size:12px;color:#a1a1aa;">No layers yet.<br>Add text or designs to start.</div>`
-        : layers.map((l,i) => {
+      ${hiddenCount ? `<div class="dl-note dl-hidden-note">Hidden layers aren't printed. Show them again to include them.</div>` : ''}
+      <div class="dl-props">${props}</div>
+    </div>`;
+}
+
+/** The selected layer's settings (below the list). */
+function dnLayerPropsHtml(l, i) {
           const isSelected = selLayer === i && l.el;
           const scalePct = Math.round(Math.sqrt((l.scaleX ?? l.scale ?? 1) * (l.scaleY ?? l.scale ?? 1)) * 100);
           const canColor = isSelected && (l.type === 'shape' || l.type === 'text');
@@ -3461,23 +3586,20 @@ function renderLayers() {
               </div>
             </div>` : '';
           return `
-          <div>
-            <div class="layer-row${selLayer===i?' selected':''}" onclick="selectLayer(${i})">
-              <div style="width:15px;height:15px;border-radius:3px;flex-shrink:0;background:${l.color};border:1px solid rgba(0,0,0,.1);"></div>
-              <span style="flex:1;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${l.name}${l.el?' · '+scalePct+'%':''}</span>
-              ${l.locked?'<span title="Locked" style="font-size:11px;color:#71717a;">Lock</span>':''}
-              <button class="l-btn" title="Move layer up" ${i===0?'disabled':''} onclick="event.stopPropagation();moveLayer(${i}, -1)"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button>
-              <button class="l-btn" title="Move layer down" ${i===layers.length-1?'disabled':''} onclick="event.stopPropagation();moveLayer(${i}, 1)"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/></svg></button>
-              <button class="l-btn" onclick="event.stopPropagation();toggleVis(${i})"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${l.visible?'<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>':'<path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>'}</svg></button>
-              <button class="l-btn del" onclick="event.stopPropagation();deleteLayer(${i})"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg></button>
+            <div class="dl-sel-h dl-sec-h"><span>${escapeHtml(l.name || 'Layer')}</span><span>${l.locked ? 'Locked · ' : ''}${scalePct}%</span></div>
+            <div class="dl-grid4" style="padding:0 12px 8px;">
+              <button type="button" class="dl-btn" title="Bring forward" onclick="moveLayer(${i}, -1)" ${i === 0 ? 'disabled' : ''}>↑ Forward</button>
+              <button type="button" class="dl-btn" title="Send backward" onclick="moveLayer(${i}, 1)" ${i === layers.length - 1 ? 'disabled' : ''}>↓ Back</button>
+              <button type="button" class="dl-btn" title="Duplicate (Ctrl+D)" onclick="duplicateLayer()">Duplicate</button>
+              <button type="button" class="dl-btn dl-danger" title="Delete (Del)" onclick="deleteLayer(${i})">Delete</button>
             </div>
-            ${objectControls}
-          </div>`;
-        }).join('') + baseRow}
-    </div>`;
+            <div style="padding:0 12px 10px;">
+              <button type="button" onclick="dnEditLayerWithAi()" style="width:100%;padding:6px 8px;border:1px solid #ede9fe;border-radius:6px;background:#faf9ff;color:#6d28d9;font-size:11.5px;font-weight:600;cursor:pointer;">✨ Edit this layer with AI</button>
+            </div>
+            ${objectControls}`;
 }
 
-/** Category slug → heading for "My Designs". */
+/** Category slug → heading for "Designs". */
 function mdCategoryLabel(slug) {
   if (!slug) return 'Other';
   return String(slug).replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
@@ -3512,7 +3634,7 @@ function renderMyAiDesigns() {
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${groups.get(key).map(tile).join('')}</div>`).join('')}`;
 }
 
-/** Put an earlier AI design on the canvas from My Designs (it becomes a version in AI Design). */
+/** Put an earlier AI design on the canvas from Designs (it becomes a version in AI Design). */
 async function mdUseAiDesign(id) {
   await ai2UsePast(id);
   dnToast('Added to your design. Open AI Design to adjust it.', 'success');
@@ -3604,7 +3726,7 @@ function applyLayerTransform(layer) {
   } else {
     layer.el.setAttribute('opacity', String(layer.opacity ?? 1));
   }
-  updateSelectionBox();
+  if (!dnBatchTransform) updateSelectionBox();
 }
 
 function hideProductPlaceholder() {
@@ -3618,6 +3740,9 @@ function registerLayerElement(layer, index = 0) {
   if (!layer || !layer.el) return;
   layer.el.classList.add('design-object');
   layer.el.dataset.layerIndex = String(index);
+  // A unique id: the Layers list shows each layer with an SVG <use> of it.
+  const id = layer.el.id;
+  if (!id || (layer.el.isConnected && document.querySelectorAll(`[id="${CSS.escape(id)}"]`).length > 1)) layer.el.id = `dnl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   layer.el.addEventListener('pointerdown', startObjectDrag);
 }
 
@@ -3636,6 +3761,7 @@ function ensureSelectionOverlay() {
   overlay.setAttribute('id', 'designer-selection-overlay');
   overlay.style.pointerEvents = 'none';
   overlay.innerHTML = `
+    <g id="designer-multi-outlines"></g>
     <rect id="designer-selection-rect" fill="none" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="4 3"/>
     ${['nw','n','ne','e','se','s','sw','w'].map(h=>`<rect data-handle="${h}" class="designer-handle" width="10" height="10" rx="2" fill="white" stroke="#2563eb" stroke-width="1.5"/>`).join('')}
     <line id="designer-rotate-line" stroke="#2563eb" stroke-width="1.5"/>
@@ -3654,6 +3780,7 @@ function ensureSelectionOverlay() {
   overlay.querySelectorAll('.designer-handle').forEach(handle => handle.addEventListener('pointerdown', startResizeDrag));
   overlay.querySelector('#designer-rotate-handle').addEventListener('pointerdown', startRotateDrag);
   overlay.querySelector('#designer-move-chip').addEventListener('pointerdown', e => {
+    if (dnIsMulti()) { e.preventDefault(); e.stopPropagation(); dnStartGroupDrag(e, 'gmove'); return; }
     const layer = layers[selLayer];
     if (layer?.el) startObjectDrag({ currentTarget: layer.el, clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() });
   });
@@ -3662,12 +3789,15 @@ function ensureSelectionOverlay() {
 
 function updateSelectionBox() {
   const overlay = ensureSelectionOverlay();
-  const layer = layers[selLayer];
-  if (!overlay || !layer || !layer.el || layer.visible === false) {
+  const all = dnSelLayers();
+  const list = all.filter(l => l.el && l.visible !== false);
+  const multi = all.length > 1;
+  if (!overlay || !list.length) {
     if (overlay) overlay.setAttribute('display', 'none');
+    dnSyncAreaGuides();
     return;
   }
-  const b = getLayerBounds(layer);
+  const b = multi ? dnUnionBounds(list) : getLayerBounds(list[0]);
   overlay.setAttribute('display', 'block');
   overlay.querySelector('#designer-selection-rect').setAttribute('x', b.x);
   overlay.querySelector('#designer-selection-rect').setAttribute('y', b.y);
@@ -3682,7 +3812,11 @@ function updateSelectionBox() {
     const [x,y] = positions[handle.dataset.handle];
     handle.setAttribute('x', x);
     handle.setAttribute('y', y);
+    // Several layers scale together from the corners only (keeps their proportions).
+    handle.setAttribute('display', multi && handle.dataset.handle.length === 1 ? 'none' : 'inline');
   });
+  const outlines = overlay.querySelector('#designer-multi-outlines');
+  if (outlines) outlines.innerHTML = multi ? list.map(l => { const r = getLayerBounds(l); return `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="none" stroke="#60a5fa" stroke-width="1" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>`; }).join('') : '';
   overlay.querySelector('#designer-rotate-line').setAttribute('x1', b.x + b.w / 2);
   overlay.querySelector('#designer-rotate-line').setAttribute('y1', b.y - 5);
   overlay.querySelector('#designer-rotate-line').setAttribute('x2', b.x + b.w / 2);
@@ -3701,13 +3835,16 @@ function updateSelectionBox() {
   overlay.querySelector('#designer-size-tag').setAttribute('height', 13);
   overlay.querySelector('#designer-size-text').setAttribute('x', b.x + b.w / 2);
   overlay.querySelector('#designer-size-text').setAttribute('y', b.y - 8);
-  overlay.querySelector('#designer-size-text').textContent = `${Math.round(b.w)} x ${Math.round(b.h)}`;
+  overlay.querySelector('#designer-size-text').textContent = multi ? `${all.length} layers` : `${Math.round(b.w)} x ${Math.round(b.h)}`;
+  dnSyncAreaGuides();
 }
 
 function selectLayer(index, showPanel = true) {
+  selGroup = [];
   selLayer = index;
   updateSelectionBox();
   if (showPanel) setTool('layers');
+  else dnRefreshLayersPanel();
 }
 
 let objectDrag = null;
@@ -3715,19 +3852,38 @@ let objectDrag = null;
 function startObjectDrag(e) {
   const index = parseInt(e.currentTarget.dataset.layerIndex, 10);
   if (Number.isNaN(index) || !layers[index]) return;
-  if (layers[index].locked) { selectLayer(index, true); return; }
+  const layer = layers[index];
+  const cur = dnSelLayers();
+  const inSel = cur.includes(layer);
+  // Shift / Ctrl / Cmd-click (or "Select several") adds or removes a layer.
+  if (e.shiftKey || e.ctrlKey || e.metaKey || (dnMultiMode && !inSel)) {
+    e.preventDefault();
+    e.stopPropagation();
+    dnToggleSelect(index);
+    return;
+  }
+  // A layer that is part of several selected ones: drag them all.
+  if (inSel && cur.length > 1) {
+    e.preventDefault();
+    e.stopPropagation();
+    dnStartGroupDrag(e, 'gmove', dnMultiMode ? { toggleOff: layer } : { clickSelect: layer });
+    return;
+  }
+  if (layer.locked) { selectLayer(index, true); return; }
   e.preventDefault();
   e.stopPropagation();
   selectLayer(index, false);
   const p = svgPointFromClient(e.clientX, e.clientY);
   beginHistoryAction();
-  objectDrag = { mode: 'move', layer: layers[index], start: p, x: layers[index].x, y: layers[index].y };
+  objectDrag = { mode: 'move', layer, start: p, x: layer.x, y: layer.y, cx0: e.clientX, cy0: e.clientY, moved: false, tap: true };
   e.currentTarget.setPointerCapture(e.pointerId);
   window.addEventListener('pointermove', handleObjectDrag);
   window.addEventListener('pointerup', endObjectDrag, { once: true });
+  dnSyncAreaGuides();
 }
 
 function startResizeDrag(e) {
+  if (dnIsMulti()) { e.preventDefault(); e.stopPropagation(); dnStartGroupDrag(e, 'gscale'); return; }
   const layer = layers[selLayer];
   if (!layer || layer.locked) return;
   e.preventDefault();
@@ -3738,6 +3894,7 @@ function startResizeDrag(e) {
     mode: 'resize',
     layer,
     start: p,
+    cx0: e.clientX, cy0: e.clientY, moved: false,
     handle: e.currentTarget.dataset.handle || 'se',
     scaleX: layer.scaleX ?? layer.scale ?? 1,
     scaleY: layer.scaleY ?? layer.scale ?? 1
@@ -3748,6 +3905,7 @@ function startResizeDrag(e) {
 }
 
 function startRotateDrag(e) {
+  if (dnIsMulti()) { e.preventDefault(); e.stopPropagation(); dnStartGroupDrag(e, 'grotate'); return; }
   const layer = layers[selLayer];
   if (!layer || layer.locked) return;
   e.preventDefault();
@@ -3757,6 +3915,7 @@ function startRotateDrag(e) {
   objectDrag = {
     mode: 'rotate',
     layer,
+    cx0: e.clientX, cy0: e.clientY, moved: false,
     startAngle: Math.atan2(p.y - layer.y, p.x - layer.x) * 180 / Math.PI,
     rotation: Number(layer.rotation || 0)
   };
@@ -3767,7 +3926,13 @@ function startRotateDrag(e) {
 
 function handleObjectDrag(e) {
   if (!objectDrag) return;
+  // Ignore the small wobble of a click or tap.
+  if (!objectDrag.moved) {
+    if (Math.hypot(e.clientX - (objectDrag.cx0 ?? e.clientX), e.clientY - (objectDrag.cy0 ?? e.clientY)) < 3) return;
+    objectDrag.moved = true;
+  }
   const p = svgPointFromClient(e.clientX, e.clientY);
+  if (objectDrag.group) { dnGroupDragMove(p); dnQueueLayersRefresh(); return; }
   const layer = objectDrag.layer;
   if (objectDrag.mode === 'move') {
     layer.x = objectDrag.x + (p.x - objectDrag.start.x);
@@ -3790,20 +3955,611 @@ function handleObjectDrag(e) {
     layer.rotation = objectDrag.rotation + (angle - objectDrag.startAngle);
   }
   applyLayerTransform(layer);
-  if (currentTool === 'layers') renderLayerPanelOnly();
+  dnQueueLayersRefresh();
+}
+
+let dnLayersRefreshRaf = 0;
+function dnQueueLayersRefresh() {
+  if (currentTool !== 'layers' || dnLayersRefreshRaf) return;
+  dnLayersRefreshRaf = requestAnimationFrame(() => { dnLayersRefreshRaf = 0; if (window.innerWidth >= 1024) dnRefreshLayersPanel(); });
 }
 
 function endObjectDrag() {
+  const d = objectDrag;
   objectDrag = null;
   window.removeEventListener('pointermove', handleObjectDrag);
-  commitHistoryAction();
+  if (d && d.moved) {
+    commitHistoryAction(dnDragLabel(d));
+  } else {
+    historyStart = null; // a click, not a change: no history step
+    if (d?.toggleOff) { const next = dnSelLayers().filter(l => l !== d.toggleOff); dnSetSelection(next, next[0]); }
+    else if (d?.clickSelect && layers.includes(d.clickSelect)) selectLayer(layers.indexOf(d.clickSelect), false);
+  }
   updateSelectionBox();
-  if (currentTool === 'layers') setTool('layers');
+  // Phones: a tap on a layer opens its settings (when Layers is the open tool); a drag doesn't.
+  if (currentTool === 'layers') {
+    if (window.innerWidth < 1024) { if (d && !d.moved && !d.group) setTool('layers'); }
+    else dnRefreshLayersPanel();
+  }
 }
 
 function renderLayerPanelOnly() {
   const panel = document.getElementById('tool-panel');
   if (panel && currentTool === 'layers') panel.innerHTML = renderLayers();
+}
+
+// ─── Selection: one layer or several ────────────────────────────────────────
+// selLayer is the main selected layer (index). selGroup holds the layer
+// objects when more than one is selected (Shift / Ctrl / Cmd-click, a drag
+// box on the canvas, Ctrl+A or "Select several"); group moves, scales and
+// rotates act on all of them and are one undo step each.
+function dnSelLayers() {
+  if (selGroup.length > 1) {
+    const live = selGroup.filter(l => layers.includes(l));
+    if (live.length > 1) return live;
+  }
+  const l = layers[selLayer];
+  return l ? [l] : [];
+}
+function dnIsMulti() { return dnSelLayers().length > 1; }
+function dnSetSelection(list, primary) {
+  list = [...new Set(list || [])].filter(l => layers.includes(l));
+  list.sort((a, b) => layers.indexOf(a) - layers.indexOf(b));
+  selGroup = list.length > 1 ? list : [];
+  const p = primary && list.includes(primary) ? primary : list[0];
+  selLayer = p ? layers.indexOf(p) : -1;
+  updateSelectionBox();
+  dnRefreshLayersPanel();
+}
+function dnToggleSelect(index) {
+  const l = layers[index];
+  if (!l) return;
+  const cur = dnSelLayers();
+  if (cur.includes(l)) { const next = cur.filter(x => x !== l); dnSetSelection(next, next[next.length - 1]); }
+  else dnSetSelection([...cur, l], l);
+}
+function dnRangeSelect(index) {
+  const from = selLayer >= 0 ? selLayer : index;
+  const [lo, hi] = from < index ? [from, index] : [index, from];
+  dnSetSelection(layers.slice(lo, hi + 1), layers[index]);
+}
+function dnSelectAll() {
+  const list = layers.filter(l => l.el && l.visible !== false);
+  if (list.length) dnSetSelection(list, layers[selLayer] || list[0]);
+}
+function dnSetMultiMode(on) {
+  dnMultiMode = !!on;
+  let chip = document.getElementById('dn-multi-chip');
+  if (dnMultiMode && !chip) {
+    chip = document.createElement('div');
+    chip.id = 'dn-multi-chip';
+    chip.innerHTML = '<span>Tap layers to select several</span><button type="button" onclick="dnSetMultiMode(false)">Done</button>';
+    document.querySelector('.canvas-bg')?.appendChild(chip);
+  }
+  if (chip) chip.hidden = !dnMultiMode;
+  dnRefreshLayersPanel();
+}
+function dnUnionBounds(list) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  list.forEach(l => { const b = getLayerBounds(l); x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); });
+  return Number.isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 0, h: 0 };
+}
+/** Re-render the Layers panel if it is showing (phones: only when its flyout is open). */
+function dnRefreshLayersPanel() {
+  if (currentTool !== 'layers') return;
+  if (window.innerWidth < 1024) {
+    if (document.getElementById('mobile-flyout')?.classList.contains('open') && typeof openMobileFlyout === 'function') openMobileFlyout(renderLayers());
+    return;
+  }
+  const panel = document.getElementById('tool-panel');
+  if (!panel) return;
+  const list = panel.querySelector('.dl-list');
+  const keep = list ? list.scrollTop : 0;
+  panel.innerHTML = renderLayers();
+  const next = panel.querySelector('.dl-list');
+  if (next) next.scrollTop = keep;
+}
+
+/** A layer's name for history entries: "Headline". */
+function dnLayerName(l) {
+  const n = String(l?.name || (l?.type === 'text' ? 'Text' : l?.type === 'image' ? 'Image' : 'Layer')).replace(/\s+/g, ' ').trim();
+  return n.length > 24 ? n.slice(0, 23) + '…' : n;
+}
+function dnQuote(s, max = 22) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  return `“${t.length > max ? t.slice(0, max - 1) + '…' : t}”`;
+}
+function dnLayersLabel(list) { return list.length === 1 ? dnLayerName(list[0]) : `${list.length} layers`; }
+
+// ─── Group drag (move / scale / rotate several layers together) ─────────────
+function dnStartGroupDrag(e, mode, extra = {}) {
+  const all = dnSelLayers();
+  const list = all.filter(l => !l.locked && l.el);
+  if (!list.length) return;
+  const p = svgPointFromClient(e.clientX, e.clientY);
+  const b = dnUnionBounds(all.filter(l => l.el && l.visible !== false));
+  const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+  beginHistoryAction();
+  objectDrag = {
+    mode, group: list, start: p, c, cx0: e.clientX, cy0: e.clientY, moved: false,
+    d0: Math.max(2, Math.hypot(p.x - c.x, p.y - c.y)),
+    a0: Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI,
+    items: list.map(l => ({ l, x: l.x, y: l.y, sx: l.scaleX ?? l.scale ?? 1, sy: l.scaleY ?? l.scale ?? 1, r: Number(l.rotation || 0) })),
+    ...extra
+  };
+  try { e.currentTarget?.setPointerCapture?.(e.pointerId); } catch {}
+  window.addEventListener('pointermove', handleObjectDrag);
+  window.addEventListener('pointerup', endObjectDrag, { once: true });
+  dnSyncAreaGuides();
+}
+function dnGroupDragMove(p) {
+  const d = objectDrag;
+  if (d.mode === 'gmove') {
+    const dx = p.x - d.start.x, dy = p.y - d.start.y;
+    d.items.forEach(it => { it.l.x = it.x + dx; it.l.y = it.y + dy; });
+  } else if (d.mode === 'gscale') {
+    const f = Math.max(0.05, Math.min(20, Math.hypot(p.x - d.c.x, p.y - d.c.y) / d.d0));
+    dnGroupApplyScale(d, f);
+  } else if (d.mode === 'grotate') {
+    const da = Math.atan2(p.y - d.c.y, p.x - d.c.x) * 180 / Math.PI - d.a0;
+    dnGroupApplyRotate(d, da);
+  }
+  dnApplyMany(d.items.map(it => it.l));
+}
+function dnGroupApplyScale(base, f) {
+  base.items.forEach(it => {
+    it.l.x = base.c.x + (it.x - base.c.x) * f;
+    it.l.y = base.c.y + (it.y - base.c.y) * f;
+    it.l.scaleX = Math.max(0.02, Math.min(20, it.sx * f));
+    it.l.scaleY = Math.max(0.02, Math.min(20, it.sy * f));
+    it.l.scale = Math.sqrt(Math.abs(it.l.scaleX * it.l.scaleY));
+  });
+}
+function dnGroupApplyRotate(base, deg) {
+  const a = deg * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
+  base.items.forEach(it => {
+    const dx = it.x - base.c.x, dy = it.y - base.c.y;
+    it.l.x = base.c.x + dx * cos - dy * sin;
+    it.l.y = base.c.y + dx * sin + dy * cos;
+    it.l.rotation = Math.round((it.r + deg) * 10) / 10;
+  });
+}
+/** Apply several layers' transforms, redrawing the selection box once. */
+function dnApplyMany(list) {
+  dnBatchTransform = true;
+  try { list.forEach(l => applyLayerTransform(l)); } finally { dnBatchTransform = false; }
+  updateSelectionBox();
+}
+function dnDragLabel(d) {
+  if (d.group) return `${{ gmove: 'Moved', gscale: 'Scaled', grotate: 'Rotated' }[d.mode]} ${dnLayersLabel(d.group)}`;
+  return `${{ move: 'Moved', resize: 'Resized', rotate: 'Rotated' }[d.mode] || 'Changed'} ${dnLayerName(d.layer)}`;
+}
+
+// ─── Drag-select box on the empty canvas ────────────────────────────────────
+function dnCanvasBackgroundDown(e) {
+  if (e.button) return;
+  const svg = document.getElementById('card-svg');
+  if (!svg) return;
+  const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+  const canBox = e.pointerType !== 'touch' || dnMultiMode;
+  const start = svgPointFromClient(e.clientX, e.clientY);
+  const sx = e.clientX, sy = e.clientY;
+  const before = additive ? dnSelLayers() : [];
+  let rect = null, moved = false;
+  try { window.getSelection()?.removeAllRanges(); } catch {}
+  const box = (p) => ({ x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) });
+  const move = ev => {
+    if (!canBox || !start) return;
+    if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+    moved = true;
+    const b = box(svgPointFromClient(ev.clientX, ev.clientY));
+    if (!rect) {
+      rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rect.id = 'dn-marquee';
+      rect.setAttribute('fill', 'rgba(37,99,235,.08)');
+      rect.setAttribute('stroke', '#2563eb');
+      rect.setAttribute('stroke-width', '1');
+      rect.setAttribute('vector-effect', 'non-scaling-stroke');
+      rect.setAttribute('pointer-events', 'none');
+      svg.appendChild(rect);
+    }
+    rect.setAttribute('x', b.x); rect.setAttribute('y', b.y); rect.setAttribute('width', b.w); rect.setAttribute('height', b.h);
+  };
+  const up = ev => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    if (rect) rect.remove();
+    if (moved && canBox && start) {
+      const b = box(svgPointFromClient(ev.clientX, ev.clientY));
+      const hits = layers.filter(l => {
+        if (!l.el || l.visible === false) return false;
+        const r = getLayerBounds(l);
+        return r.x < b.x + b.w && r.x + r.w > b.x && r.y < b.y + b.h && r.y + r.h > b.y;
+      });
+      if (hits.length || !additive) dnSetSelection([...before, ...hits], hits[0] || before[0]);
+      return;
+    }
+    if (!additive) selectLayer(-1, false);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+
+// ─── Print-area guides ──────────────────────────────────────────────────────
+// The dashed print-area / bleed / safe outlines only show while a layer is
+// selected or being dragged, while the design is still empty, or when the
+// customer pins them with the "Print areas" button; otherwise the canvas shows
+// just the product with the design on it. Hovering the design (mouse) shows a
+// faint hint.
+let dnGuidesPinned = (() => { try { return localStorage.getItem('dn-show-print-areas') === '1'; } catch { return false; } })();
+let dnGuideHover = false;
+function dnMarkAreaGuides() {
+  const svg = document.getElementById('card-svg');
+  if (!svg) return;
+  const design = svg.querySelector('#canvas-design');
+  svg.querySelectorAll('[stroke-dasharray], [fill="#ffd7d7"], #selection-group').forEach(el => {
+    if (design && design.contains(el)) return;
+    if (el.closest('#designer-selection-overlay') || el.id === 'dn-marquee') return;
+    el.classList.add('dz-area-guide');
+  });
+}
+function dnSyncAreaGuides() {
+  const svg = document.getElementById('card-svg');
+  if (svg) {
+    const on = dnGuidesPinned || !!objectDrag || dnSelLayers().some(l => l.el && l.visible !== false) || !layers.some(l => l.el);
+    svg.classList.toggle('dz-guides-on', on);
+    svg.classList.toggle('dz-guides-hint', !on && dnGuideHover);
+  }
+  let btn = document.getElementById('dn-guides-toggle');
+  if (!btn) {
+    const host = document.querySelector('.canvas-bg');
+    if (!host) return;
+    btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'dn-guides-toggle';
+    btn.title = 'Always show the print area outlines';
+    btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 3"/></svg><span>Print areas</span>';
+    btn.onclick = dnToggleGuides;
+    host.appendChild(btn);
+  }
+  btn.classList.toggle('on', dnGuidesPinned);
+  btn.setAttribute('aria-pressed', String(dnGuidesPinned));
+}
+function dnToggleGuides() {
+  dnGuidesPinned = !dnGuidesPinned;
+  try { localStorage.setItem('dn-show-print-areas', dnGuidesPinned ? '1' : ''); } catch {}
+  dnSyncAreaGuides();
+}
+
+// ─── Several layers: shared settings ────────────────────────────────────────
+let dnGroupBase = null; // the selection as it was when a group slider started
+function dnGroupBaseStart() {
+  const all = dnSelLayers();
+  const list = all.filter(l => !l.locked && l.el);
+  const b = dnUnionBounds(all.filter(l => l.el && l.visible !== false));
+  dnGroupBase = { list, c: { x: b.x + b.w / 2, y: b.y + b.h / 2 }, items: list.map(l => ({ l, x: l.x, y: l.y, sx: l.scaleX ?? l.scale ?? 1, sy: l.scaleY ?? l.scale ?? 1, r: Number(l.rotation || 0) })) };
+}
+function dnGroupBaseEnd() { dnGroupBase = null; dnRefreshLayersPanel(); }
+function dnGroupScaleTo(pct) {
+  if (!dnGroupBase) dnGroupBaseStart();
+  if (!dnGroupBase.list.length) return;
+  saveHistory(`Scaled ${dnLayersLabel(dnGroupBase.list)}`, 'gscale');
+  dnGroupApplyScale(dnGroupBase, Math.max(0.05, Number(pct) / 100));
+  dnApplyMany(dnGroupBase.list);
+  const out = document.getElementById('dl-g-scale'); if (out) out.textContent = Math.round(pct) + '%';
+}
+function dnGroupRotateTo(deg) {
+  if (!dnGroupBase) dnGroupBaseStart();
+  if (!dnGroupBase.list.length) return;
+  saveHistory(`Rotated ${dnLayersLabel(dnGroupBase.list)}`, 'grotate');
+  dnGroupApplyRotate(dnGroupBase, Number(deg) || 0);
+  dnApplyMany(dnGroupBase.list);
+  const out = document.getElementById('dl-g-rot'); if (out) out.textContent = Math.round(deg) + '°';
+}
+function dnGroupOpacity(v) {
+  const list = dnSelLayers().filter(l => !l.locked && l.el);
+  if (!list.length) return;
+  saveHistory(`Changed opacity of ${dnLayersLabel(list)}`, 'gopacity');
+  const o = Math.max(0, Math.min(1, Number(v)));
+  list.forEach(l => {
+    if (l.patternKind) { l.patternOutlineOpacity = o; l.patternFillOpacity = o; }
+    l.opacity = o;
+  });
+  dnApplyMany(list);
+  const out = document.getElementById('dl-g-op'); if (out) out.textContent = Math.round(o * 100) + '%';
+}
+/** Align the selected layers to each other (several) or to the print area (one). */
+function dnGroupAlign(mode) {
+  const all = dnSelLayers();
+  const list = all.filter(l => !l.locked && l.el);
+  if (!list.length) return;
+  saveHistory(`Aligned ${dnLayersLabel(list)}`);
+  let box;
+  if (all.length > 1) box = dnUnionBounds(all.filter(l => l.el && l.visible !== false));
+  else { const a = getPrintAreaBounds(); box = { x: a.ax, y: a.ay, w: a.aw, h: a.ah }; }
+  list.forEach(l => {
+    const b = getLayerBounds(l);
+    if (mode === 'left') l.x = box.x + b.w / 2;
+    if (mode === 'center') l.x = box.x + box.w / 2;
+    if (mode === 'right') l.x = box.x + box.w - b.w / 2;
+    if (mode === 'top') l.y = box.y + b.h / 2;
+    if (mode === 'middle') l.y = box.y + box.h / 2;
+    if (mode === 'bottom') l.y = box.y + box.h - b.h / 2;
+  });
+  dnApplyMany(list);
+  dnRefreshLayersPanel();
+}
+/** Center the whole selection on the print area, keeping the layers' spacing. */
+function dnGroupCenterOnArea() {
+  const all = dnSelLayers();
+  const list = all.filter(l => !l.locked && l.el);
+  if (!list.length) return;
+  saveHistory(`Centered ${dnLayersLabel(list)}`);
+  const a = getPrintAreaBounds();
+  const b = dnUnionBounds(all.filter(l => l.el && l.visible !== false));
+  const dx = a.ax + a.aw / 2 - (b.x + b.w / 2), dy = a.ay + a.ah / 2 - (b.y + b.h / 2);
+  list.forEach(l => { l.x += dx; l.y += dy; });
+  dnApplyMany(list);
+}
+/** Even gaps between the selected layers, left to right (h) or top to bottom (v). */
+function dnGroupDistribute(axis) {
+  const list = dnSelLayers().filter(l => l.el && l.visible !== false);
+  if (list.length < 3) { dnToast('Select three or more layers to space them evenly.', 'info', 2200); return; }
+  saveHistory(`Spaced ${list.length} layers evenly`);
+  const h = axis === 'h';
+  const items = list.map(l => ({ l, b: getLayerBounds(l) })).sort((p, q) => h ? p.b.x - q.b.x : p.b.y - q.b.y);
+  const first = items[0].b, last = items[items.length - 1].b;
+  const span = h ? (last.x + last.w) - first.x : (last.y + last.h) - first.y;
+  const size = items.reduce((s, it) => s + (h ? it.b.w : it.b.h), 0);
+  const gap = (span - size) / (items.length - 1);
+  let pos = h ? first.x : first.y;
+  items.forEach(it => {
+    if (!it.l.locked) { if (h) it.l.x = pos + it.b.w / 2; else it.l.y = pos + it.b.h / 2; }
+    pos += (h ? it.b.w : it.b.h) + gap;
+  });
+  dnApplyMany(list);
+}
+/** Move the selected layers one step up (dir -1, toward the front) or down together. */
+function dnGroupArrange(dir) {
+  const sel = new Set(dnSelLayers());
+  if (!sel.size) return;
+  const next = [...layers];
+  if (dir < 0) { for (let i = 1; i < next.length; i++) if (sel.has(next[i]) && !sel.has(next[i - 1])) [next[i - 1], next[i]] = [next[i], next[i - 1]]; }
+  else { for (let i = next.length - 2; i >= 0; i--) if (sel.has(next[i]) && !sel.has(next[i + 1])) [next[i + 1], next[i]] = [next[i], next[i + 1]]; }
+  if (next.every((l, i) => l === layers[i])) return;
+  saveHistory(`Moved ${dnLayersLabel([...sel])} ${dir < 0 ? 'forward' : 'backward'}`);
+  const primary = layers[selLayer];
+  layers = next;
+  selLayer = primary ? layers.indexOf(primary) : -1;
+  syncLayerStack();
+  dnRefreshLayersPanel();
+}
+function dnSetLayersVisible(list, visible, label) {
+  if (!list.length) return;
+  saveHistory(label);
+  list.forEach(l => { l.visible = visible; if (l.el) l.el.style.display = visible ? '' : 'none'; });
+  updateSelectionBox();
+  dnRefreshLayersPanel();
+}
+function dnGroupToggleVis() {
+  const list = dnSelLayers();
+  const show = list.every(l => l.visible !== false) ? false : true;
+  dnSetLayersVisible(list, show, `${show ? 'Showed' : 'Hid'} ${dnLayersLabel(list)}`);
+}
+function dnShowAllLayers(show) {
+  const list = layers.filter(l => (l.visible !== false) !== show);
+  if (!list.length) return;
+  dnSetLayersVisible(list, show, show ? 'Showed all layers' : 'Hid all layers');
+}
+function dnGroupToggleLock() {
+  const list = dnSelLayers();
+  if (!list.length) return;
+  const lock = !list.every(l => l.locked);
+  saveHistory(`${lock ? 'Locked' : 'Unlocked'} ${dnLayersLabel(list)}`);
+  list.forEach(l => { l.locked = lock; });
+  updateSelectionBox();
+  dnRefreshLayersPanel();
+}
+function dnToggleLockAt(i) {
+  const l = layers[i];
+  if (!l) return;
+  saveHistory(`${l.locked ? 'Unlocked' : 'Locked'} ${dnLayerName(l)}`);
+  l.locked = !l.locked;
+  updateSelectionBox();
+  dnRefreshLayersPanel();
+}
+function dnDeleteSelected() {
+  const list = dnSelLayers();
+  if (!list.length) return;
+  if (list.length === 1) { deleteLayer(layers.indexOf(list[0])); return; }
+  saveHistory(`Deleted ${list.length} layers`);
+  list.forEach(l => { try { l.el?.remove(); } catch {} });
+  layers = layers.filter(l => !list.includes(l));
+  selGroup = [];
+  selLayer = -1;
+  refreshLayerIndexes();
+  if (!layers.length) { const sg = document.getElementById('selection-group'); if (sg) sg.setAttribute('opacity', '0'); }
+  updateSelectionBox();
+  dnRefreshLayersPanel();
+}
+function dnDuplicateSelected() {
+  const list = dnSelLayers();
+  if (!list.length) return;
+  dnPasteSnapshots(list.map(layerToSnapshot), `Duplicated ${dnLayersLabel(list)}`);
+}
+function dnNudgeSelected(dx, dy) {
+  const list = dnSelLayers().filter(l => !l.locked && l.el);
+  if (!list.length) return;
+  saveHistory(`Nudged ${dnLayersLabel(list)}`, 'nudge:' + list.map(l => l.el?.id).join(','));
+  list.forEach(l => { l.x += dx; l.y += dy; });
+  dnApplyMany(list);
+}
+
+/** Copy a layer's markup with fresh ids (so a copy's arch path / pattern doesn't point at the original's). */
+function dnReIdSnapshot(snap) {
+  const tag = Math.random().toString(36).slice(2, 7);
+  const ids = new Set();
+  String(snap.html).replace(/\sid="([^"]+)"/g, (m, id) => { ids.add(id); return m; });
+  let html = snap.html;
+  const meta = JSON.parse(JSON.stringify(snap.meta));
+  if (ids.size) {
+    const map = (id) => ids.has(id) ? `${id}-c${tag}` : id;
+    html = html.replace(/(\sid=")([^"]+)"/g, (m, a, id) => `${a}${map(id)}"`)
+      .replace(/url\(#([^)]+)\)/g, (m, id) => `url(#${map(id)})`)
+      .replace(/(href=")#([^"]+)"/g, (m, a, id) => `${a}#${map(id)}"`);
+    if (meta.pathId) meta.pathId = map(meta.pathId);
+  }
+  return { meta, html };
+}
+/** Put copies of layer snapshots (top first) on top of the design and select them. */
+function dnPasteSnapshots(snaps, label, offset = true) {
+  const g = document.getElementById('canvas-design');
+  if (!g || !snaps?.length) return [];
+  saveHistory(label || (snaps.length > 1 ? `Pasted ${snaps.length} layers` : `Pasted ${dnLayerName(snaps[0].meta)}`));
+  const added = [];
+  snaps.forEach(s => {
+    const { meta, html } = dnReIdSnapshot(s);
+    const wrap = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    wrap.innerHTML = html;
+    const el = wrap.firstElementChild;
+    if (!el) return;
+    el.removeAttribute('id');
+    g.appendChild(el);
+    if (offset) { meta.x = (meta.x || 0) + 10; meta.y = (meta.y || 0) + 10; }
+    meta.name = String(meta.name || 'Layer').replace(/ copy\d*$/, '') + ' copy';
+    const layer = { ...meta, el };
+    added.push(layer);
+  });
+  layers = [...added, ...layers];
+  added.forEach((l, i) => registerLayerElement(l, i));
+  refreshLayerIndexes();
+  syncLayerStack();
+  dnBatchTransform = true;
+  try { added.forEach(l => applyLayerTransform(l)); } finally { dnBatchTransform = false; }
+  dnSetSelection(added, added[0]);
+  return added;
+}
+
+// ─── Layers panel rows ──────────────────────────────────────────────────────
+const DL_ICON = {
+  grip: '<svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor" aria-hidden="true"><circle cx="3" cy="3" r="1.2"/><circle cx="7" cy="3" r="1.2"/><circle cx="3" cy="7" r="1.2"/><circle cx="7" cy="7" r="1.2"/><circle cx="3" cy="11" r="1.2"/><circle cx="7" cy="11" r="1.2"/></svg>',
+  eye: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>',
+  lock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>',
+  unlock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 017.9-1"/></svg>',
+  text: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>',
+  image: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+  shape: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="9" height="9" rx="1"/><circle cx="17.5" cy="6.5" r="4.5"/><polygon points="2 22 11 22 6.5 15"/><rect x="13" y="13" width="9" height="9" rx="1"/></svg>',
+};
+/** A small live preview of the layer (an SVG <use> of the canvas element), or its type icon. */
+function dnLayerThumb(l) {
+  if (l.el && l.el.id && l.visible !== false && l.el.isConnected) {
+    const b = getLayerBounds(l);
+    const s = Math.max(b.w, b.h, 1) * 1.1;
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    return `<svg viewBox="${cx - s / 2} ${cy - s / 2} ${s} ${s}" width="28" height="28" aria-hidden="true" style="display:block;overflow:hidden;"><use href="#${escAttr(l.el.id)}"/></svg>`;
+  }
+  return l.type === 'text' ? DL_ICON.text : l.type === 'image' ? DL_ICON.image : DL_ICON.shape;
+}
+function dnLayerRowClick(e, i) {
+  if (e.shiftKey) { dnRangeSelect(i); return; }
+  if (e.ctrlKey || e.metaKey || dnMultiMode) { dnToggleSelect(i); return; }
+  selectLayer(i);
+}
+
+// Drag a row's grip to change the stacking order (mouse and touch).
+let dlRowDrag = null;
+function dnRowDragStart(e, i) {
+  e.preventDefault();
+  e.stopPropagation();
+  const list = e.currentTarget.closest('.dl-list');
+  const row = e.currentTarget.closest('.dl-row');
+  if (!list || !row) return;
+  dlRowDrag = { from: i, ins: i, list, row };
+  row.classList.add('dl-dragging');
+  try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+  window.addEventListener('pointermove', dnRowDragMove);
+  window.addEventListener('pointerup', dnRowDragEnd, { once: true });
+  window.addEventListener('pointercancel', dnRowDragEnd, { once: true });
+}
+function dnRowDragMove(e) {
+  const d = dlRowDrag;
+  if (!d) return;
+  const rows = [...d.list.querySelectorAll('.dl-row[data-li]')];
+  let ins = rows.length;
+  for (let k = 0; k < rows.length; k++) {
+    const r = rows[k].getBoundingClientRect();
+    if (e.clientY < r.top + r.height / 2) { ins = k; break; }
+  }
+  d.ins = ins;
+  rows.forEach((r, k) => { r.classList.toggle('dl-drop-above', k === ins); r.classList.toggle('dl-drop-below', ins === rows.length && k === rows.length - 1); });
+  const lr = d.list.getBoundingClientRect();
+  if (e.clientY < lr.top + 24) d.list.scrollTop -= 8;
+  else if (e.clientY > lr.bottom - 24) d.list.scrollTop += 8;
+}
+function dnRowDragEnd() {
+  const d = dlRowDrag;
+  dlRowDrag = null;
+  window.removeEventListener('pointermove', dnRowDragMove);
+  window.removeEventListener('pointerup', dnRowDragEnd);
+  window.removeEventListener('pointercancel', dnRowDragEnd);
+  if (!d) return;
+  d.list.querySelectorAll('.dl-row').forEach(r => r.classList.remove('dl-dragging', 'dl-drop-above', 'dl-drop-below'));
+  const to = d.ins > d.from ? d.ins - 1 : d.ins;
+  if (to === d.from || to < 0 || to >= layers.length) return;
+  dnMoveLayerTo(d.from, to);
+}
+function dnMoveLayerTo(from, to) {
+  const l = layers[from];
+  if (!l) return;
+  saveHistory(`Reordered ${dnLayerName(l)}`);
+  const primary = layers[selLayer];
+  layers.splice(from, 1);
+  layers.splice(to, 0, l);
+  selLayer = primary ? layers.indexOf(primary) : -1;
+  syncLayerStack();
+  dnRefreshLayersPanel();
+}
+
+/** Settings for several selected layers at once. */
+function dnMultiPropsHtml(list) {
+  const n = list.length;
+  const op = Math.round((list.reduce((s, l) => s + Number(l.opacity ?? 1), 0) / n) * 100);
+  const allHidden = list.every(l => l.visible === false);
+  const allLocked = list.every(l => l.locked);
+  const btn = (onclick, label, title = '') => `<button type="button" class="dl-btn" onclick="${onclick}" ${title ? `title="${title}"` : ''}>${label}</button>`;
+  const alignIcon = { left: 'M3 5v14M7 9h12M7 15h8', center: 'M12 3v18M6 9h12M8 15h8', right: 'M21 5v14M5 9h12M9 15h8', top: 'M5 3h14M9 7v12M15 7v8', middle: 'M3 12h18M9 6v12M15 8v8', bottom: 'M5 21h14M9 5v12M15 9v8' };
+  return `
+    <div class="dl-sec">
+      <div class="dl-sec-h"><span>${n} layers selected</span><button type="button" class="dl-link" onclick="selectLayer(-1,false)">Clear</button></div>
+      <div class="dl-field"><span>Opacity</span><b id="dl-g-op">${op}%</b></div>
+      <input type="range" min="0" max="100" value="${op}" oninput="dnGroupOpacity(this.value/100)" aria-label="Opacity of the selected layers" class="dl-range">
+      <div class="dl-field"><span>Size</span><b id="dl-g-scale">100%</b></div>
+      <input type="range" min="10" max="300" value="100" onpointerdown="dnGroupBaseStart()" onfocus="dnGroupBaseStart()" oninput="dnGroupScaleTo(this.value)" onchange="dnGroupBaseEnd()" aria-label="Scale the selected layers together" class="dl-range">
+      <div class="dl-field"><span>Rotation</span><b id="dl-g-rot">0°</b></div>
+      <input type="range" min="-180" max="180" value="0" onpointerdown="dnGroupBaseStart()" onfocus="dnGroupBaseStart()" oninput="dnGroupRotateTo(this.value)" onchange="dnGroupBaseEnd()" aria-label="Rotate the selected layers together" class="dl-range">
+      <div class="dl-sub">Align to each other</div>
+      <div class="dl-grid6">${['left', 'center', 'right', 'top', 'middle', 'bottom'].map(k => `<button type="button" class="dl-btn dl-ico" title="Align ${k}" aria-label="Align ${k}" onclick="dnGroupAlign('${k}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="${alignIcon[k]}"/></svg></button>`).join('')}</div>
+      <div class="dl-grid3">
+        ${btn("dnGroupDistribute('h')", 'Space across', 'Even gaps left to right (3 or more layers)')}
+        ${btn("dnGroupDistribute('v')", 'Space down', 'Even gaps top to bottom (3 or more layers)')}
+        ${btn('dnGroupCenterOnArea()', 'Center', 'Center the selection on the print area')}
+      </div>
+      <div class="dl-sub">Arrange</div>
+      <div class="dl-grid2">
+        ${btn('dnGroupArrange(-1)', '↑ Bring forward')}
+        ${btn('dnGroupArrange(1)', '↓ Send backward')}
+      </div>
+      <div class="dl-grid2" style="margin-top:6px;">
+        ${btn('dnGroupToggleVis()', allHidden ? 'Show' : 'Hide')}
+        ${btn('dnGroupToggleLock()', allLocked ? 'Unlock' : 'Lock')}
+        ${btn('dnDuplicateSelected()', 'Duplicate', 'Ctrl+D')}
+        <button type="button" class="dl-btn dl-danger" onclick="dnDeleteSelected()" title="Delete">Delete</button>
+      </div>
+      <div class="dl-note">Drag any selected layer on the canvas to move them together; the corner handles scale and the round handle rotates the group.</div>
+    </div>`;
 }
 
 function initCanvasInteractions() {
@@ -3831,8 +4587,24 @@ function initCanvasInteractions() {
       });
       return;
     }
-    if (e.target === svg) selectLayer(-1, false);
+    // Anywhere else on the canvas (the product, its photo, the empty board):
+    // deselect, or drag a box to select several layers.
+    if (e.target.closest && e.target.closest('#designer-selection-overlay, .dz-zone, [onclick], a')) return;
+    dnCanvasBackgroundDown(e);
   });
+  svg.addEventListener('pointerover', e => {
+    if (e.pointerType !== 'mouse') return;
+    const over = !!(e.target.closest && e.target.closest('.design-object'));
+    if (over !== dnGuideHover) { dnGuideHover = over; dnSyncAreaGuides(); }
+  });
+  svg.addEventListener('pointerleave', () => { if (dnGuideHover) { dnGuideHover = false; dnSyncAreaGuides(); } });
+  const bg = document.querySelector('.canvas-bg');
+  if (bg && !bg.dataset.dnDeselect) {
+    bg.dataset.dnDeselect = '1';
+    bg.addEventListener('pointerdown', e => {
+      if (e.target === bg || e.target.id === 'card-wrapper') dnCanvasBackgroundDown(e);
+    });
+  }
   ensureSelectionOverlay();
   refreshLayerIndexes();
   updateSelectionBox();
@@ -3893,7 +4665,7 @@ function createShapeElement(cx, cy, size) {
 function addShape(point = null) {
   const g = document.getElementById('canvas-design');
   if (!g) return;
-  saveHistory();
+  saveHistory('Added a shape');
   const { ax, ay, aw, ah } = getPrintAreaBounds();
   const cx = point ? point.x : ax + aw / 2;
   const cy = point ? point.y : ay + ah / 2;
@@ -4103,7 +4875,7 @@ const customIconBases = [
 function addIcon(typeKey) {
   const g = document.getElementById('canvas-design');
   if (!g) return;
-  saveHistory();
+  saveHistory('Added an icon');
   const icon = iconTypes.find(([key]) => key === typeKey) || iconTypes[0];
   const { ax, ay, aw, ah } = getPrintAreaBounds();
   const size = Math.min(aw, ah) * 0.28;
@@ -4136,7 +4908,7 @@ function addIcon(typeKey) {
 async function addCustomIcon(baseKey, label) {
   const g = document.getElementById('canvas-design');
   if (!g) return;
-  saveHistory();
+  saveHistory('Added an icon');
   const iconKey = `${baseKey}-${customIconStyle}`;
   const url = `https://api.iconify.design/solar/${iconKey}.svg`;
   let svgText = '';
@@ -4320,7 +5092,7 @@ function addPattern(patternKey) {
   const fg = patternOutlineColor;
   const bg = patternFillColor;
   const accent = patternAccentColor;
-  saveHistory();
+  saveHistory('Added a pattern');
   const { ax, ay, aw, ah } = getPrintAreaBounds();
   const width = aw * 0.72;
   const height = ah * 0.72;
@@ -4386,6 +5158,10 @@ let activeDesignDraftId = null;
 let undoStack = [];
 let redoStack = [];
 let historyStart = null;
+let selGroup = [];         // the selected layers when there are several (see dnSelLayers)
+let dnMultiMode = false;   // "Select several": taps add / remove layers
+let dnBatchTransform = false;
+let dnClipboard = null;    // copied layers (snapshots, top first)
 
 function layerToSnapshot(layer) {
   const { el, ...meta } = layer;
@@ -4395,7 +5171,9 @@ function layerToSnapshot(layer) {
 function snapshotDesign() {
   return {
     layers: layers.map(layerToSnapshot),
-    selLayer
+    selLayer,
+    sel: selGroup.length > 1 ? selGroup.map(l => layers.indexOf(l)).filter(i => i >= 0) : null,
+    surf: dnSurfaceTag()
   };
 }
 
@@ -4411,6 +5189,7 @@ function restoreDesign(snapshot) {
     return { ...item.meta, el };
   });
   selLayer = Math.min(snapshot.selLayer ?? -1, layers.length - 1);
+  selGroup = Array.isArray(snapshot.sel) ? snapshot.sel.map(i => layers[i]).filter(Boolean) : [];
   layers.forEach(l => { if (l.type === 'text') dnEnsureFont(l.fontFamily); });
   layers.forEach((layer, index) => registerLayerElement(layer, index));
   syncLayerStack();
@@ -4425,34 +5204,283 @@ function updateHistoryButtons() {
   if (redoBtn) redoBtn.disabled = redoStack.length === 0;
 }
 
-function saveHistory() {
-  undoStack.push(snapshotDesign());
-  if (undoStack.length > 50) undoStack.shift();
+// ─── Undo / redo and the History panel ──────────────────────────────────────
+// One stack of design snapshots (cap DN_HISTORY_CAP). Each snapshot carries the
+// label and time of the edit that produced that state, so the History panel can
+// list the session's edits ("Added text “GAME DAY”", "Moved Headline", …).
+// Going back to an entry is undo (or redo) repeated; a new edit after going
+// back drops the steps after it, like Ctrl+Z then typing. Session only.
+const DN_HISTORY_CAP = 50;
+let dnCurMeta = { label: 'Opened the designer', at: Date.now() };
+// Quick repeats of the same tweak (a slider drag, typing, arrow nudges) merge into one step.
+const DN_HISTORY_MERGE = /^(Changed|Edited|Nudged|Scaled|Rotated|Resized|Moved|Set)\b/;
+
+function dnSurfaceTag() {
+  try {
+    if (typeof isGeneric === 'function' && isGeneric(currentProduct)) return gen.surfaceKey || null;
+    if (currentProduct === 'fl') return 'fl:' + fl.activeSide;
+  } catch {}
+  return null;
+}
+
+function dnSurfaceName(tag) {
+  if (!tag) return 'this side';
+  if (String(tag).startsWith('fl:')) return String(tag).slice(3) === 'back' ? 'the back' : 'the front';
+  try { return genSurfaces().find(x => x.key === tag)?.label || 'another print area'; } catch { return 'another print area'; }
+}
+/** Push the state from just before an edit. If the last edit was on another side / print
+ *  location, first add that side's state, so both sides' steps stay in the timeline. */
+function dnPushUndoState(snap) {
+  const here = snap.surf ?? dnSurfaceTag();
+  if (dnCurMeta.surf !== undefined && dnCurMeta.surf !== here) {
+    let other = null;
+    try { if (isGeneric(currentProduct)) other = gen.surfaceSnapshots?.[dnCurMeta.surf] || null; } catch {}
+    if (other) undoStack.push({ ...other, surf: dnCurMeta.surf, label: dnCurMeta.label, at: dnCurMeta.at });
+    snap.label = `Switched to ${dnSurfaceName(here)}`;
+    snap.at = Date.now();
+  } else {
+    snap.label = dnCurMeta.label;
+    snap.at = dnCurMeta.at;
+  }
+  undoStack.push(snap);
+  while (undoStack.length > DN_HISTORY_CAP) undoStack.shift();
   redoStack = [];
+  return here;
+}
+
+function saveHistory(label, key) {
+  label = label || 'Edited the design';
+  key = key || label;
+  const now = Date.now();
+  if (dnCurMeta.live && dnCurMeta.key === key && dnCurMeta.surf === dnSurfaceTag() && DN_HISTORY_MERGE.test(label) && now - dnCurMeta.last < 1500 && undoStack.length) {
+    dnCurMeta.last = now;
+    dnCurMeta.label = label;
+    redoStack = [];
+    updateHistoryButtons();
+    dnHistoryChanged();
+    return;
+  }
+  const surf = dnPushUndoState(snapshotDesign());
+  dnCurMeta = { label, key, at: now, last: now, live: true, surf };
   updateHistoryButtons();
+  dnHistoryChanged();
 }
 
 function beginHistoryAction() { historyStart = snapshotDesign(); }
 
-function commitHistoryAction() {
+function commitHistoryAction(label) {
   if (!historyStart) return;
-  undoStack.push(historyStart);
-  if (undoStack.length > 50) undoStack.shift();
-  redoStack = [];
+  const snap = historyStart;
   historyStart = null;
+  const surf = dnPushUndoState(snap);
+  const now = Date.now();
+  dnCurMeta = { label: label || 'Edited the design', at: now, last: now, live: false, surf };
   updateHistoryButtons();
+  dnHistoryChanged();
+}
+
+/** Go to a point in the session's timeline: 0 = oldest kept state, undoStack.length = now. */
+function dnHistoryGo(pos) {
+  let steps = pos - undoStack.length;
+  if (!steps || pos < 0 || pos > undoStack.length + redoStack.length) return;
+  historyStart = null;
+  let cur = snapshotDesign();
+  cur.label = dnCurMeta.label;
+  cur.at = dnCurMeta.at;
+  while (steps < 0 && undoStack.length) { redoStack.push(cur); cur = undoStack.pop(); steps++; }
+  while (steps > 0 && redoStack.length) { undoStack.push(cur); cur = redoStack.pop(); steps--; }
+  dnCurMeta = { label: cur.label || 'Earlier version', at: cur.at || Date.now(), live: false, surf: cur.surf ?? undefined };
+  // A step made on another side / print location: show that one first.
+  if (cur.surf && cur.surf !== dnSurfaceTag()) {
+    try {
+      if (String(cur.surf).startsWith('fl:')) setSide(String(cur.surf).slice(3));
+      else if (isGeneric(currentProduct) && genSurfaces().some(s => s.key === cur.surf)) genSetSurface(cur.surf);
+    } catch {}
+  }
+  restoreDesign(cur);
+  updateHistoryButtons();
+  dnHistoryChanged();
 }
 
 function undoDesign() {
   if (undoStack.length === 0) return;
-  redoStack.push(snapshotDesign());
-  restoreDesign(undoStack.pop());
+  dnHistoryGo(undoStack.length - 1);
 }
 
 function redoDesign() {
   if (redoStack.length === 0) return;
-  undoStack.push(snapshotDesign());
-  restoreDesign(redoStack.pop());
+  dnHistoryGo(undoStack.length + 1);
+}
+
+// Timeline, oldest first: [...undoStack, now, ...redo steps].
+function dnHistoryEntries() {
+  const out = undoStack.map((s, i) => ({ snap: s, label: s.label, at: s.at, surf: s.surf, pos: i }));
+  out.push({ label: dnCurMeta.label, at: dnCurMeta.at, surf: dnSurfaceTag(), pos: undoStack.length, current: true });
+  [...redoStack].reverse().forEach((s, k) => out.push({ snap: s, label: s.label, at: s.at, surf: s.surf, pos: undoStack.length + 1 + k, future: true }));
+  return out;
+}
+
+function dnRelTime(at) {
+  if (!at) return '';
+  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
+  if (s < 45) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+const dnThumbCache = new WeakMap();
+function dnHistoryViewBox() {
+  try {
+    const { ax, ay, aw, ah } = getPrintAreaBounds();
+    const s = Math.max(aw, ah) * 1.08;
+    return `${ax + aw / 2 - s / 2} ${ay + ah / 2 - s / 2} ${s} ${s}`;
+  } catch { return '0 0 100 100'; }
+}
+/** A snapshot's layers as SVG markup with its ids made unique (so they can't clash with the canvas). */
+function dnSnapThumbMarkup(snap, k) {
+  let m = dnThumbCache.get(snap);
+  if (m == null) {
+    const p = `dh${k}-${Math.random().toString(36).slice(2, 6)}-`;
+    m = [...snap.layers].reverse().map(x => x.html || '').join('')
+      .replace(/(\sid=")([^"]+)"/g, (a, b, id) => `${b}${p}${id}"`)
+      .replace(/url\(#([^)]+)\)/g, (a, id) => `url(#${p}${id})`)
+      .replace(/(href=")#([^"]+)"/g, (a, b, id) => `${b}#${p}${id}"`);
+    dnThumbCache.set(snap, m);
+  }
+  return m;
+}
+
+function renderHistory() {
+  const entries = dnHistoryEntries();
+  const surfs = new Set(entries.map(e => e.surf).filter(Boolean));
+  const surfLabel = (key) => {
+    if (!key || surfs.size < 2) return '';
+    if (String(key).startsWith('fl:')) return String(key).slice(3) === 'back' ? 'Back' : 'Front';
+    try { return genSurfaces().find(s => s.key === key)?.label || ''; } catch { return ''; }
+  };
+  const vb = dnHistoryViewBox();
+  const curPos = undoStack.length;
+  const rows = [...entries].reverse().map(e => {
+    const near = Math.abs(e.pos - curPos) <= 12;
+    const thumb = e.current
+      ? `<svg viewBox="${vb}" aria-hidden="true"><use href="#canvas-design"/></svg>`
+      : near && e.snap ? `<svg viewBox="${vb}" aria-hidden="true">${dnSnapThumbMarkup(e.snap, e.pos)}</svg>`
+      : `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#a1a1aa" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>`;
+    const where = surfLabel(e.surf);
+    const meta = [dnRelTime(e.at), where, e.current ? 'Now' : e.future ? 'Undone' : ''].filter(Boolean).join(' · ');
+    return `<button type="button" class="dh-row${e.current ? ' cur' : ''}${e.future ? ' fut' : ''}" onclick="dnHistoryGo(${e.pos})" ${e.current ? 'aria-current="step"' : ''} title="${e.current ? 'Your design now' : 'Go back to this point'}">
+      <span class="dh-thumb">${thumb}</span>
+      <span class="dh-txt"><span class="dh-label">${escapeHtml(e.label || 'Edit')}</span><span class="dh-meta">${escapeHtml(meta)}</span></span>
+    </button>`;
+  }).join('');
+  return `
+    <div class="dh-panel">
+      <div class="dl-head">
+        <span class="dl-title">History</span>
+        <div class="dl-head-actions">
+          <button type="button" class="dl-chip" onclick="undoDesign()" ${undoStack.length ? '' : 'disabled'} title="Undo (Ctrl+Z)">Undo</button>
+          <button type="button" class="dl-chip" onclick="redoDesign()" ${redoStack.length ? '' : 'disabled'} title="Redo (Ctrl+Y)">Redo</button>
+        </div>
+      </div>
+      <div class="dh-intro">Your edits in this session, newest first. Click one to go back to it. If you then make a new change, the steps above it are cleared.</div>
+      <div class="dh-list thin-scroll">${rows}</div>
+      ${entries.length <= 1 ? '<div class="dl-empty">Nothing yet. Each change you make shows up here.</div>' : ''}
+      <div class="dl-note">History keeps your last ${DN_HISTORY_CAP} steps and clears when you leave the page. Save in Designs to keep your work.</div>
+    </div>`;
+}
+
+let dnHistoryRaf = 0;
+function dnHistoryChanged() {
+  if (dnHistoryRaf) return;
+  dnHistoryRaf = requestAnimationFrame(() => {
+    dnHistoryRaf = 0;
+    if (typeof dnUpdateInkChip === 'function') dnUpdateInkChip();
+    if (currentTool !== 'history') return;
+    if (window.innerWidth < 1024) {
+      const fly = document.getElementById('mobile-flyout');
+      if (fly?.classList.contains('open') && typeof openMobileFlyout === 'function') openMobileFlyout(renderHistory());
+      return;
+    }
+    const panel = document.getElementById('tool-panel');
+    if (!panel) return;
+    const list = panel.querySelector('.dh-list');
+    const keep = list ? list.scrollTop : 0;
+    panel.innerHTML = renderHistory();
+    const next = panel.querySelector('.dh-list');
+    if (next) next.scrollTop = keep;
+  });
+}
+setInterval(() => { if (currentTool === 'history' && document.visibilityState === 'visible') dnHistoryChanged(); }, 30000);
+
+// ─── Screen-print color count ───────────────────────────────────────────────
+// Screen print is priced by ink colors (the print method names the count, e.g.
+// "Screen Print – 2 Color"). Show how many the design uses and warn when it has
+// more, or has photos that need a full-color method (DTG / DTF).
+function dnInkLimit() {
+  try {
+    if (!isGeneric(currentProduct) || !gen.colorspec) return 0;
+    const s = String(gen.colorspec);
+    if (!/screen/i.test(s)) return 0;
+    const m = s.match(/(\d+)\s*[-–]?\s*colou?r/i);
+    return m ? Number(m[1]) : 0;
+  } catch { return 0; }
+}
+function dnInkColors() {
+  const set = new Set();
+  let images = 0;
+  const add = (c) => { const h = typeof dnHex === 'function' ? dnHex(c) : null; if (h) set.add(h.toLowerCase()); };
+  for (const l of layers) {
+    if (!l.el || l.visible === false) continue;
+    if (l.type === 'text') {
+      add(l.color);
+      if (Number(l.outlineWidth)) add(l.outlineColor);
+      if (l.background) add(l.backgroundColor);
+      if (l.shadow) add(l.shadowColor || '#000000');
+    } else if (l.type === 'image' || l.el.querySelector('image')) {
+      images++;
+    } else if (l.patternKind) {
+      add(l.patternFill); add(l.patternOutline);
+    } else {
+      l.el.querySelectorAll('rect,circle,ellipse,polygon,path,line,polyline').forEach(n => {
+        const f = n.getAttribute('fill'), s = n.getAttribute('stroke');
+        if (f && f !== 'none' && !f.startsWith('url(')) add(f);
+        if (s && s !== 'none' && !s.startsWith('url(') && Number(n.getAttribute('stroke-width') ?? 1) > 0) add(s);
+      });
+    }
+  }
+  return { colors: [...set], images };
+}
+function dnInkStatusHtml() {
+  const limit = dnInkLimit();
+  if (!limit) return '';
+  const { colors, images } = dnInkColors();
+  const over = colors.length > limit;
+  const bad = over || images > 0;
+  return `<div class="dl-ink${bad ? ' bad' : ''}">
+    <div class="dl-ink-top"><b>Colors used: ${colors.length} of ${limit}</b><span class="dl-ink-sw">${colors.slice(0, 8).map(c => `<i style="background:${c}"></i>`).join('')}</span></div>
+    ${over ? `<div>${escapeHtml(gen.colorspec)} prints ${limit} ink color${limit === 1 ? '' : 's'}. Use fewer colors (Colors &amp; Brand can recolor the design) or pick a higher color count in Products.</div>` : ''}
+    ${images ? `<div>Photos and images can't be screen printed as-is. Pick DTG or DTF (full color) in Products, or use shapes and text.</div>` : ''}
+    ${!bad ? `<div>Each ink color is one screen. The shirt color doesn't count.</div>` : ''}
+  </div>`;
+}
+function dnUpdateInkChip() {
+  const limit = dnInkLimit();
+  let chip = document.getElementById('dn-ink-chip');
+  if (!limit) { if (chip) chip.hidden = true; return; }
+  if (!chip) {
+    chip = document.createElement('button');
+    chip.type = 'button';
+    chip.id = 'dn-ink-chip';
+    chip.onclick = () => setTool('layers');
+    document.querySelector('.canvas-bg')?.appendChild(chip);
+  }
+  const { colors, images } = dnInkColors();
+  const bad = colors.length > limit || images > 0;
+  chip.hidden = false;
+  chip.classList.toggle('bad', bad);
+  chip.textContent = `Colors used: ${colors.length} of ${limit}${images ? ' · has a photo' : ''}`;
+  chip.title = bad ? 'Your design has more ink colors than this screen print method. Open Layers for details.' : 'Ink colors in your design for this screen print method';
 }
 
 function setTool(tool) {
@@ -4460,14 +5488,20 @@ function setTool(tool) {
   document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
   const btn = document.getElementById('tool-' + tool);
   if (btn) btn.classList.add('active');
-  const map = { swap: renderSwap, image: renderImage, designs: renderDesigns, styles: renderStyles, ai: renderAiDesign, text: renderText, shapes: renderShapes, icons: renderIcons, patterns: renderPatterns, layers: renderLayers, saved: renderSaved, colors: renderColors, qr: renderQr };
+  const map = { swap: renderSwap, image: renderImage, designs: renderDesigns, styles: renderStyles, ai: renderAiDesign, text: renderText, shapes: renderShapes, icons: renderIcons, patterns: renderPatterns, layers: renderLayers, history: renderHistory, saved: renderSaved, colors: renderColors, qr: renderQr };
   const _html = map[tool]?.() || '';
   if (window.innerWidth < 1024) {
     // Phones: the options open in a flyout when the customer taps a tool, not
     // while the page is starting (the flyout code is in the second script).
     if (!designerBooting && typeof openMobileFlyout === 'function') openMobileFlyout(_html);
   } else {
-    document.getElementById('tool-panel').innerHTML = _html;
+    const panel = document.getElementById('tool-panel');
+    const list = panel.querySelector('.dl-list, .dh-list');
+    const keep = list && panel.dataset.tool === tool ? list.scrollTop : 0;
+    panel.innerHTML = _html;
+    panel.dataset.tool = tool;
+    const next = panel.querySelector('.dl-list, .dh-list');
+    if (next && keep) next.scrollTop = keep;
   }
 }
 
@@ -4688,6 +5722,23 @@ function dnElementToLayer(el, bounds) {
   return { ...common, name, type: 'shape', color: fill, strokeColor: stroke || fill, visible: true, el: wrapper, w, h, scale: 1, scaleX: 1, scaleY: 1, elType: el.type, ...(el.type === 'path' && !el.d && el.shape ? { shapeKey: el.shape } : {}) };
 }
 
+/** History label for added elements: Added text “GAME DAY”, Added 4 layers… */
+function dnAddLabel(elements) {
+  const els = elements || [];
+  if (els.length === 1) {
+    const e = els[0];
+    if (e.type === 'text') return `Added text ${dnQuote(e.text || 'Text')}`;
+    if (e.type === 'image') return 'Added an image';
+    return 'Added a shape';
+  }
+  return `Added ${els.length} layers`;
+}
+const DN_TEXT_PROP_LABEL = { fontFamily: 'font', fontWeight: 'weight', fontSize: 'font size', letterSpacing: 'letter spacing', lineHeight: 'line height', boxWidth: 'width', align: 'alignment', arch: 'arch', archBend: 'arch', shadow: 'shadow', shadowBlur: 'shadow', shadowOffset: 'shadow', shadowColor: 'shadow color', outlineWidth: 'outline', outlineColor: 'outline color', background: 'background', backgroundPadding: 'background', backgroundColor: 'background color', rotation: 'rotation', opacity: 'opacity' };
+function dnTextPropLabel(prop, layer, value) {
+  if (prop === 'content') return `Edited text ${dnQuote(value)}`;
+  return `Changed ${DN_TEXT_PROP_LABEL[prop] || 'style'} of ${dnLayerName(layer)}`;
+}
+
 /**
  * Add elements (listed back to front) as layers. opts.tag marks the layers
  * ('_tpl' template, '_aiLayout' AI layout, '_style' style); opts.replace first
@@ -4696,7 +5747,7 @@ function dnElementToLayer(el, bounds) {
 function dnAddElements(elements, opts = {}) {
   const g = document.getElementById('canvas-design');
   if (!g) return [];
-  if (!opts.noHistory) saveHistory();
+  if (!opts.noHistory) saveHistory(opts.label || dnAddLabel(elements));
   if (opts.tag && opts.replace) {
     layers.filter(l => l[opts.tag]).forEach(l => { try { l.el?.parentNode?.removeChild(l.el); } catch {} });
     layers = layers.filter(l => !l[opts.tag]);
@@ -5301,6 +6352,7 @@ function dnUseLibraryDesign(kind, id) {
   const added = dnAddElements(d.elements, {
     tag: isTpl ? '_tpl' : '_style', replace: isTpl, ar: d.legacy ? null : Number(d.ar) || 1,
     group: `${kind}:${d.id}:${Date.now()}`, keepTool: true,
+    label: isTpl ? `Applied template ${dnQuote(d.name)}` : `Added style ${dnQuote(d.name)}`,
   });
   if (!added.length) return;
   added.forEach(l => { l._libName = d.name; });
@@ -5315,7 +6367,7 @@ function renderDesigns() { ensureMockupDom(); return dnLibraryPanel('templates')
 function renderStyles() { ensureMockupDom(); return dnLibraryPanel('styles'); }
 
 function _applyTemplate(tpl, opts = {}) {
-  dnAddElements(tpl.elements || [], { tag: opts.ai ? '_aiLayout' : '_tpl', replace: true, keepTool: opts.keepTool });
+  dnAddElements(tpl.elements || [], { tag: opts.ai ? '_aiLayout' : '_tpl', replace: true, keepTool: opts.keepTool, label: opts.label || (opts.ai ? 'AI Design' : `Applied template ${dnQuote(tpl.name || 'Template')}`) });
 }
 
 // ─── AI edits of the layers ("Edit with AI", "Customize with AI") ──────────
@@ -5487,7 +6539,7 @@ function dnUpdateLayerFromElement(layer, el, before, b) {
 
 /** Apply the AI's elements to the scope (sent: id → { layer, el }). One undo step. */
 function dnApplyAiEdit(elements, sent, b, opts = {}) {
-  saveHistory();
+  saveHistory('Edited with AI');
   const scopeLayers = [...sent.values()].map(v => v.layer).filter(l => layers.includes(l));
   const scopeSet = new Set(scopeLayers);
   const firstIdx = Math.min(...scopeLayers.map(l => layers.indexOf(l)));
@@ -6060,7 +7112,7 @@ function dnDesignColors() {
 /** Recolour the whole design with a Map(fromHex → toHex). One undo step. */
 function dnRecolor(map) {
   if (!map.size) return 0;
-  saveHistory();
+  saveHistory('Recolored the design');
   let n = 0;
   const to = (c) => { const h = dnHex(c); return h && map.has(h) ? map.get(h) : null; };
   for (const l of layers) {
@@ -6119,7 +7171,7 @@ function dnApplyBrandFonts(k = dnBrandKit()) {
   const texts = layers.filter(l => l.type === 'text' && !l.locked);
   if (!texts.length) { dnToast('Add some text first.', 'info'); return; }
   if (!k.headingFont && !k.bodyFont) { dnToast('Choose your heading and body fonts in the brand kit first.', 'info'); return; }
-  saveHistory();
+  saveHistory('Applied brand fonts');
   const size = (l) => Number(l.fontSize || 0) * Math.abs(Number(l.scaleX ?? l.scale ?? 1));
   const biggest = Math.max(...texts.map(size));
   texts.forEach(l => {
@@ -6144,7 +7196,7 @@ function dnAddBrandDetails() {
   if (k.email) els.push({ type: 'text', text: k.email, xr: .5, yr: .65, sizer: .028, font: body, color: ink, name: 'Email' });
   if (k.address) els.push({ type: 'text', text: k.address, xr: .5, yr: .72, sizer: .026, font: body, color: ink, name: 'Address' });
   if (!els.length) { dnToast('Fill in your business details first.', 'info'); return; }
-  dnAddElements(els, { group: `brand:${Date.now()}`, keepTool: true });
+  dnAddElements(els, { group: `brand:${Date.now()}`, keepTool: true, label: 'Added your brand text' });
   dnToast('Your details were added as editable text.', 'success', 1800);
 }
 
@@ -6268,7 +7320,7 @@ async function dnAddQr() {
       els.push({ type: 'rect', xr: .5, yr: .5, wr: (side + pad * 2) / aw, hr: (side + pad * 2) / ah, color: '#ffffff', rx: .004, name: 'QR background' });
     }
     els.push({ type: 'path', d: data.d, xr: .5, yr: .5, wr: side / aw, hr: side / ah, color: dnQr.color, name: `QR code (${DN_QR_KINDS.find(k => k[0] === dnQr.kind)?.[1] || 'QR'})` });
-    const added = dnAddElements(els, { group: `qr:${Date.now()}`, keepTool: true });
+    const added = dnAddElements(els, { group: `qr:${Date.now()}`, keepTool: true, label: 'Added a QR code' });
     added.forEach(l => { l.qrText = data.text; });
     if (!dnQr.box && dnLum(dnQr.color) > .4) dnToast('Light codes on a light product may not scan. Add the white box or pick a darker colour.', 'info', 4200);
     else dnToast('QR code added. Drag to place it, and test-scan it before ordering.', 'success');
@@ -6336,7 +7388,7 @@ function validateArtworkFile(file) {
 function addImageToCanvas(dataUrl, name, opts = {}) {
   const g = document.getElementById('canvas-design');
   if (!g) return;
-  saveHistory();
+  saveHistory(opts.ai ? (name || 'AI Design') : `Added image ${dnQuote(String(name || 'image').replace(/\.[^.]+$/, ''))}`);
   const ns = 'http://www.w3.org/2000/svg';
   const img = document.createElementNS(ns, 'image');
   // opts.cover: fill the whole print area out to the bleed, cropping the image (wall murals, wallpaper).
@@ -6394,7 +7446,7 @@ function scaleSelectedLayer(val) {
   if (selLayer < 0 || !layers[selLayer] || !layers[selLayer].el) return;
   const layer = layers[selLayer];
   if (layer.locked) return;
-  saveHistory();
+  saveHistory(`Resized ${dnLayerName(layer)}`, `size:${layer.el?.id}`);
   layer.scale = Number(val);
   layer.scaleX = Number(val);
   layer.scaleY = Number(val);
@@ -6409,7 +7461,7 @@ function setSelectedLayerDimension(axis, value) {
   if (selLayer < 0 || !layers[selLayer] || !layers[selLayer].el) return;
   const layer = layers[selLayer];
   if (layer.locked) return;
-  saveHistory();
+  saveHistory(`Resized ${dnLayerName(layer)}`, `size:${layer.el?.id}`);
   const n = Math.max(1, Number(value) || 1);
   if (axis === 'w') layer.scaleX = n / Math.max(1, layer.w);
   if (axis === 'h') layer.scaleY = n / Math.max(1, layer.h);
@@ -6421,7 +7473,7 @@ function moveSelectedLayer(axis, value) {
   if (selLayer < 0 || !layers[selLayer] || !layers[selLayer].el) return;
   const layer = layers[selLayer];
   if (layer.locked) return;
-  saveHistory();
+  saveHistory(`Moved ${dnLayerName(layer)}`, `pos:${layer.el?.id}`);
   layer[axis] = Number(value) || 0;
   applyLayerTransform(layer);
 }
@@ -6430,7 +7482,7 @@ function rotateSelectedLayer(value) {
   if (selLayer < 0 || !layers[selLayer] || !layers[selLayer].el) return;
   const layer = layers[selLayer];
   if (layer.locked) return;
-  saveHistory();
+  saveHistory(`Rotated ${dnLayerName(layer)}`, `rot:${layer.el?.id}`);
   layer.rotation = Number(value) || 0;
   applyLayerTransform(layer);
 }
@@ -6439,7 +7491,7 @@ function setSelectedLayerOpacity(value) {
   if (selLayer < 0 || !layers[selLayer] || !layers[selLayer].el) return;
   const layer = layers[selLayer];
   if (layer.locked) return;
-  saveHistory();
+  saveHistory(`Changed opacity of ${dnLayerName(layer)}`, `op:${layer.el?.id}`);
   const opacity = Math.max(0, Math.min(1, Number(value)));
   if (layer.patternKind) {
     const target = layer.patternOpacityTarget || 'outline';
@@ -6463,7 +7515,7 @@ function setPatternOpacityTarget(target) {
 
 function alignSelectedLayer(mode) {
   if (selLayer < 0 || !layers[selLayer] || !layers[selLayer].el || layers[selLayer].locked) return;
-  saveHistory();
+  saveHistory(`Aligned ${dnLayerName(layers[selLayer])} ${mode}`);
   const layer = layers[selLayer];
   const { ax, ay, aw, ah } = getPrintAreaBounds();
   const b = getLayerBounds(layer);
@@ -6478,7 +7530,8 @@ function alignSelectedLayer(mode) {
 
 function toggleLayerLock() {
   if (selLayer < 0 || !layers[selLayer]) return;
-  saveHistory();
+  if (dnIsMulti()) { dnGroupToggleLock(); return; }
+  saveHistory(`${layers[selLayer].locked ? 'Unlocked' : 'Locked'} ${dnLayerName(layers[selLayer])}`);
   layers[selLayer].locked = !layers[selLayer].locked;
   updateSelectionBox();
 }
@@ -6614,7 +7667,7 @@ function setSelectedTextProp(prop, value) {
   if (selLayer < 0 || !layers[selLayer] || layers[selLayer].type !== 'text') return;
   const layer = layers[selLayer];
   if (layer.locked) return;
-  saveHistory();
+  saveHistory(dnTextPropLabel(prop, layer, value), `text:${prop}:${layer.el?.id}`);
   if (prop === 'boxWidth') {
     layer.boxWidth = Math.max(20, Number(value) || 20);
     layer.manualWidth = true;
@@ -6637,7 +7690,7 @@ function toggleSelectedTextStyle(prop) {
   if (selLayer < 0 || !layers[selLayer] || layers[selLayer].type !== 'text') return;
   const layer = layers[selLayer];
   if (layer.locked) return;
-  saveHistory();
+  saveHistory(`Changed style of ${dnLayerName(layer)}`, `style:${layer.el?.id}`);
   layer[prop] = !layer[prop];
   if (prop === 'bold') delete layer.fontWeight;
   updateTextLayerMetrics(layer);
@@ -6665,7 +7718,7 @@ function setSelectedLayerColor(color, target = 'both') {
   const layer = layers[selLayer];
   if (layer.type !== 'shape' && layer.type !== 'text') return;
   if (layer.locked) return;
-  saveHistory();
+  saveHistory(`Changed color of ${dnLayerName(layer)}`, `color:${target}:${layer.el?.id}`);
 
   if (layer.patternKind) {
     if (target === 'fill') {
@@ -6712,24 +7765,29 @@ function syncLayerStack() {
 function moveLayer(index, direction) {
   const next = index + direction;
   if (index < 0 || next < 0 || index >= layers.length || next >= layers.length) return;
-  saveHistory();
+  saveHistory(`Moved ${dnLayerName(layers[index])} ${direction < 0 ? 'forward' : 'backward'}`, `order:${layers[index].el?.id}`);
   const [layer] = layers.splice(index, 1);
   layers.splice(next, 0, layer);
+  selGroup = [];
   selLayer = next;
   syncLayerStack();
   setTool('layers');
 }
 
+// Hidden layers are not drawn and not printed (the print file skips them).
 function toggleVis(i) {
-  saveHistory();
-  layers[i].visible = !layers[i].visible;
-  if (layers[i].el) layers[i].el.style.display = layers[i].visible ? '' : 'none';
+  if (!layers[i]) return;
+  const show = layers[i].visible === false;
+  saveHistory(`${show ? 'Showed' : 'Hid'} ${dnLayerName(layers[i])}`);
+  layers[i].visible = show;
+  if (layers[i].el) layers[i].el.style.display = show ? '' : 'none';
   updateSelectionBox();
-  setTool('layers');
+  dnRefreshLayersPanel();
 }
 
 function deleteLayer(i) {
-  saveHistory();
+  if (!layers[i]) return;
+  saveHistory(`Deleted ${dnLayerName(layers[i])}`);
   const layer = layers[i];
   if (layer && layer.el) layer.el.remove();
   layers.splice(i, 1);
@@ -6740,47 +7798,31 @@ function deleteLayer(i) {
     const sg = document.getElementById('selection-group');
     if (sg) sg.setAttribute('opacity', '0');
   }
-  selLayer = -1; updateSelectionBox(); setTool('layers');
+  selGroup = []; selLayer = -1; updateSelectionBox();
+  if (currentTool === 'layers') dnRefreshLayersPanel(); else setTool('layers');
 }
 
 function copyLayer() {
-  if (selLayer < 0 || !layers[selLayer]) return;
-  clipboardLayer = layerToSnapshot(layers[selLayer]);
-  dnToast('Layer copied.', 'success');
+  const list = dnSelLayers();
+  if (!list.length) return;
+  dnClipboard = list.map(layerToSnapshot);
+  clipboardLayer = dnClipboard[0];
+  dnToast(list.length > 1 ? `${list.length} layers copied.` : 'Layer copied.', 'success');
 }
 
 function pasteLayer(offset = true) {
-  if (!clipboardLayer) return;
-  const g = document.getElementById('canvas-design');
-  if (!g) return;
-  saveHistory();
-  const wrap = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-  wrap.innerHTML = clipboardLayer.html;
-  const el = wrap.firstElementChild;
-  if (!el) return;
-  g.insertBefore(el, g.firstChild);
-  const meta = JSON.parse(JSON.stringify(clipboardLayer.meta));
-  if (offset) { meta.x += 10; meta.y += 10; }
-  meta.name = meta.name?.replace(/ copy\d*$/, '') + ' copy';
-  const layer = { ...meta, el };
-  layers.unshift(layer);
-  refreshLayerIndexes();
-  registerLayerElement(layer, 0);
-  applyLayerTransform(layer);
-  selLayer = 0;
-  updateSelectionBox();
-  setTool('layers');
+  const snaps = dnClipboard || (clipboardLayer ? [clipboardLayer] : null);
+  if (!snaps?.length) return;
+  dnPasteSnapshots(snaps, null, offset);
 }
 
 function duplicateLayer() {
-  if (selLayer < 0 || !layers[selLayer]) return;
-  clipboardLayer = layerToSnapshot(layers[selLayer]);
-  pasteLayer(true);
+  dnDuplicateSelected();
 }
 
 function nudgeLayer(dx, dy) {
   if (selLayer < 0 || !layers[selLayer] || layers[selLayer].locked) return;
-  saveHistory();
+  saveHistory(`Nudged ${dnLayerName(layers[selLayer])}`, `nudge:${layers[selLayer].el?.id}`);
   layers[selLayer].x += dx;
   layers[selLayer].y += dy;
   applyLayerTransform(layers[selLayer]);
@@ -6789,7 +7831,7 @@ function nudgeLayer(dx, dy) {
 
 function alignLayer(dir) {
   if (selLayer < 0 || !layers[selLayer] || layers[selLayer].locked) return;
-  saveHistory();
+  saveHistory(`Aligned ${dnLayerName(layers[selLayer])}`);
   const layer = layers[selLayer];
   const { ax, ay, aw, ah } = getPrintAreaBounds();
   const sx = layer.scaleX ?? layer.scale ?? 1;
@@ -6900,7 +7942,7 @@ function restoreDesignerState(state) {
   if (state.hat) Object.assign(hat, state.hat);
   if (state.po) Object.assign(po, state.po);
   if (state.bb) Object.assign(bb, state.bb);
-  if (state.gen) Object.assign(gen, state.gen, { surfaceSnapshots: state.gen.surfaceSnapshots || {}, addons: state.gen.addons || {} });
+  if (state.gen) { Object.assign(gen, state.gen, { surfaceSnapshots: state.gen.surfaceSnapshots || {}, addons: state.gen.addons || {}, fullPrints: state.gen.fullPrints || {} }); genAdoptLegacyFullPrint(state); }
   if (state.productRecordId) activeProductRecord = designerProducts.find(p => p.id === state.productRecordId) || activeProductRecord;
   const legacyArea = genAdoptLegacyDraft(state); // an old banner / rigid-sign template draft → generic designer
   if (isGeneric(currentProduct)) {
@@ -7231,7 +8273,7 @@ let activeProductRecord = null;        // the catalog row for the product being 
 let activeDraftPreviewUrl = null;      // preview_image_url of the loaded draft (kept on re-save)
 let designerPickerQuery = '';
 let designerCartBusy = false;
-const gen = { productId:null, surfaceKey:null, width:null, height:null, stock:null, colorspec:null, size:null, qty:null, addons:{}, turnaround:null, color:null, sizeQty:null, surfaceSnapshots:{} };
+const gen = { productId:null, surfaceKey:null, width:null, height:null, stock:null, colorspec:null, size:null, qty:null, addons:{}, turnaround:null, color:null, sizeQty:null, surfaceSnapshots:{}, fullPrints:{} };
 const genPreferDouble = new URLSearchParams(window.location.search).get('sides') === '2';
 
 function isGeneric(productKey) { return productKey === 'gen'; }
@@ -7489,8 +8531,13 @@ function genAddonIndex(m = genMatrix()) {
   }
   return idx;
 }
-const genAreaOf = a => (a && a.area && a.area.location && Number(a.area.w) > 0 && Number(a.area.h) > 0)
-  ? { location: String(a.area.location), w: Number(a.area.w), h: Number(a.area.h), spot: a.area.spot || null } : null;
+// A full print is its own location, whether the add-on names it by spot
+// ({ location: 'front', spot: 'full-front' }) or by location ('full-front').
+const genAreaOf = a => {
+  if (!(a && a.area && (a.area.location || TEE_FULL_SPOTS[a.area.spot]) && Number(a.area.w) > 0 && Number(a.area.h) > 0)) return null;
+  const spot = a.area.spot || null;
+  return { location: TEE_FULL_SPOTS[spot] ? spot : String(a.area.location), w: Number(a.area.w), h: Number(a.area.h), spot };
+};
 /** The chosen options that carry a print area (a tee's front size, back print, sleeves…). */
 function genChosenPrintAreas(rec = genRecord()) {
   const idx = genAddonIndex(genMatrix(rec));
@@ -7508,14 +8555,18 @@ function genHasPrintLocations(rec = genRecord()) {
 function genTeeSurfaces(rec, base) {
   const chosen = genChosenPrintAreas(rec);
   const baseFront = base.find(s => s.key === 'front') || base[0];
-  const front = genTeeFullArea(rec) || chosen.find(c => c.area.location === 'front')?.area || { location: 'front', w: baseFront.width, h: baseFront.height };
+  const front = chosen.find(c => c.area.location === 'front')?.area || { location: 'front', w: baseFront.width, h: baseFront.height };
   const out = [];
   const add = (key, area, extra = {}) => {
     if (out.some(o => o.key === key)) return;
     const c = area.center || genTeeLocationCenter(area, front);
-    out.push({ unit: 'in', shape: 'rect', ...extra, key, location: area.location, label: genTeeAreaLabel(area), width: area.w, height: area.h, spot: area.spot || null, view: TEE_LOCATIONS[area.location]?.view || 'front', cx: c.x, cy: c.y });
+    const full = !!TEE_LOCATIONS[area.location]?.full;
+    out.push({ unit: 'in', shape: 'rect', ...extra, key, location: area.location, label: genTeeAreaLabel(area), width: area.w, height: area.h, spot: area.spot || null, view: TEE_LOCATIONS[area.location]?.view || 'front', cx: c.x, cy: c.y, ...(full ? { full: true, min_width: undefined, max_width: undefined, min_height: undefined, max_height: undefined } : {}) });
   };
-  add('front', front, baseFront);
+  // A Full front chosen in the same option group as the front sizes replaces the standard front.
+  const idx = genAddonIndex(genMatrix(rec));
+  const frontReplaced = chosen.some(c => c.area.location === 'full-front' && [...idx.values()].some(a => a.group === c.group && genAreaOf(a)?.location === 'front'));
+  if (!frontReplaced) add('front', front, baseFront);
   base.forEach(s => { if (s !== baseFront && TEE_LOCATIONS[s.key]) add(s.key, { location: s.key, w: s.width, h: s.height }, s); });
   chosen.forEach(c => add(c.area.location, c.area));
   // Garments whose options have no print areas: back print, sleeve, neck label by option name.
@@ -7525,6 +8576,10 @@ function genTeeSurfaces(rec, base) {
       if (TEE_LOCATIONS[loc]) add(s.key, { location: loc, w: s.width, h: s.height }, { label: s.label });
     });
   }
+  // Full front / back the product has no price option for yet (quoted with the proof).
+  Object.keys(gen.fullPrints || {}).forEach(loc => {
+    if (gen.fullPrints[loc] && TEE_LOCATIONS[loc]?.full) add(loc, { location: loc, w: TEE_FULL_PRINT.w, h: TEE_FULL_PRINT.h }, { quoted: true });
+  });
   const order = Object.keys(TEE_LOCATIONS);
   return out.sort((a, b) => order.indexOf(a.location) - order.indexOf(b.location));
 }
@@ -7596,13 +8651,46 @@ const TEE_LOCATIONS = {
   'front': { label: 'Front', view: 'front', x: 0, y: -7, align: 'top' },
   'front-bottom': { label: 'Front bottom', view: 'front', x: 0, y: 22 },
   'front-zone-2': { label: 'Front zone 2', view: 'front', x: 0, y: 1.5, align: 'below' },
+  'full-front': { label: 'Full front', view: 'front', full: true },
   'left-sleeve': { label: 'Left sleeve', view: 'sleeve', x: 14.2, y: -3.1 },
   'right-sleeve': { label: 'Right sleeve', view: 'sleeve', x: -14.2, y: -3.1 },
   'back-top': { label: 'Back top', view: 'back', x: 0, y: -11 },
   'back': { label: 'Back', view: 'back', x: 0, y: -8, align: 'top' },
   'back-bottom': { label: 'Back bottom', view: 'back', x: 0, y: 22 },
+  'full-back': { label: 'Full back', view: 'back', full: true },
   'neck': { label: 'Neck label', view: 'neck', x: 0, y: 0 },
 };
+// Full front / Full back: edge to edge, the whole body of the shirt on that
+// side. The print is a nominal 22" × 30" (adult tee; a price add-on's area can
+// give another size) stretched over the photo from the collar to the hem
+// (top / bottom, tee photo px), so it runs past the side seams. On screen the
+// art is clipped to the shirt's outline and shaded by the photo's folds
+// (designer/product-previews.js); print files keep the whole rectangle.
+// Add-ons select them by `area.spot` ('full-front' / 'full-back') or by
+// `area.location`; the designer offers them even when the product has no such
+// add-on yet (gen.fullPrints, quoted with the proof).
+const TEE_FULL_PRINT = { w: 22, h: 30, top: 20, bottom: 1352 };
+const TEE_FULL_SPOTS = { 'full-front': 'front', 'full-back': 'back' };
+const TEE_FULL_HELP = {
+  'full-front': "Covers the whole front. Anything past the shirt's edge is trimmed, and the shirt's folds and shadows show through like the real print.",
+  'full-back': "Covers the whole back. Anything past the shirt's edge is trimmed, and the shirt's folds and shadows show through like the real print.",
+};
+/** Tee photo px per print inch for a location (full prints are stretched over the whole body). */
+function genTeePhotoPpi(s) {
+  const F = APPAREL_PHOTO_FRAMES['tee'];
+  if (s && (s.full || TEE_LOCATIONS[s.location]?.full)) return (TEE_FULL_PRINT.bottom - TEE_FULL_PRINT.top) / (Number(s.height ?? s.h) || TEE_FULL_PRINT.h);
+  return F.ppi;
+}
+/** A location's print rectangle on the tee photo, in photo px: { x0, y0, x1, y1 }. */
+function genTeePhotoRect(s) {
+  const F = APPAREL_PHOTO_FRAMES['tee'];
+  const k = genTeePhotoPpi(s);
+  const w = Number(s.width ?? s.w) * k, h = Number(s.height ?? s.h) * k;
+  const cx = F.cx + (Number(s.cx) || 0) * F.ppi, cy = F.cy + (Number(s.cy) || 0) * F.ppi;
+  return { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
+}
+/** Screen px per tee photo px: the same for every location (so the shirt never jumps when switching). */
+function genTeeCanvasPerPhotoPx() { return APPAREL_CANVAS_PPI.garment / APPAREL_PHOTO_FRAMES['tee'].ppi; }
 const TEE_CHEST_SPOTS = {
   'left-chest': { x: 4, y: -4.5 },
   'right-chest': { x: -4, y: -4.5 },
@@ -7613,6 +8701,7 @@ function genTeeLocationCenter(area, front = null) {
   if (spot) return { x: spot.x, y: spot.y };
   const loc = TEE_LOCATIONS[area.location];
   if (!loc) return { x: 0, y: 0 };
+  if (loc.full) { const F = APPAREL_PHOTO_FRAMES['tee']; return { x: 0, y: ((TEE_FULL_PRINT.top + TEE_FULL_PRINT.bottom) / 2 - F.cy) / F.ppi }; }
   if (loc.align === 'top') return { x: loc.x, y: loc.y + area.h / 2 };
   if (loc.align === 'below') {
     const f = front || { location: 'front', w: 12, h: 14 };
@@ -7621,27 +8710,18 @@ function genTeeLocationCenter(area, front = null) {
   }
   return { x: loc.x, y: loc.y };
 }
-// Full print (all-over): the front print area becomes the whole shirt, its
-// bounding box on the tee photo in photo px (x0, y0, x1, y1; measured from the
-// photos' alpha; long sleeves: TEE_SILHOUETTE). On screen the design is clipped
-// to the shirt's outline and shaded (designer/product-previews.js). There is no
-// price option for it yet: gen.printCoverage is recorded on the design and the
-// cart line; the price is the chosen Front Print option's.
+// The shirt's bounding box on the tee photo in photo px (x0, y0, x1, y1; measured
+// from the photos' alpha). The earlier "Print Coverage: full" option made the
+// front print this box; drafts saved with it open on Full front
+// (genAdoptLegacyFullPrint).
 const TEE_FULL_BOX = { short: [27, 27, 1171, 1345], long: [-32, 46, 1228, 1345] };
-function genTeeFullArea(rec = genRecord()) {
-  if (gen.printCoverage !== 'full' || genApparelKind(rec) !== 'garment') return null;
-  const F = APPAREL_PHOTO_FRAMES['tee'];
-  const [x0, y0, x1, y1] = TEE_FULL_BOX[/long sleeve/i.test(String(gen.stock || '')) ? 'long' : 'short'];
-  return { location: 'front', full: true, w: (x1 - x0) / F.ppi, h: (y1 - y0) / F.ppi, center: { x: ((x0 + x1) / 2 - F.cx) / F.ppi, y: ((y0 + y1) / 2 - F.cy) / F.ppi } };
-}
-/** Standard (the chosen print area) or full print, for products that offer it (tees, the bike bottle); null elsewhere. */
+/** Standard or full print, for products that offer it (tees: a Full front / Full back location; the bike bottle); null elsewhere. */
 function designerPrintCoverage() {
   if (currentProduct === 'bb') return bb.printCoverage === 'full' ? 'full' : 'standard';
-  if (isGeneric(currentProduct) && genApparelKind() === 'garment') return gen.printCoverage === 'full' ? 'full' : 'standard';
+  if (isGeneric(currentProduct) && genApparelKind() === 'garment') return genSurfaces().some(s => s.full) ? 'full' : 'standard';
   return null;
 }
 function genTeeAreaLabel(area) {
-  if (area.full) return 'Full print';
   if (area.spot === 'left-chest') return 'Left chest';
   if (area.spot === 'right-chest') return 'Right chest';
   return TEE_LOCATIONS[area.location]?.label || designerTitle(area.location);
@@ -7841,6 +8921,7 @@ function genEnsureValid() {
     const picked = pxPickLine(m, genLineConfig());
     if (picked && typeof picked === 'object') {
       genCarryPrintAreas(picked, m);
+      genAdoptFullPrintOptions(picked);
       Object.keys(gen.addons || {}).forEach(group => {
         if (!picked.addons.some(a => a.group === group && a.key === gen.addons[group])) delete gen.addons[group];
       });
@@ -7894,16 +8975,80 @@ function genCarryPrintAreas(line, m = genMatrix()) {
   });
 }
 
+// A Full front / back picked before the product had a price option for it (or
+// passed by the product page) becomes that option once the price line has one.
+function genAdoptFullPrintOptions(line) {
+  if (genApparelKind() !== 'garment') { gen.fullPrints = {}; return; }
+  Object.keys(gen.fullPrints || {}).forEach(loc => {
+    if (!gen.fullPrints[loc]) { delete gen.fullPrints[loc]; return; }
+    const a = line.addons.find(x => !x.hidden && genAreaOf(x)?.location === loc);
+    if (a) { gen.addons[a.group] = a.key; delete gen.fullPrints[loc]; }
+  });
+}
+/** Move a saved location's layers by (dx, dy) canvas px. */
+function genShiftSnapshot(snap, dx, dy) {
+  if (!snap?.layers || (!dx && !dy)) return snap;
+  return {
+    ...snap,
+    layers: snap.layers.map(item => {
+      const meta = { ...item.meta, x: (Number(item.meta?.x) || 0) + dx, y: (Number(item.meta?.y) || 0) + dy };
+      const html = String(item.html || '').replace(/transform="translate\(([-\d.e]+)[ ,]+([-\d.e]+)\)/, `transform="translate(${meta.x},${meta.y})`);
+      return { ...item, meta, html };
+    }),
+  };
+}
+/** Canvas px to add to a layer's position when it moves from one tee location to another, staying put on the shirt. */
+function genTeeShift(from, to) {
+  const a = genTeePhotoRect(from), b = genTeePhotoRect(to), C = genTeeCanvasPerPhotoPx();
+  return { dx: (a.x0 - b.x0) * C, dy: (a.y0 - b.y0) * C };
+}
+// Drafts saved with the earlier "Print Coverage: Full print" (the front area
+// stretched over the whole shirt) open on Full front, the art where it was.
+function genAdoptLegacyFullPrint(state) {
+  if (gen.printCoverage !== 'full') return;
+  delete gen.printCoverage;
+  const rec = genRecord();
+  if (!rec || genApparelKind(rec) !== 'garment') return;
+  gen.fullPrints = { ...(gen.fullPrints || {}), 'full-front': true };
+  const [x0, y0] = TEE_FULL_BOX[/long sleeve/i.test(String(gen.stock || '')) ? 'long' : 'short'];
+  const to = genTeePhotoRect({ location: 'full-front', full: true, w: TEE_FULL_PRINT.w, h: TEE_FULL_PRINT.h, ...(() => { const c = genTeeLocationCenter({ location: 'full-front' }); return { cx: c.x, cy: c.y }; })() });
+  const C = genTeeCanvasPerPhotoPx();
+  const dx = (x0 - to.x0) * C, dy = (y0 - to.y0) * C;
+  if (!gen.surfaceKey || gen.surfaceKey === 'front') {
+    gen.surfaceKey = 'full-front';
+    if (Array.isArray(state?.layers)) state.layers = genShiftSnapshot({ layers: state.layers }, dx, dy).layers;
+  } else if (gen.surfaceSnapshots?.front && !gen.surfaceSnapshots['full-front']) {
+    gen.surfaceSnapshots['full-front'] = genShiftSnapshot(gen.surfaceSnapshots.front, dx, dy);
+    delete gen.surfaceSnapshots.front;
+  }
+}
+
 // The product page sends the customer's selection (?config={…}, a PriceConfig)
 // so the designer opens on the same size, material, sides, color, quantity and
 // options they picked there. Anything this product doesn't offer is corrected
 // by genEnsureValid, the same as a choice made in the designer.
 function genUrlConfig() {
+  const params = new URLSearchParams(window.location.search);
+  let c = null;
   try {
-    const raw = new URLSearchParams(window.location.search).get('config');
-    const c = raw ? JSON.parse(raw) : null;
-    return c && typeof c === 'object' && !Array.isArray(c) ? c : null;
-  } catch { return null; }
+    const raw = params.get('config');
+    c = raw ? JSON.parse(raw) : null;
+    if (!(c && typeof c === 'object' && !Array.isArray(c))) c = null;
+  } catch { c = null; }
+  // ?location=full-front (or ?spot= / ?print=): open on that print location.
+  const loc = params.get('location') || params.get('spot') || params.get('print');
+  if (loc && /^[a-z0-9-]{1,40}$/i.test(loc)) c = { ...(c || {}), location: loc.toLowerCase() };
+  return c;
+}
+/** The full-print locations a config asks for: add-on keys, spot / location fields, print_coverage 'full'. */
+function genConfigFullPrints(c) {
+  const want = new Set();
+  const test = v => { const m = /full[-_ ]?(front|back)/i.exec(String(v || '')); if (m) want.add(`full-${m[1].toLowerCase()}`); };
+  (Array.isArray(c.addons) ? c.addons : []).forEach(test);
+  [c.spot, c.location, c.print_location].forEach(test);
+  (Array.isArray(c.print_locations) ? c.print_locations : Array.isArray(c.locations) ? c.locations : []).forEach(v => test(typeof v === 'object' && v ? (v.spot || v.location) : v));
+  if (c.print_coverage === 'full' && !want.size) want.add('full-front');
+  return [...want];
 }
 function genApplyConfig(c) {
   if (!c) return;
@@ -7925,13 +9070,19 @@ function genApplyConfig(c) {
     }
   }
   if (str(c.turnaround)) gen.turnaround = str(c.turnaround);
+  // Full front / back passed by the product page: on (the price option when the
+  // line has one, else quoted), and the canvas opens on it.
+  const full = genApparelKind() === 'garment' ? genConfigFullPrints(c) : [];
+  if (full.length) gen.fullPrints = { ...(gen.fullPrints || {}), ...Object.fromEntries(full.map(l => [l, true])) };
   genEnsureValid();
+  const open = full[0] || (typeof c.location === 'string' ? c.location : null);
+  if (open && genSurfaces().some(s => s.key === open || s.location === open)) gen.surfaceKey = genSurfaces().find(s => s.key === open || s.location === open).key;
 }
 
 function genStart(rec, config = null) {
   if (!rec) return;
   if (gen.productId !== rec.id) {
-    Object.assign(gen, { productId: rec.id, surfaceKey: null, width: null, height: null, stock: null, colorspec: null, size: null, qty: null, addons: {}, turnaround: null, color: null, sizeQty: null, surfaceSnapshots: {} });
+    Object.assign(gen, { productId: rec.id, surfaceKey: null, width: null, height: null, stock: null, colorspec: null, size: null, qty: null, addons: {}, turnaround: null, color: null, sizeQty: null, surfaceSnapshots: {}, fullPrints: {}, printCoverage: undefined });
   }
   if (config) genApplyConfig(config);
   activeProductRecord = rec;
@@ -7970,7 +9121,7 @@ function genAdoptLegacyDraft(state = null) {
     from = key === 'bn' ? getBnPrintArea() : getRsPrintArea();
     config = legacyPriceConfig(key, rec).config;
   } catch (error) { console.warn('Could not read the old design settings.', error); }
-  Object.assign(gen, { productId: rec.id, surfaceKey: null, width: null, height: null, stock: null, colorspec: null, size: null, qty: null, addons: {}, turnaround: null, color: null, sizeQty: null, surfaceSnapshots: {} });
+  Object.assign(gen, { productId: rec.id, surfaceKey: null, width: null, height: null, stock: null, colorspec: null, size: null, qty: null, addons: {}, turnaround: null, color: null, sizeQty: null, surfaceSnapshots: {}, fullPrints: {}, printCoverage: undefined });
   activeProductRecord = rec;
   currentProduct = 'gen';
   if (config) genApplyConfig(config);
@@ -8285,19 +9436,27 @@ function genTeeOutline(surface, w, h) {
     return bounds({ ppi: null, zones: [] });
   }
   // Front / back: the whole shirt at one scale, the print area at (0,0)–(w,h).
+  // Tee photo px → this location's inches: every location is a rectangle on the
+  // photo (genTeePhotoRect); full prints use more photo px per inch (genTeePhotoPpi).
   const F = APPAREL_PHOTO_FRAMES['tee'];
-  const ox = surface.cx || 0, oy = surface.cy || 0;
-  const X = px => (px - F.cx) / F.ppi - ox + w / 2, Y = py => (py - F.cy) / F.ppi - oy + h / 2;
+  const k = genTeePhotoPpi(surface);
+  const r = genTeePhotoRect({ ...surface, width: w, height: h });
+  const X = px => (px - r.x0) / k, Y = py => (py - r.y0) / k;
   const P = (cmd, ...pts) => [cmd, ...pts.flatMap(([px, py]) => [X(px), Y(py)])];
   const mirror = ([px, py]) => [2 * F.cx - px, py];
   // The other locations on this side, dashed (click one to design it); sleeves are marked on the front.
+  // Full prints first, so the smaller locations on top of them stay clickable.
   const zones = genSurfaces().filter(o => o.key !== surface.key && (o.view === view || (view === 'front' && o.view === 'sleeve')))
-    .map(o => ({ key: o.key, label: o.label, x: o.cx - ox + w / 2 - o.width / 2, y: o.cy - oy + h / 2 - o.height / 2, w: o.width, h: o.height, art: o.view === view }));
-  const href = view === 'front' ? genColorImage(color, style) : null;
+    .map(o => { const q = genTeePhotoRect(o); return { key: o.key, label: o.label, x: X(q.x0), y: Y(q.y0), w: (q.x1 - q.x0) / k, h: (q.y1 - q.y0) / k, art: o.view === view, full: !!o.full }; })
+    .sort((a, b) => b.full - a.full);
+  const photoHref = genColorImage(color, style);
+  const href = view === 'front' ? photoHref : null;
+  // Where the color's (front) photo sits: the shading source for the art on the front and back.
+  const shade = photoHref && (view === 'front' || view === 'back') ? { href: photoHref, view, x: X(0), y: Y(0), w: F.w / k, h: F.h / k } : null;
   let out;
   if (href) {
     genPreloadColorPhotos(style);
-    const x = X(0), y = Y(0), pw = F.w / F.ppi, ph = F.h / F.ppi;
+    const x = X(0), y = Y(0), pw = F.w / k, ph = F.h / k;
     out = { photo: { href, x, y, w: pw, h: ph }, shapes: [], minX: Math.min(0, x), maxX: Math.max(w, x + pw), minY: Math.min(0, y), maxY: Math.max(h, y + ph) };
   } else {
     const S = TEE_SILHOUETTE;
@@ -8320,7 +9479,8 @@ function genTeeOutline(surface, w, h) {
     out.minX = Math.max(out.minX, -m); out.maxX = Math.min(out.maxX, w + m);
     out.minY = Math.max(out.minY, -m); out.maxY = Math.min(out.maxY, h + m);
   }
-  return { ...out, ppi: APPAREL_CANVAS_PPI.garment, zones };
+  // Canvas px per inch: one screen scale for the shirt in every location.
+  return { ...out, ppi: genTeeCanvasPerPhotoPx() * k, zones, shade, full: !!surface.full };
 }
 // Another location's design, drawn small in its dashed zone (screen only).
 function genZoneArtMarkup(key) {
@@ -8333,18 +9493,41 @@ function genZoneArtMarkup(key) {
     .replace(/url\(#([^)]+)\)/g, (_, id) => `url(#${pre}${id})`)
     .replace(/href="#([^"]+)"/g, (_, id) => `href="#${pre}${id}"`)).join('');
 }
-function genZonesMarkup(zones, ppi, dark) {
+// The print locations on this side of the shirt as labeled dashed overlays
+// (screen only). Full prints get a violet outline and a tab label at their top
+// corner (their middle is where the other locations sit); their art is trimmed
+// to the shirt (garmentMask: the photo or drawn body, in canvas px).
+function genZonesMarkup(zones, ppi, dark, garmentMask = '') {
   const f = n => +(n * ppi).toFixed(1);
-  return zones.map(z => {
+  const maskDef = garmentMask && zones.some(z => z.full && z.art) ? `<defs class="dz-guide"><mask id="gen-zone-garment" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000" style="mask-type:alpha">${garmentMask}</mask></defs>` : '';
+  return maskDef + zones.map(z => {
     const art = z.art ? genZoneArtMarkup(z.key) : '';
     const label = escapeHtml(z.label);
-    return `<g class="dz-guide dz-zone" data-zone="${escapeHtml(z.key)}" onclick="genSetSurface('${escapeHtml(z.key)}')" style="cursor:pointer;">
+    const stroke = z.full ? (dark ? '#c4b5fd' : '#7c3aed') : (dark ? '#d4d4d8' : '#64748b');
+    const artSvg = art ? `<svg x="${f(z.x)}" y="${f(z.y)}" width="${f(z.w)}" height="${f(z.h)}" viewBox="0 0 ${f(z.w)} ${f(z.h)}" pointer-events="none">${art}</svg>` : '';
+    const text = z.full
+      ? genAreaTabMarkup(f(z.x), f(z.y), z.label, stroke)
+      : art ? '' : `<text class="dz-area-guide" x="${f(z.x + z.w / 2)}" y="${f(z.y + z.h / 2)}" dy=".35em" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(7, Math.min(11, f(z.w) / 7))}" font-weight="600" fill="${dark ? '#e4e4e7' : '#52525b'}" pointer-events="none">${label}</text>`;
+    return `<g class="dz-guide dz-zone${z.full ? ' dz-zone-full' : ''}" data-zone="${escapeHtml(z.key)}" onclick="genSetSurface('${escapeHtml(z.key)}')" style="cursor:pointer;">
       <title>Design the ${label} print</title>
-      <rect x="${f(z.x)}" y="${f(z.y)}" width="${f(z.w)}" height="${f(z.h)}" fill="${dark ? '#ffffff' : '#3b82f6'}" fill-opacity=".06" stroke="${dark ? '#d4d4d8' : '#64748b'}" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
-      ${art ? `<svg x="${f(z.x)}" y="${f(z.y)}" width="${f(z.w)}" height="${f(z.h)}" viewBox="0 0 ${f(z.w)} ${f(z.h)}" pointer-events="none">${art}</svg>` : ''}
-      ${art ? '' : `<text x="${f(z.x + z.w / 2)}" y="${f(z.y + z.h / 2)}" dy=".35em" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(7, Math.min(11, f(z.w) / 7))}" font-weight="600" fill="${dark ? '#e4e4e7' : '#52525b'}" pointer-events="none">${label}</text>`}
+      <rect class="dz-area-guide" x="${f(z.x)}" y="${f(z.y)}" width="${f(z.w)}" height="${f(z.h)}" fill="${z.full ? 'none' : dark ? '#ffffff' : '#3b82f6'}" fill-opacity=".06" stroke="${stroke}" stroke-width="1" stroke-dasharray="${z.full ? '6 4' : '4 3'}" vector-effect="non-scaling-stroke"${z.full ? ' pointer-events="stroke"' : ''}/>
+      ${artSvg ? (z.full && maskDef ? `<g mask="url(#gen-zone-garment)">${artSvg}</g>` : artSvg) : ''}
+      ${text}
     </g>`;
   }).join('');
+}
+/** A small label tab inside the top-left corner of a print area (x, y in canvas px). */
+function genAreaTabMarkup(x, y, label, color) {
+  const w = Math.round(String(label).length * 5.6 + 14);
+  return `<g class="dz-guide dz-area-tab dz-area-guide" pointer-events="none"><rect x="${x + 3}" y="${y + 3}" width="${w}" height="15" rx="4" fill="${color}"/><text x="${x + 3 + w / 2}" y="${y + 13.6}" text-anchor="middle" font-family="Inter,sans-serif" font-size="9.5" font-weight="700" fill="#ffffff">${escapeHtml(label)}</text></g>`;
+}
+/** Where the shirt photo's shading goes on the canvas now (designer/product-previews.js), in canvas px; null off tees. */
+function genShadeSource() {
+  if (!isGeneric(currentProduct) || genApparelKind() !== 'garment') return null;
+  const g = genGeometry();
+  const sh = g.outline?.shade;
+  if (!sh) return null;
+  return { href: sh.href, view: sh.view, full: !!g.outline.full, x: sh.x * g.ppi, y: sh.y * g.ppi, w: sh.w * g.ppi, h: sh.h * g.ppi };
 }
 function genOutlineMarkup(outline, ppi) {
   const f = n => +(n * ppi).toFixed(1);
@@ -8620,10 +9803,10 @@ function buildGenericSVG(surface = genSurface()) {
       <clipPath id="gen-clip-bleed"><path d="${d}" transform="${genScaleAbout(cw, ch, bleed)}"/></clipPath>
     </defs>
     ${o ? genOutlineMarkup(o, g.ppi) : ''}
-    ${o?.zones?.length ? genZonesMarkup(o.zones, g.ppi, !genIsLight(genColor(rec)?.hex || '#ffffff')) : ''}
+    ${o?.zones?.length ? genZonesMarkup(o.zones, g.ppi, !genIsLight(genColor(rec)?.hex || '#ffffff'), genOutlineMarkup({ ...o, shapes: (o.shapes || []).slice(0, 1) }, g.ppi).replace(' class="dz-guide"', '')) : ''}
     ${ys?.stake ? `<image class="dz-guide" href="${YARD_SIGN.stake}" x="${ys.stake.x}" y="${ys.stake.y}" width="${ys.stake.w}" height="${ys.stake.h}" preserveAspectRatio="none"/>` : ''}
-    ${bleed ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, bleed)}" fill="#ffd7d7" opacity=".28"/>` : ''}
-    ${o ? `<path class="dz-guide" d="${d}" fill="#3b82f6" fill-opacity=".04" stroke="#60a5fa" stroke-width="1" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>` : `${sv?.back || ''}<path d="${d}" fill="${ys ? ys.fill : sv ? sv.fill : look.fill}"/>`}
+    ${bleed ? `<path class="dz-guide dz-area-guide" d="${d}" transform="${genScaleAbout(cw, ch, bleed)}" fill="#ffd7d7" opacity=".28"/>` : ''}
+    ${o ? `<path class="dz-guide dz-area-guide" d="${d}" fill="#3b82f6" fill-opacity=".04" stroke="${o.full ? '#7c3aed' : '#60a5fa'}" stroke-width="1" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>${o.zones?.some(z => z.art) && surface?.label ? genAreaTabMarkup(0, 0, surface.label, o.full ? '#7c3aed' : '#2563eb').replace('dz-area-tab"', 'dz-area-tab dz-area-guide"') : ''}` : `${sv?.back || ''}<path d="${d}" fill="${ys ? ys.fill : sv ? sv.fill : look.fill}"/>`}
     ${ys ? `<image class="dz-guide" href="${ys.board}" x="0" y="0" width="${cw}" height="${ch}" preserveAspectRatio="none" clip-path="url(#gen-clip)"/>` : sv ? sv.under : look.defs.includes('gen-tex') ? `<path d="${d}" fill="url(#gen-tex)"/>` : ''}
     ${bleed ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, bleed)}" fill="none" stroke="#ff9999" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" opacity=".7"/>` : ''}
     ${safe ? `<path class="dz-guide" d="${d}" transform="${genScaleAbout(cw, ch, -safe)}" fill="none" stroke="#93c5fd" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" opacity=".8"/>` : ''}
@@ -8687,7 +9870,9 @@ function genSetLocation(gi, ai) {
   const o = genOptions();
   const grp = o.groups[gi];
   if (!grp) return;
-  const loc = genAreaOf(grp.options.find(a => genAreaOf(a)))?.location;
+  // The group's location now: its chosen option's (a Full front can share the Front Print group), else its first.
+  const areaOf = key => genAreaOf(grp.options.find(a => a.key === key));
+  const loc = areaOf(gen.addons[grp.group])?.location || genAreaOf(grp.options.find(a => genAreaOf(a)))?.location;
   const surfacesBefore = genSurfaces();
   const was = surfacesBefore.find(s => s.location === loc);
   if (ai < 0) {
@@ -8702,24 +9887,51 @@ function genSetLocation(gi, ai) {
   }
   const next = grp.options[ai];
   if (!next) return;
+  const nextLoc = genAreaOf(next)?.location || loc;
   // Changing a size: design it there, and keep the layers where they were on the shirt.
   if (was && gen.surfaceKey !== was.key) genSetSurface(was.key);
   const before = genSurface();
   genSetAddon(gi, ai);
-  const after = genSurfaces().find(s => s.location === loc);
+  const after = genSurfaces().find(s => s.location === nextLoc);
   if (after && before && after.key === before.key && gen.surfaceKey === after.key) {
     genKeepLayersOnShirt(before, after);
   } else if (after && gen.surfaceKey !== after.key) {
+    // Another location of the same group (standard front ↔ full front): the design moves with it, where it was on the shirt.
+    if (before && before.key !== after.key && !genSurfaces().some(s => s.key === before.key) && gen.surfaceSnapshots[before.key] && !gen.surfaceSnapshots[after.key]?.layers?.length) {
+      const { dx, dy } = genTeeShift(before, after);
+      gen.surfaceSnapshots[after.key] = genShiftSnapshot(gen.surfaceSnapshots[before.key], dx, dy);
+      delete gen.surfaceSnapshots[before.key];
+    }
     genSetSurface(after.key);
   }
   renderToolPanel();
 }
+/** Full front / back without a price option on this product: on or off (quoted with the proof). */
+function genSetFullPrint(loc, on) {
+  if (!TEE_LOCATIONS[loc]?.full) return;
+  const had = genSurfaces().find(s => s.key === loc);
+  if (!on) {
+    if (!had) return;
+    if (genSurfaceHasDesign(loc) && !confirm(`Remove the ${had.label} print?\n\nIts design will be deleted.`)) { renderToolPanel(); return; }
+    if (gen.surfaceKey === loc) { layers.forEach(l => l.el?.remove()); layers = []; selLayer = -1; }
+    delete gen.surfaceSnapshots[loc];
+    genApply(() => { gen.fullPrints = { ...(gen.fullPrints || {}) }; delete gen.fullPrints[loc]; });
+    delete gen.surfaceSnapshots[loc];
+    renderToolPanel();
+    return;
+  }
+  if (!had) genApply(() => { gen.fullPrints = { ...(gen.fullPrints || {}), [loc]: true }; });
+  // The product may have a price option for it after all (genAdoptFullPrintOptions): design it either way.
+  const s = genSurfaces().find(x => x.location === loc);
+  if (s && gen.surfaceKey !== s.key) genSetSurface(s.key);
+  renderToolPanel();
+}
 /** The print area being edited changed size or place on the shirt: move the layers so they stay put. */
 function genKeepLayersOnShirt(before, after) {
-  const ppi = genGeometry().ppi;
-  const dx = ((before.cx - before.width / 2) - (after.cx - after.width / 2)) * ppi;
-  const dy = ((before.cy - before.height / 2) - (after.cy - after.height / 2)) * ppi;
-  const W0 = before.width * ppi, H0 = before.height * ppi, W1 = after.width * ppi, H1 = after.height * ppi;
+  const C = genTeeCanvasPerPhotoPx();
+  const rb = genTeePhotoRect(before), ra = genTeePhotoRect(after);
+  const dx = (rb.x0 - ra.x0) * C, dy = (rb.y0 - ra.y0) * C;
+  const W0 = (rb.x1 - rb.x0) * C, H0 = (rb.y1 - rb.y0) * C, W1 = (ra.x1 - ra.x0) * C, H1 = (ra.y1 - ra.y0) * C;
   const live = layers.filter(l => l.el);
   const fits = live.every(l => l.x + dx >= 0 && l.x + dx <= W1 && l.y + dy >= 0 && l.y + dy <= H1);
   if (fits) {
@@ -8737,21 +9949,11 @@ function genKeepLayersOnShirt(before, after) {
   }
   updateSelectionBox();
 }
-/** Tees: standard (the Front Print option's area) or full print (the whole front of the shirt). */
-function genSetPrintCoverage(value) {
-  const v = value === 'full' ? 'full' : 'standard';
-  if ((gen.printCoverage === 'full' ? 'full' : 'standard') === v) return;
-  if (gen.surfaceKey !== 'front' && genSurfaces().some(s => s.key === 'front')) genSetSurface('front');
-  const before = genSurface();
-  genApply(() => { gen.printCoverage = v; });
-  const after = genSurface();
-  if (before && after && before.key === after.key) genKeepLayersOnShirt(before, after);
-}
 /** Switch to a view (front / back / sleeves / label): its first location, or offer to add one. */
 function genShowView(view) {
   const here = genSurfaces().filter(s => s.view === view);
   if (here.length) { if (!here.some(s => s.key === gen.surfaceKey)) genSetSurface(here[0].key); renderToolPanel(); return; }
-  const cand = genLocationGroups().find(x => TEE_LOCATIONS[x.area.location]?.view === view && !x.area.spot);
+  const cand = genLocationGroups().find(x => TEE_LOCATIONS[x.area.location]?.view === view && !x.area.spot && !TEE_LOCATIONS[x.area.location]?.full);
   if (!cand) return;
   const opt = cand.grp.options.find(a => genAreaOf(a)) || cand.grp.options[0];
   const label = genTeeAreaLabel(genAreaOf(opt));
@@ -8799,14 +10001,16 @@ function genLocationsSection(o, sec) {
     const chosenKey = gen.addons[grp.group];
     const priced = grp.options.filter(a => genAreaOf(a));
     const hasFree = priced.some(a => !Number(a.price));
-    const s = surfaces.find(x => x.location === area.location);
+    const chosenArea = genAreaOf(grp.options.find(a => a.key === chosenKey));
+    const s = surfaces.find(x => x.location === (chosenArea || area).location);
+    const fullHelp = [...new Set(priced.map(a => genAreaOf(a).location))].filter(l => TEE_FULL_HELP[l]).map(l => genFullHelpMarkup(l)).join('');
     const editing = s && cur && s.key === cur.key;
     const design = s ? `<button onclick="genSetSurface('${s.key}');renderToolPanel();" class="opt-btn${editing ? ' active' : ''}" style="font-size:11px;padding:4px 9px;white-space:nowrap;">${editing ? 'Editing' : 'Design'}</button>` : '';
     const box = on => `<span style="display:inline-grid;place-items:center;width:15px;height:15px;border-radius:4px;border:1.5px solid ${on ? '#2563eb' : '#d4d4d8'};background:${on ? '#2563eb' : 'white'};flex-shrink:0;">${on ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' : ''}</span>`;
     if (priced.length === 1 && !hasFree) {
       const a = priced[0];
       const on = chosenKey === a.key;
-      return `<div style="display:flex;gap:6px;align-items:center;"><button role="checkbox" aria-checked="${on}" onclick="genSetLocation(${gi}, ${on ? -1 : grp.options.indexOf(a)})" style="flex:1;display:flex;align-items:center;gap:8px;padding:7px 9px;border:1.5px solid ${on ? '#2563eb' : '#e4e4e7'};border-radius:7px;background:${on ? '#eff6ff' : 'white'};cursor:pointer;text-align:left;">${box(on)}<span style="flex:1;min-width:0;"><span style="display:block;font-size:12px;font-weight:600;color:#18181b;">${escapeHtml(grp.group)}</span><span style="display:block;font-size:10px;color:#71717a;">${escapeHtml(a.label)}</span></span><span style="font-size:11px;font-weight:600;color:#52525b;white-space:nowrap;">${genPriceText(a)}</span></button>${on ? design : ''}</div>`;
+      return `<div style="display:flex;gap:6px;align-items:center;"><button role="checkbox" aria-checked="${on}" onclick="genSetLocation(${gi}, ${on ? -1 : grp.options.indexOf(a)})" style="flex:1;display:flex;align-items:center;gap:8px;padding:7px 9px;border:1.5px solid ${on ? '#2563eb' : '#e4e4e7'};border-radius:7px;background:${on ? '#eff6ff' : 'white'};cursor:pointer;text-align:left;">${box(on)}<span style="flex:1;min-width:0;"><span style="display:block;font-size:12px;font-weight:600;color:#18181b;">${escapeHtml(grp.group)}</span><span style="display:block;font-size:10px;color:#71717a;">${escapeHtml(a.label)}</span></span><span style="font-size:11px;font-weight:600;color:#52525b;white-space:nowrap;">${genPriceText(a)}</span></button>${on ? design : ''}</div>${fullHelp}`;
     }
     const current = grp.options.find(a => a.key === chosenKey) || (hasFree ? priced.find(a => !Number(a.price)) : null);
     const opts = [...(hasFree ? [] : [{ none: true }]), ...priced].map(a => {
@@ -8814,9 +10018,39 @@ function genLocationsSection(o, sec) {
       const click = a.none ? `genSetLocation(${gi}, -1)` : `genSetLocation(${gi}, ${grp.options.indexOf(a)})`;
       return `<button role="radio" aria-checked="${on}" onclick="${click}" style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;border:1.5px solid ${on ? '#2563eb' : '#e4e4e7'};border-radius:7px;background:${on ? '#eff6ff' : 'white'};cursor:pointer;text-align:left;"><span style="font-size:11.5px;font-weight:${on ? 700 : 500};color:#18181b;">${escapeHtml(a.none ? 'None' : a.label)}</span><span style="font-size:10.5px;font-weight:600;color:#71717a;white-space:nowrap;">${a.none ? '' : genPriceText(a)}</span></button>`;
     }).join('');
-    return `<div style="border:1.5px solid ${current ? '#bfdbfe' : '#e4e4e7'};border-radius:8px;padding:8px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;"><span style="font-size:12px;font-weight:700;color:#18181b;">${escapeHtml(grp.group)}</span>${current ? design : ''}</div><div role="radiogroup" aria-label="${escapeHtml(grp.group)}" style="display:flex;flex-direction:column;gap:4px;">${opts}</div></div>`;
+    return `<div style="border:1.5px solid ${current ? '#bfdbfe' : '#e4e4e7'};border-radius:8px;padding:8px;"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;"><span style="font-size:12px;font-weight:700;color:#18181b;">${escapeHtml(grp.group)}</span>${current ? design : ''}</div><div role="radiogroup" aria-label="${escapeHtml(grp.group)}" style="display:flex;flex-direction:column;gap:4px;">${opts}</div>${fullHelp}</div>`;
+  });
+  // Full front / back the product has no price option for: in their place in the list (after the front, after the back).
+  const order = Object.keys(TEE_LOCATIONS);
+  const groups = genLocationGroups(o);
+  genFullPrintRows(o).forEach(r => {
+    const at = groups.findIndex(x => order.indexOf(x.area.location) > order.indexOf(r.loc));
+    const i = at < 0 ? rows.length : at + rows.length - groups.length;
+    rows.splice(i, 0, r.html);
   });
   return sec('Print Locations', `<div style="display:flex;flex-direction:column;gap:6px;">${rows.join('')}</div><div style="font-size:10.5px;color:#71717a;margin-top:7px;line-height:1.45;">Add as many locations as you like; each has its own design. Click a dashed area on the shirt, or a tab above it, to design that location.</div>`);
+}
+
+/** The help line under Full front / Full back. */
+function genFullHelpMarkup(loc) {
+  return `<div style="display:flex;gap:6px;align-items:flex-start;font-size:10.5px;color:#6d28d9;background:#f5f3ff;border-radius:6px;padding:6px 8px;margin-top:5px;line-height:1.45;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:1px;"><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg><span>${escapeHtml(TEE_FULL_HELP[loc])}</span></div>`;
+}
+/** Rows for Full front / Full back where the product has no price option for them: { loc, html }. */
+function genFullPrintRows(o = genOptions()) {
+  if (genApparelKind() !== 'garment') return [];
+  const offered = new Set(genLocationGroups(o).flatMap(x => x.grp.options.map(a => genAreaOf(a)?.location)).filter(Boolean));
+  const surfaces = genSurfaces();
+  const cur = genSurface();
+  return ['full-front', 'full-back'].filter(loc => !offered.has(loc)).map(loc => {
+    const s = surfaces.find(x => x.location === loc);
+    const on = !!s;
+    const editing = on && cur && s.key === cur.key;
+    const label = TEE_LOCATIONS[loc].label;
+    const box = `<span style="display:inline-grid;place-items:center;width:15px;height:15px;border-radius:4px;border:1.5px solid ${on ? '#7c3aed' : '#d4d4d8'};background:${on ? '#7c3aed' : 'white'};flex-shrink:0;">${on ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' : ''}</span>`;
+    const design = on ? `<button onclick="genSetSurface('${s.key}');renderToolPanel();" class="opt-btn${editing ? ' active' : ''}" style="font-size:11px;padding:4px 9px;white-space:nowrap;">${editing ? 'Editing' : 'Design'}</button>` : '';
+    const html = `<div data-full-print="${loc}"><div style="display:flex;gap:6px;align-items:center;"><button role="checkbox" aria-checked="${on}" onclick="genSetFullPrint('${loc}', ${!on})" style="flex:1;display:flex;align-items:center;gap:8px;padding:7px 9px;border:1.5px solid ${on ? '#7c3aed' : '#e4e4e7'};border-radius:7px;background:${on ? '#f5f3ff' : 'white'};cursor:pointer;text-align:left;">${box}<span style="flex:1;min-width:0;"><span style="display:block;font-size:12px;font-weight:600;color:#18181b;">${escapeHtml(label)}</span><span style="display:block;font-size:10px;color:#71717a;">Edge to edge, about ${TEE_FULL_PRINT.w}" × ${TEE_FULL_PRINT.h}"</span></span><span style="font-size:10.5px;font-weight:600;color:#6d28d9;white-space:nowrap;">Quoted with proof</span></button>${design}</div>${genFullHelpMarkup(loc)}</div>`;
+    return { loc, html };
+  });
 }
 
 // ── Generic option panel ──
@@ -8887,12 +10121,10 @@ function renderGeneric() {
       return `<button role="radio" aria-checked="${on}" aria-label="${escapeHtml(c.name)}" title="${escapeHtml(c.name)}" onclick="genSetColor(${i})" style="width:30px;height:30px;border-radius:50%;background:${bg};border:1px solid #d4d4d8;cursor:pointer;position:relative;box-shadow:${on ? '0 0 0 2px white,0 0 0 4px #2563eb' : 'none'};">${on ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${genIsLight(c.hex) ? '#18181b' : '#ffffff'}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;inset:0;margin:auto;"><polyline points="20 6 9 17 4 12"/></svg>` : ''}</button>`;
     }).join('')}</div>`));
   }
-  if (genApparelKind(rec) === 'garment') {
-    const full = gen.printCoverage === 'full';
-    parts.push(sec('Print Coverage', `${list([
-      choice(!full, "genSetPrintCoverage('standard')", 'Standard print area', 'The Front Print size you chose'),
-      choice(full, "genSetPrintCoverage('full')", 'Full print (all-over)', 'Your design covers the whole front of the shirt'),
-    ])}${full ? '<div style="font-size:10.5px;color:#71717a;margin-top:6px;line-height:1.45;">Anything outside the shirt is trimmed off. All-over printing may cost extra; we confirm the price with your proof.</div>' : ''}`));
+  if (genApparelKind(rec) === 'garment' && !tee) {
+    // Garments without priced print locations: Full front / back on their own.
+    const rows = genFullPrintRows(o);
+    if (rows.length) parts.push(sec('Full Print', `<div style="display:flex;flex-direction:column;gap:6px;">${rows.map(r => r.html).join('')}</div>`));
   }
   if (o.colorspecs.length) {
     parts.push(sec(labels.colorspec, list(o.colorspecs.map((c, i) => choice(c === gen.colorspec, `genSetOption('colorspec', ${i})`, c, labels.apparel ? '' : isDoubleSidedSpec(c) ? 'Printed front and back' : 'Printed on the front')))));
@@ -9708,14 +10940,14 @@ async function ai2ApplyVersion(i) {
   const v = ai2.versions[i];
   if (!v) return;
   if (v.kind === 'layout') {
-    _applyTemplate({ id: 'ai-generated', name: v.layout?.name || 'AI Design', elements: v.layout?.elements || [] }, { ai: true, keepTool: true });
+    _applyTemplate({ id: 'ai-generated', name: v.layout?.name || 'AI Design', elements: v.layout?.elements || [] }, { ai: true, keepTool: true, label: `AI Design v${i + 1}` });
     ai2DropLayers('_ai');
     if (!v.thumb) { try { v.thumb = await rasterizeDesignPng(360); } catch {} }
   } else {
     const src = await ai2ImageSrc(v.url);
     const existing = layers.find(l => l._ai && l.el?.querySelector('image'));
     if (existing) {
-      saveHistory();
+      saveHistory(`AI Design v${i + 1}`);
       existing.el.querySelector('image').setAttribute('href', src);
       existing.name = `AI design v${i + 1}`;
       if (currentTool === 'layers') setTool('layers');
@@ -9880,7 +11112,7 @@ function ai2StartOver() {
   if (ai2.busy) return;
   const fromStyles = !!ai2Cur()?.style?.slug;
   if (!confirm('Remove the AI design from your canvas and write a new request?\n\nYour earlier versions stay in "Your AI designs" if you want one back.')) return;
-  saveHistory();
+  saveHistory('Removed the AI design');
   if (ai2.before) {
     const before = ai2.before;
     restoreDesign(before);
@@ -10040,7 +11272,7 @@ function renderAiVersionsList(lbl) {
     </div>`;
   let html = '';
   if (mine.length) html += `${lbl('Your AI designs')}<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${mine.map(({ v, i }) => tile(v.kind === 'layout' ? v.thumb : v.url, `v${i + 1}`, `ai2Use(${i})`, v.kind !== 'layout' ? `<a href="${escapeHtml(v.url)}" target="_blank" rel="noopener" download class="mk-small" aria-label="Download">↓</a>` : '')).join('')}</div>`;
-  if (past.length) html += `<button type="button" onclick="setTool('saved')" style="margin-top:12px;width:100%;padding:9px 10px;border:1px solid #e4e4e7;border-radius:8px;background:white;cursor:pointer;font-size:12px;color:#18181b;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:8px;"><span>Your earlier AI designs (${(ai2.past || []).length}) are in <b>My Designs</b></span><span aria-hidden="true">→</span></button>`;
+  if (past.length) html += `<button type="button" onclick="setTool('saved')" style="margin-top:12px;width:100%;padding:9px 10px;border:1px solid #e4e4e7;border-radius:8px;background:white;cursor:pointer;font-size:12px;color:#18181b;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:8px;"><span>Your earlier AI designs (${(ai2.past || []).length}) are in <b>Designs</b></span><span aria-hidden="true">→</span></button>`;
   return html;
 }
 
@@ -10257,7 +11489,7 @@ function dnHomeDesignFromUrl() {
   if (!data || data.v !== 1 || String(data.slug || '').toLowerCase() !== slug || !(at > 0) || Date.now() - at > 6 * 3600e3 || at - Date.now() > 60e3) return;
   const elements = Array.isArray(data.elements) ? data.elements.filter(e => e && typeof e === 'object').slice(0, 40) : [];
   if (!elements.length) return;
-  const added = dnAddElements(elements, { tag: '_tpl', replace: true, ar: Number(data.ar) > 0 ? Number(data.ar) : null, group: `home:${Date.now()}` });
+  const added = dnAddElements(elements, { tag: '_tpl', replace: true, ar: Number(data.ar) > 0 ? Number(data.ar) : null, group: `home:${Date.now()}`, label: 'Brought in your design from the home page' });
   // Arched lettering in a wide font needs a longer arc than the text box gives it, or its ends are cut off.
   if (added.length === elements.length) added.forEach((layer, i) => {
     const w = Number(elements[i].archW), sizer = Number(elements[i].sizer);
@@ -10518,6 +11750,8 @@ async function rasterizeDesignPng(maxSide = 1600) {
   const clone = svg.cloneNode(true);
   clone.querySelectorAll('#selection-group,#designer-selection-overlay,[id$="-placeholder"],.dz-guide').forEach(el => el.remove());
   const design = clone.querySelector('#canvas-design');
+  // Full prints: the shirt-shaped mask is an on-screen preview; the print file is the whole print rectangle.
+  clone.querySelector('#pp-garment-wrap')?.removeAttribute('mask');
   clone.querySelectorAll('[stroke-dasharray]').forEach(el => { if (!design || !design.contains(el)) el.remove(); });
   clone.removeAttribute('style');
   const scale = maxSide / Math.max(aw, ah);
@@ -10637,26 +11871,30 @@ setTool('swap');
 loadCustomerDesignDrafts();
 initDesignerCatalog().catch(error => console.error('Designer catalog failed to load.', error)).finally(() => { designerBooting = false; styBootFromUrl(); }); // loads /api/designer/products, then ?product= / ?draft= / a draft kept across sign-in
 document.addEventListener('keydown', e => {
+  if (e.defaultPrevented) return; // e.g. the guided tour used the key
   const tag = (e.target && e.target.tagName || '').toLowerCase();
-  if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return;
+  if (document.querySelector('.dn-tour-on')) return;
   const ctrl = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
   if (ctrl && key === 'z') { e.preventDefault(); e.shiftKey ? redoDesign() : undoDesign(); return; }
   if (ctrl && key === 'y') { e.preventDefault(); redoDesign(); return; }
+  if (ctrl && key === 'a') { if (!layers.length) return; e.preventDefault(); dnSelectAll(); return; }
   if (ctrl && key === 'c') { e.preventDefault(); copyLayer(); return; }
   if (ctrl && key === 'v') { e.preventDefault(); pasteLayer(); return; }
   if (ctrl && key === 'd') { e.preventDefault(); duplicateLayer(); return; }
-  if ((key === 'delete' || key === 'backspace') && selLayer >= 0) {
+  if ((key === 'delete' || key === 'backspace') && dnSelLayers().length) {
     e.preventDefault();
-    deleteLayer(selLayer);
+    dnDeleteSelected();
     return;
   }
-  if (key === 'escape') { selectLayer(-1, false); return; }
+  if (key === 'escape') { if (dnMultiMode) dnSetMultiMode(false); selectLayer(-1, false); return; }
+  if (!dnSelLayers().length) return;
   const nudge = e.shiftKey ? 10 : 1;
-  if (key === 'arrowleft')  { e.preventDefault(); nudgeLayer(-nudge, 0); return; }
-  if (key === 'arrowright') { e.preventDefault(); nudgeLayer(nudge, 0);  return; }
-  if (key === 'arrowup')    { e.preventDefault(); nudgeLayer(0, -nudge); return; }
-  if (key === 'arrowdown')  { e.preventDefault(); nudgeLayer(0, nudge);  return; }
+  if (key === 'arrowleft')  { e.preventDefault(); dnNudgeSelected(-nudge, 0); return; }
+  if (key === 'arrowright') { e.preventDefault(); dnNudgeSelected(nudge, 0);  return; }
+  if (key === 'arrowup')    { e.preventDefault(); dnNudgeSelected(0, -nudge); return; }
+  if (key === 'arrowdown')  { e.preventDefault(); dnNudgeSelected(0, nudge);  return; }
 });
 </script>
 
@@ -11230,6 +12468,12 @@ function dnToast(msg, type = 'info', duration = 3200) {
   <button class="dn-mob-tool-row" onclick="closeMobToolsMenu();setTool('ai')">
     <svg width="20" height="20" viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>AI Design (Gemini)
   </button>
+  <button class="dn-mob-tool-row" onclick="closeMobToolsMenu();setTool('history')">
+    <svg width="20" height="20" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><polyline points="3 3.5 3.5 8 8 7.5"/><polyline points="12 7.5 12 12 15 14"/></svg>History
+  </button>
+  <button class="dn-mob-tool-row" onclick="closeMobToolsMenu();window.dnStartTour && dnStartTour(true)">
+    <svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Take the tour
+  </button>
   <button class="dn-mob-tool-row" onclick="closeMobToolsMenu();openMockupPanel()">
     <svg width="20" height="20" viewBox="0 0 24 24"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>Photorealistic mockup
   </button>
@@ -11255,5 +12499,7 @@ function dnToast(msg, type = 'info', duration = 3200) {
 </div>
 <!-- "Your design on other products" column + garment / bottle shading (needs the globals above) -->
 <script src="/designer/product-previews.js"></script>
+<!-- First-visit guided tour; "Take the tour" replays it -->
+<script src="/designer/js/tour.js"></script>
 </body>
 </html>

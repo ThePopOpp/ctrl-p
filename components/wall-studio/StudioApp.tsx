@@ -2,21 +2,34 @@
 
 import { useEffect } from "react";
 
-import { cn } from "@/lib/utils";
 import { BookingDialog } from "@/components/wall-studio/BookingDialog";
-import { DesignCard } from "@/components/wall-studio/DesignCard";
-import { DesignSlider } from "@/components/wall-studio/DesignSlider";
 import { InstallQuoteSheet } from "@/components/wall-studio/InstallQuoteSheet";
 import { SizeDialog } from "@/components/wall-studio/SizeDialog";
 import { VisualizerDrawer } from "@/components/wall-studio/VisualizerDrawer";
+import { DesignGallery } from "@/components/wall-studio/landing/DesignGallery";
+import { GALLERY_ID } from "@/components/wall-studio/landing/families";
+import { money } from "@/lib/wall-studio/pricing";
 import { useWallStudio } from "@/lib/wall-studio/store";
-import { WS_CATEGORIES, type WsCategory } from "@/lib/wall-studio/types";
 
-const ALL_CATS: Array<{ value: WsCategory | "all"; label: string }> = [{ value: "all", label: "All" }, ...WS_CATEGORIES];
+// Landing-page helpers shared by the server-rendered sections (which can't
+// style off the live accent themselves): accent text that stays readable in
+// dark mode, and the final CTA's slow swatch drift.
+const LANDING_CSS = `
+.ws-accent-text{color:var(--ws-accent);}
+.dark .ws-accent-text{color:color-mix(in srgb,var(--ws-accent) 55%,#fff);}
+@keyframes ws-float{from{transform:translateY(-10px)}to{transform:translateY(10px)}}
+.ws-cta-drift>div{animation:ws-float 7s ease-in-out infinite alternate;}
+.ws-cta-drift>div:nth-child(even){animation-delay:-3.5s;}
+@media (prefers-reduced-motion:reduce){.ws-cta-drift>div{animation:none;}}
+`;
 
-export function StudioApp() {
-  const { products, selected, openVisualizer, openLook, openSizeDialog, setInstallOpen, setBookingOpen, cat, setCat } =
-    useWallStudio();
+/**
+ * The /studio page shell: hero, the design gallery, the editor and the
+ * commerce dialogs. `afterHero` and `children` are server-rendered landing
+ * sections, placed after the hero and after the gallery.
+ */
+export function StudioApp({ afterHero, children }: { afterHero?: React.ReactNode; children?: React.ReactNode }) {
+  const { products, selected, openVisualizer, openLook, setInstallOpen, setBookingOpen } = useWallStudio();
 
   // Deep links: /studio?look=<id> opens a saved look, /studio?visualize=1 the editor.
   useEffect(() => {
@@ -27,11 +40,12 @@ export function StudioApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on load
   }, []);
   const accent = selected?.accent_hex ?? "#2f6b4f";
-  const list = products.filter((p) => cat === "all" || p.category === cat);
-  const CATS = ALL_CATS.filter((c) => c.value === "all" || products.some((p) => p.category === c.value));
+  const familyCount = new Set(products.map((p) => p.category)).size;
+  const fromPrice = products.length ? Math.min(...products.map((p) => p.price_per_sqft)) : null;
 
   return (
     <div style={{ "--ws-accent": accent } as React.CSSProperties} className="bg-white dark:bg-zinc-950">
+      <style>{LANDING_CSS}</style>
       {/* Hero */}
       <section className="mx-auto max-w-[1280px] px-6 pb-8 pt-14 lg:pt-20">
         <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.15em] text-zinc-400">Wall Studio</p>
@@ -53,7 +67,7 @@ export function StudioApp() {
             Try the visualizer
           </button>
           <a
-            href="#ws-designs"
+            href={`#${GALLERY_ID}`}
             className="inline-flex items-center rounded-md border border-zinc-300 px-5 py-2.5 text-[15px] font-medium text-zinc-900 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-800"
           >
             Browse designs
@@ -73,55 +87,34 @@ export function StudioApp() {
             Book installation
           </button>
         </div>
-      </section>
-
-      {/* Catalog */}
-      <section id="ws-designs" className="mx-auto max-w-[1280px] px-6 pb-20">
-        <div className="mb-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <h2 className="text-[26px] font-bold tracking-tight text-zinc-900 dark:text-zinc-100">Designs</h2>
-          <span className="text-[13px] text-zinc-500">Priced per square foot · 25 sq ft minimum per panel</span>
-        </div>
-
-        <div className="mb-4 flex flex-wrap gap-2">
-          {CATS.map((c) => {
-            const active = cat === c.value;
-            return (
-              <button
-                key={c.value}
-                type="button"
-                onClick={() => setCat(c.value)}
-                className={cn(
-                  "rounded-full border px-4 py-1.5 text-[13px] font-medium transition-colors",
-                  active
-                    ? "border-transparent text-white"
-                    : "border-zinc-300 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800",
-                )}
-                style={active ? { backgroundColor: "var(--ws-accent)" } : undefined}
-              >
-                {c.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {list.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-zinc-300 py-16 text-center text-sm text-zinc-500 dark:border-zinc-700">
-            No designs available yet.
-          </div>
-        ) : (
-          <DesignSlider>
-            {list.map((p) => (
-              <DesignCard
-                key={p.id}
-                product={p}
-                selected={selected?.id === p.id}
-                onPreview={() => openVisualizer(p)}
-                onAdd={() => openSizeDialog(p)}
-              />
-            ))}
-          </DesignSlider>
+        {products.length > 0 && (
+          <p className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-zinc-500">
+            <span>
+              <strong className="font-semibold text-zinc-900 dark:text-zinc-100">{products.length}</strong> designs
+            </span>
+            <span aria-hidden className="text-zinc-300 dark:text-zinc-700">·</span>
+            <span>
+              <strong className="font-semibold text-zinc-900 dark:text-zinc-100">{familyCount}</strong> finishes
+            </span>
+            {fromPrice != null && (
+              <>
+                <span aria-hidden className="text-zinc-300 dark:text-zinc-700">·</span>
+                <span>
+                  from <strong className="font-semibold text-zinc-900 dark:text-zinc-100">{money(fromPrice)}</strong> / sq ft
+                </span>
+              </>
+            )}
+            <span aria-hidden className="text-zinc-300 dark:text-zinc-700">·</span>
+            <span>Installed across the Phoenix area</span>
+          </p>
         )}
       </section>
+
+      {afterHero}
+
+      <DesignGallery />
+
+      {children}
 
       <VisualizerDrawer />
       <SizeDialog />

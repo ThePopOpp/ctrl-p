@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { categoryHref, matchPages, POPULAR, rankProduct, SEARCH_TABS, searchTab, searchWords, stem, tabForCategory } from "@/lib/site-search";
+import { categoryHref, HOW_TO_SECTIONS, matchPages, POPULAR, rankProduct, SEARCH_TABS, searchTab, searchWords, SITE_FACTS, SITE_PAGES, stem, tabForCategory } from "@/lib/site-search";
 import { relatedProducts, SEARCH_COLUMNS, searchCatalog, type CatalogRow } from "@/lib/site-search-server";
 
 const row = (over: Partial<CatalogRow>): CatalogRow => ({
@@ -83,6 +83,42 @@ describe("searchCatalog", () => {
 
   it("never exposes money or vendor columns", () => {
     expect(SEARCH_COLUMNS).not.toMatch(/price|cost|markup|vendor|margin/);
+  });
+});
+
+describe("how-to help pages", () => {
+  const hrefs = (query: string, tab: "all" | "help" = "all") => matchPages(query, tab).map((page) => page.href);
+
+  it("finds the design tools, apparel and Vision Art Chart pages", () => {
+    expect(hrefs("wall studio")[0]).toBe("/studio");
+    expect(hrefs("tour")).toEqual(expect.arrayContaining(["/studio", "/designer.html", "/faq#design-tools"]));
+    expect(hrefs("full front print")).toEqual(expect.arrayContaining(["/designer.html", "/faq#apparel"]));
+    expect(hrefs("print locations")).toEqual(expect.arrayContaining(["/designer.html", "/faq#apparel"]));
+    expect(hrefs("vision art chart")[0]).toBe("/vision-art-chart.html");
+    expect(hrefs("frame")).toEqual(expect.arrayContaining(["/vision-art-chart.html", "/faq#vision-art-chart"]));
+    expect(hrefs("coroplast")).toEqual(expect.arrayContaining(["/vision-art-chart.html", "/faq#vision-art-chart"]));
+    expect(hrefs("cutout")).toEqual(expect.arrayContaining(["/studio", "/faq#design-tools"]));
+    expect(hrefs("cutouts", "help")).toEqual(["/faq#design-tools"]);
+  });
+
+  it("links every how-to section from search, and every FAQ link names a real section", () => {
+    const faqLinks = SITE_PAGES.filter((page) => page.href.startsWith("/faq#")).map((page) => page.href.slice(5));
+    expect(faqLinks.sort()).toEqual(HOW_TO_SECTIONS.map((section) => section.id).sort());
+    expect(new Set(HOW_TO_SECTIONS.map((section) => section.id)).size).toBe(HOW_TO_SECTIONS.length);
+  });
+
+  it("gives Ask AI every how-to answer and no prices", () => {
+    for (const section of HOW_TO_SECTIONS)
+      for (const item of section.items) {
+        expect(SITE_FACTS).toContain(`${item.q} ${item.a}`);
+        expect(item.a, item.q).not.toMatch(/\$\d/);
+      }
+  });
+
+  it("the FAQ page shows the how-to sections", () => {
+    const faq = readFileSync("app/(site)/faq/page.tsx", "utf8");
+    expect(faq).toMatch(/\.\.\.HOW_TO_SECTIONS/);
+    expect(faq).toMatch(/window\.location\.hash/);
   });
 });
 

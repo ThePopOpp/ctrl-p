@@ -16,7 +16,21 @@ import { money } from "@/lib/wall-studio/pricing";
 import { tileSrc } from "@/lib/wall-studio/tiles";
 import { WS_CATEGORIES, WS_CATEGORY_LABEL, WS_STYLES, type WsCategory } from "@/lib/wall-studio/types";
 import { formatFeet } from "@/lib/wall-studio/calibration";
-import { COVER_PRESETS, coveredDims, DEFAULT_ADJUST, MAX_WALLS, wallDims, type WallAdjust } from "@/lib/wall-studio/walls";
+import {
+  bandPatch,
+  COVER_PRESETS,
+  coverAnchor,
+  coverBand,
+  coveredDims,
+  coverFeet,
+  DEFAULT_ADJUST,
+  MAX_WALLS,
+  moveCoverEdge,
+  presetBand,
+  wallDims,
+  type CoverAnchor,
+  type WallAdjust,
+} from "@/lib/wall-studio/walls";
 
 /** `onPicked` runs after a design is put on the wall (the desktop editor slides out Adjust). */
 export function DesignsPanel({ ed, onPicked }: { ed: Editor; onPicked?: () => void }) {
@@ -62,7 +76,7 @@ export function DesignsPanel({ ed, onPicked }: { ed: Editor; onPicked?: () => vo
   return (
     <>
       {design?.colorMatch && (
-        <div ref={paintRef} className="scroll-mt-2">
+        <div ref={paintRef} data-tour="paint" className="scroll-mt-2">
           <PaintPicker ed={ed} design={design} />
         </div>
       )}
@@ -172,10 +186,31 @@ export function AdjustPanel({ ed }: { ed: Editor }) {
   const dims = wallDims(w);
   const [name, setName] = useState(w.name);
   const [nameFor, setNameFor] = useState(w.id);
+  const band = coverBand(a);
+  const bandAnchor = coverAnchor(band);
+  // Floor up / ceiling down: follows the wall's band; remembered while the design covers the full height.
+  const [anchor, setAnchor] = useState<Exclude<CoverAnchor, "band">>(bandAnchor === "ceiling" ? "ceiling" : "floor");
   if (nameFor !== w.id) {
     setNameFor(w.id);
     setName(w.name);
+    setAnchor(bandAnchor === "ceiling" ? "ceiling" : "floor");
   }
+  const full = band.bottom <= 0 && band.top >= 1;
+  if (!full && bandAnchor !== "band" && bandAnchor !== anchor) setAnchor(bandAnchor);
+  const shownAnchor: CoverAnchor = full ? anchor : bandAnchor;
+  const ft = coverFeet(w);
+  const bandH = coveredDims(w).h;
+
+  function chooseAnchor(next: Exclude<CoverAnchor, "band">) {
+    setAnchor(next);
+    // Same height, anchored the other way.
+    if (!full) ed.act({ type: "setAdjust", id: w.id, patch: bandPatch(presetBand(band.top - band.bottom, next)) });
+  }
+  const edgeSlider = (edge: "top" | "bottom") => ({
+    onStart: ed.beginGesture,
+    onLive: (v: number) => ed.actLive({ type: "setAdjust", id: w.id, patch: bandPatch(moveCoverEdge(coverBand(w.adjust), edge, v / 100)) }),
+    onEnd: ed.endGesture,
+  });
 
   const slider = (key: keyof WallAdjust) => ({
     onStart: ed.beginGesture,
@@ -258,30 +293,63 @@ export function AdjustPanel({ ed }: { ed: Editor }) {
       ) : (
         <>
           <Section title="Height on the wall">
-            <div className="mb-2 grid grid-cols-4 gap-1.5" role="group" aria-label="How far up the wall the design runs">
-              {COVER_PRESETS.map((c) => (
+            <div className="mb-2 grid grid-cols-2 gap-1.5" role="group" aria-label="Which way the design runs">
+              {(
+                [
+                  ["floor", "Floor up"],
+                  ["ceiling", "Ceiling down"],
+                ] as const
+              ).map(([id, label]) => (
                 <button
-                  key={c.label}
+                  key={id}
                   type="button"
-                  aria-pressed={Math.abs(a.cover - c.value) < 0.01}
-                  className={cn(optBtn(Math.abs(a.cover - c.value) < 0.01), "justify-center")}
-                  onClick={() => ed.act({ type: "setAdjust", id: w.id, patch: { cover: c.value } })}
+                  data-cover-anchor={id}
+                  aria-pressed={shownAnchor === id}
+                  className={cn(optBtn(shownAnchor === id), "justify-center")}
+                  onClick={() => chooseAnchor(id)}
                 >
-                  {c.label}
+                  {label}
                 </button>
               ))}
             </div>
+            <div className="mb-2 grid grid-cols-4 gap-1.5" role="group" aria-label={`How much of the wall's height the design covers, ${shownAnchor === "ceiling" ? "down from the ceiling" : "up from the floor"}`}>
+              {COVER_PRESETS.map((c) => {
+                const on = Math.abs(band.top - band.bottom - c.value) < 0.01 && (c.value >= 1 || shownAnchor !== "band");
+                return (
+                  <button
+                    key={c.label}
+                    type="button"
+                    aria-pressed={on}
+                    className={cn(optBtn(on), "justify-center")}
+                    onClick={() => ed.act({ type: "setAdjust", id: w.id, patch: bandPatch(presetBand(c.value, shownAnchor === "ceiling" ? "ceiling" : "floor")) })}
+                  >
+                    {c.label}
+                  </button>
+                );
+              })}
+            </div>
             <RangeRow
-              label="Runs up from the floor"
+              label="Top edge"
               min={10}
               max={100}
-              value={Math.round(a.cover * 100)}
-              display={a.cover >= 1 ? `Full height · ${formatFeet(dims.h)}` : `${formatFeet(coveredDims(w).h)} of ${formatFeet(dims.h)}`}
-              onStart={ed.beginGesture}
-              onLive={(v) => ed.actLive({ type: "setAdjust", id: w.id, patch: { cover: v / 100 } })}
-              onEnd={ed.endGesture}
+              value={Math.round(band.top * 100)}
+              display={band.top >= 1 ? `Ceiling · ${formatFeet(dims.h)}` : `${formatFeet(ft.top)} up`}
+              {...edgeSlider("top")}
             />
-            <Hint>For cladding, slats or a wainscot that stops partway up. You can also drag the ↕ handle on the wall. The price follows the covered height.</Hint>
+            <RangeRow
+              label="Bottom edge"
+              min={0}
+              max={90}
+              value={Math.round(band.bottom * 100)}
+              display={band.bottom <= 0 ? "Floor" : `${formatFeet(ft.bottom)} up`}
+              {...edgeSlider("bottom")}
+            />
+            <Hint>
+              {full
+                ? `Covers the full height · ${formatFeet(dims.h)}. `
+                : `Covers ${formatFeet(bandH)} of ${formatFeet(dims.h)}${shownAnchor === "band" ? ` (${formatFeet(ft.bottom)}–${formatFeet(ft.top)} above the floor)` : shownAnchor === "ceiling" ? ", down from the ceiling" : ", up from the floor"}. `}
+              For cladding, slats, a wainscot or a band along the ceiling. You can also drag the ↕ handles on the wall&apos;s top and bottom edges. The price follows the covered height.
+            </Hint>
           </Section>
 
           <Section
@@ -290,7 +358,7 @@ export function AdjustPanel({ ed }: { ed: Editor }) {
               <button
                 type="button"
                 className="inline-flex items-center gap-1 text-[11.5px] font-medium text-zinc-700 dark:text-zinc-300"
-                onClick={() => ed.act({ type: "setAdjust", id: w.id, patch: { ...DEFAULT_ADJUST, opacity: a.opacity, lighting: a.lighting, brightness: a.brightness, cover: a.cover } })}
+                onClick={() => ed.act({ type: "setAdjust", id: w.id, patch: { ...DEFAULT_ADJUST, opacity: a.opacity, lighting: a.lighting, brightness: a.brightness, cover: a.cover, coverFrom: a.coverFrom } })}
               >
                 <RotateCcw className="h-3 w-3" aria-hidden /> Reset
               </button>

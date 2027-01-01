@@ -1,8 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, MapPin, Menu, Moon, Search, ShoppingCart, Sparkles, Sun, Truck, X } from "lucide-react";
+import { useEffect, useRef, useState, type ComponentType, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  ArrowRight,
+  ChevronDown,
+  Flag,
+  Grid2x2,
+  IdCard,
+  Image as ImageIcon,
+  MapPin,
+  Menu,
+  MessageSquareText,
+  Moon,
+  PenTool,
+  Presentation,
+  Search,
+  Shirt,
+  ShoppingCart,
+  Signpost,
+  Sparkles,
+  Store,
+  Sun,
+  Truck,
+  Wrench,
+  X,
+} from "lucide-react";
 
 import { DownloadAppButton } from "@/components/pwa/download-app-button";
 import { isTypingTarget, SiteSearchPanel } from "@/components/site-search";
@@ -20,40 +43,15 @@ function readCartCount(): number {
   }
 }
 
-function ShopIcon({ name }: { name: string }) {
-  if (name === "largeformat")
-    return (
-      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M13 8C13 7.44772 12.5523 7 12 7C11.4477 7 11 7.44772 11 8H13ZM11 12C11 12.5522 11.4477 13 12 13C12.5523 13 13 12.5522 13 12H11ZM10.0574 1.93526L4.05743 5.26859L5.02872 7.0169L11.0287 3.68357L10.0574 1.93526ZM2 8.76522V15.2348H4V8.76522H2ZM4.05743 18.7314L10.0574 22.0648L11.0287 20.3164L5.02871 16.9831L4.05743 18.7314ZM13.9426 22.0648L19.9426 18.7314L18.9713 16.9831L12.9713 20.3164L13.9426 22.0648ZM22 15.2348V8.76522H20V15.2348H22ZM19.9426 5.26859L13.9426 1.93526L12.9713 3.68357L18.9713 7.0169L19.9426 5.26859ZM11 8V12H13V8H11ZM22 8.76522C22 7.31255 21.2124 5.97407 19.9426 5.26859L18.9713 7.0169C19.6062 7.36964 20 8.03888 20 8.76522H22ZM19.9426 18.7314C21.2124 18.0259 22 16.6875 22 15.2348H20C20 15.9611 19.6062 16.6304 18.9713 16.9831L19.9426 18.7314ZM10.0574 22.0648C11.2655 22.7359 12.7345 22.7359 13.9426 22.0648L12.9713 20.3164C12.3672 20.652 11.6328 20.652 11.0287 20.3164L10.0574 22.0648ZM2 15.2348C2 16.6875 2.78757 18.0259 4.05743 18.7314L5.02871 16.9831C4.39378 16.6304 4 15.9611 4 15.2348H2ZM4.05743 5.26859C2.78757 5.97407 2 7.31255 2 8.76522H4C4 8.03888 4.39378 7.36964 5.02872 7.0169L4.05743 5.26859ZM11.0287 3.68357C11.6328 3.34799 12.3672 3.34799 12.9713 3.68357L13.9426 1.93526C12.7345 1.2641 11.2655 1.26409 10.0574 1.93526L11.0287 3.68357Z" fill="currentColor" stroke="none" />
-      </svg>
-    );
-  if (name === "signs")
-    return (
-      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M4 2L4 22M4 3H20L17.3333 8L20 13H4V3Z" />
-      </svg>
-    );
-  if (name === "wrap")
-    return (
-      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M4 17V19C4 20.1046 4.89543 21 6 21C7.10457 21 8 20.1046 8 19V17M16 17V19C16 20.1046 16.8954 21 18 21C19.1046 21 20 20.1046 20 19V17M21 7L19 9L18.094 6.28211C17.7006 5.10188 17.5039 4.51176 17.1391 4.07547C16.8169 3.6902 16.4031 3.39198 15.9357 3.20816C15.4065 3 14.7844 3 13.5404 3L10.4596 3C9.21557 3 8.59354 3 8.06426 3.20816C7.59688 3.39198 7.18312 3.6902 6.86093 4.07547C6.49608 4.51176 6.29937 5.10188 5.90596 6.28211L5 9L3 7M17 13V13.0099M7 13V13.0099M17 17H7C6.07003 17 5.60504 17 5.22354 16.8978C4.18827 16.6204 3.37962 15.8117 3.10222 14.7765C3 14.395 3 13.93 3 13C3 12.07 3 11.605 3.10222 11.2235C3.37962 10.1883 4.18827 9.37962 5.22354 9.10222C5.60504 9 6.07003 9 7 9H17C17.93 9 18.395 9 18.7765 9.10222C19.8117 9.37962 20.6204 10.1883 20.8978 11.2235C21 11.605 21 12.07 21 13C21 13.93 21 14.395 20.8978 14.7765C20.6204 15.8117 19.8117 16.6204 18.7765 16.8978C18.395 17 17.93 17 17 17Z" />
-      </svg>
-    );
-  if (name === "cards")
-    return (
-      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M15 6.99995H9C7.13872 6.99995 6.20808 6.99995 5.45491 7.24467C3.93273 7.73926 2.73931 8.93267 2.24472 10.4549M15 6.99995C16.8613 6.99995 17.7919 6.99995 18.5451 7.24467C20.0673 7.73926 21.2607 8.93267 21.7553 10.4549C22 11.208 22 12.1387 22 13.9999C22 15.8612 22 16.7919 21.7553 17.545C21.2607 19.0672 20.0673 20.2606 18.5451 20.7552C17.7919 20.9999 16.8613 20.9999 15 20.9999H9C7.13872 20.9999 6.20808 20.9999 5.45491 20.7552C3.93273 20.2606 2.73931 19.0672 2.24472 17.545C2 16.7919 2 15.8612 2 13.9999C2 12.1387 2 11.208 2.24472 10.4549M15 6.99995C16.3267 6.99995 17.1805 6.99995 17.8343 7.08857C17.735 6.45299 17.5761 5.94744 17.322 5.51057C16.7272 4.48803 15.7891 3.7095 14.6745 3.31333C13.4039 2.86174 11.7778 3.16663 8.52569 3.77641C6.20344 4.21183 5.04231 4.42954 4.17274 5.0257C3.40603 5.55134 2.80104 6.28031 2.4257 7.13075C2 8.0953 2 9.27666 2 11.6394V12C2 12.386 2 12.7453 2.00143 13.0809C2.00793 11.8094 2.04405 11.0725 2.24472 10.4549M22 15.9999H18C16.8954 15.9999 16 15.1045 16 13.9999C16 12.8954 16.8954 11.9999 18 11.9999H22V15.9999Z" />
-      </svg>
-    );
-  if (name === "merch")
-    return (
-      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 21.282C12.8366 21.282 13.6732 21.0723 14.4282 20.6528L18.4282 18.4306C20.0155 17.5487 21 15.8756 21 14.0598V9.94383C21 9.1706 20.8215 8.42326 20.4939 7.75187L12 11.9988M12 21.282V11.9988M12 21.282C11.1634 21.282 10.3268 21.0725 9.57178 20.653L5.57178 18.4308C3.98446 17.549 3 15.8759 3 14.06V9.94405C3 9.17077 3.17853 8.42338 3.50612 7.75196L12 11.9988M7.5 14.0001V9.5001L16.5 4.5001M20.4946 7.75275L12.0001 12L3.50538 7.75265C3.947 6.84678 4.6599 6.07909 5.57175 5.5725L9.57175 3.35028C11.0819 2.51133 12.9181 2.51133 14.4282 3.35028L18.4282 5.5725C19.3401 6.07911 20.053 6.84684 20.4946 7.75275Z" />
-      </svg>
-    );
+/** A banner with grommets, drawn to match lucide's 24px / 2px-stroke icons. */
+function BannerIcon({ className }: { className?: string }) {
   return (
-    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M4 2L4 22M4 3H20L17.3333 8L20 13H4V3Z" />
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2" y="6" width="20" height="12" rx="1.5" />
+      <circle cx="5.5" cy="9.5" r="0.75" />
+      <circle cx="18.5" cy="9.5" r="0.75" />
+      <circle cx="5.5" cy="14.5" r="0.75" />
+      <circle cx="18.5" cy="14.5" r="0.75" />
     </svg>
   );
 }
@@ -115,14 +113,40 @@ function DiscoverIcon({ name }: { name: string }) {
   );
 }
 
-const SHOP_CATEGORIES = [
-  { href: "/shop?category=banners", icon: "largeformat", title: "Banners", desc: "Vinyl, mesh, fabric, step-repeat" },
-  { href: "/shop?category=signage", icon: "signs", title: "Signs & Yard Signs", desc: "Coroplast, foam board, A-frame" },
-  { href: "/shop?category=displays", icon: "wrap", title: "Displays & Stands", desc: "Retractable, tension fabric, pop-up" },
-  { href: "/shop?category=print", icon: "cards", title: "Business Cards", desc: "Standard, ultra-thick, premium" },
-  { href: "/shop?category=flags", icon: "flags", title: "Flags", desc: "Feather, teardrop, pole banners" },
-  { href: "/shop?category=wall-art", icon: "merch", title: "Wall Art", desc: "Framed prints, canvas, photo prints" },
+/** Fired on window to open the nav's search / Ask AI panel (the help FAB uses it). */
+export const OPEN_SEARCH_EVENT = "ctrlp:open-search";
+
+type NavIcon = ComponentType<{ className?: string }>;
+
+// Shop departments. The keys are the department keys of
+// components/shop/shop-categories.ts (DEPARTMENTS): /shop?category=<key> opens
+// that department's tab. "trade-show-booths" is a raw product category, which
+// the shop resolves to its sub-category chip inside Displays & Stands.
+const SHOP_CATEGORIES: { href: string; title: string; icon: NavIcon }[] = [
+  { href: "/shop?category=signage", title: "Signs", icon: Signpost },
+  { href: "/shop?category=banners", title: "Banners", icon: BannerIcon },
+  { href: "/shop?category=displays", title: "Displays & Stands", icon: Presentation },
+  { href: "/shop?category=trade-show-booths", title: "Trade Show Booths", icon: Store },
+  { href: "/shop?category=flags", title: "Flags", icon: Flag },
+  { href: "/shop?category=graphics", title: "Window, Wall & Floor", icon: Grid2x2 },
+  { href: "/shop?category=wall-art", title: "Wall Art & Posters", icon: ImageIcon },
+  { href: "/shop?category=print", title: "Business Cards", icon: IdCard },
+  { href: "/shop?category=custom-merch", title: "Apparel & Merch", icon: Shirt },
+  { href: "/shop?category=hardware", title: "Hardware & Supplies", icon: Wrench },
 ];
+
+type MenuId = "shop" | "discover";
+
+const MENU_PANEL =
+  "absolute top-full left-0 z-50 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-2 shadow-xl motion-reduce:transition-none";
+// Visibility flips at once on open (so focus can move in) and after the fade on close.
+const MENU_PANEL_OPEN = "visible opacity-100 translate-y-0 [transition:opacity_150ms,transform_150ms,visibility_0s]";
+const MENU_PANEL_CLOSED = "invisible pointer-events-none opacity-0 -translate-y-1 [transition:opacity_150ms,transform_150ms,visibility_0s_linear_150ms]";
+/** Icon tile in a menu row; turns brand lime while its row is hovered or focused. */
+const MENU_TILE =
+  "flex items-center justify-center rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 shrink-0 transition-colors group-hover/item:bg-brand-lime group-hover/item:text-zinc-900 group-focus-visible/item:bg-brand-lime group-focus-visible/item:text-zinc-900";
+const MENU_ROW =
+  "group/item flex rounded-md hover:bg-zinc-50 dark:hover:bg-zinc-800/80 focus-visible:bg-zinc-50 dark:focus-visible:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-zinc-100 transition-colors";
 
 const DISCOVER_RESOURCES = [
   { href: "/templates", icon: "file", title: "Templates", desc: "Designed for quick edits" },
@@ -139,13 +163,83 @@ const DISCOVER_SUPPORT = [
   { href: "/faq", icon: "support", title: "Support", desc: "Help and guidance" },
   { href: "/contact", icon: "contact", title: "Contact", desc: "Talk with our team" },
 ];
+const DISCOVER_COLUMNS = [
+  { heading: "Resources", items: DISCOVER_RESOURCES },
+  { heading: "Company", items: DISCOVER_COMPANY },
+  { heading: "Support", items: DISCOVER_SUPPORT },
+];
 
 export function SiteNav() {
   const [cartCount, setCartCount] = useState(0);
   const [isDark, setIsDark] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [menu, setMenu] = useState<MenuId | null>(null);
+  const [mobileShopOpen, setMobileShopOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
+  const shopTriggerRef = useRef<HTMLButtonElement>(null);
+  const discoverTriggerRef = useRef<HTMLButtonElement>(null);
+  const closeTimer = useRef<number | undefined>(undefined);
+  /** How the open menu was opened: a click keeps it open until clicked again. */
+  const openedBy = useRef<"hover" | "click">("hover");
+
+  // Other parts of the page (the help FAB) can open the search / Ask AI panel.
+  useEffect(() => {
+    const open = () => {
+      setMenu(null);
+      setMobileOpen(false);
+      setSearchOpen(true);
+    };
+    window.addEventListener(OPEN_SEARCH_EVENT, open);
+    return () => window.removeEventListener(OPEN_SEARCH_EVENT, open);
+  }, []);
+
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+
+  function hoverOpen(id: MenuId) {
+    window.clearTimeout(closeTimer.current);
+    setMenu((current) => {
+      if (current !== id) openedBy.current = "hover";
+      return id;
+    });
+  }
+
+  function hoverClose() {
+    window.clearTimeout(closeTimer.current);
+    closeTimer.current = window.setTimeout(() => setMenu(null), 140);
+  }
+
+  function toggleMenu(id: MenuId) {
+    window.clearTimeout(closeTimer.current);
+    if (menu === id && openedBy.current === "click") {
+      setMenu(null);
+      return;
+    }
+    openedBy.current = "click";
+    setMenu(id);
+  }
+
+  /** Esc closes the menu and returns focus to its toggle; tabbing out closes it. */
+  function menuKeyDown(id: MenuId) {
+    return (e: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (e.key !== "Escape" || menu !== id) return;
+      e.stopPropagation();
+      setMenu(null);
+      (id === "shop" ? shopTriggerRef : discoverTriggerRef).current?.focus();
+    };
+  }
+
+  function menuBlur(id: MenuId) {
+    return (e: FocusEvent<HTMLDivElement>) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+      setMenu((current) => (current === id ? null : current));
+    };
+  }
+
+  /** Following a link inside a menu closes it. */
+  function closeOnLink(e: { target: EventTarget }) {
+    if ((e.target as HTMLElement).closest("a")) setMenu(null);
+  }
 
   useEffect(() => {
     setIsDark(document.documentElement.classList.contains("dark"));
@@ -218,91 +312,146 @@ export function SiteNav() {
               </Link>
 
               <nav className="hidden lg:flex items-center gap-1 text-[14px]">
-                {/* Shop mega menu */}
-                <div className="group/shop relative">
-                  <Link href="/shop" className="flex items-center gap-1 rounded-md px-3 py-2 font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors">
-                    Shop <ChevronDown className="h-3.5 w-3.5" />
-                  </Link>
-                  <div className="absolute top-full left-0 z-50 mt-0 grid w-[560px] grid-cols-2 gap-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-2 shadow-xl opacity-0 pointer-events-none group-hover/shop:opacity-100 group-hover/shop:pointer-events-auto transition-all duration-150 -translate-y-1 group-hover/shop:translate-y-0">
-                    {SHOP_CATEGORIES.map((item) => (
-                      <Link key={item.title} href={item.href} className="flex items-start gap-3 p-3 rounded-md hover:bg-zinc-50 dark:hover:bg-zinc-800/80 transition-colors">
-                        <div className="w-9 h-9 rounded-md bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-700 dark:text-zinc-300 shrink-0">
-                          <ShopIcon name={item.icon} />
+                {/* Shop mega menu: categories in two columns + a call-to-action column */}
+                <div
+                  className="relative"
+                  onMouseEnter={() => hoverOpen("shop")}
+                  onMouseLeave={hoverClose}
+                  onKeyDown={menuKeyDown("shop")}
+                  onBlur={menuBlur("shop")}
+                >
+                  <div className={`flex items-center rounded-md text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors ${menu === "shop" ? "bg-zinc-100 dark:bg-zinc-800" : ""}`}>
+                    <Link href="/shop" className="rounded-l-md py-2 pl-3 pr-1 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-zinc-100">
+                      Shop
+                    </Link>
+                    <button
+                      ref={shopTriggerRef}
+                      type="button"
+                      aria-label="Shop categories"
+                      aria-haspopup="true"
+                      aria-expanded={menu === "shop"}
+                      aria-controls="nav-shop-menu"
+                      onClick={() => toggleMenu("shop")}
+                      className="rounded-r-md py-2 pl-0.5 pr-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-zinc-100"
+                    >
+                      <ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${menu === "shop" ? "rotate-180" : ""}`} />
+                    </button>
+                  </div>
+                  <div
+                    id="nav-shop-menu"
+                    onClick={closeOnLink}
+                    className={`${MENU_PANEL} grid w-[724px] grid-cols-[1fr_1fr_236px] gap-2 ${menu === "shop" ? MENU_PANEL_OPEN : MENU_PANEL_CLOSED}`}
+                  >
+                    <div className="col-span-2 flex flex-col">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 px-3 pt-2 pb-1">Shop by category</div>
+                      <ul className="grid grid-cols-2 gap-0.5">
+                        {SHOP_CATEGORIES.map((item) => (
+                          <li key={item.href}>
+                            <Link href={item.href} className={`${MENU_ROW} items-center gap-3 px-3 py-2`}>
+                              <span className={`${MENU_TILE} h-8 w-8`}>
+                                <item.icon className="h-4 w-4" />
+                              </span>
+                              <span className="whitespace-nowrap text-[13.5px] font-semibold text-zinc-900 dark:text-zinc-100">{item.title}</span>
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="mx-3 mt-auto border-t border-zinc-100 dark:border-zinc-800 pt-2.5 pb-1.5">
+                        <Link href="/shop" className="group/all inline-flex items-center gap-1.5 rounded-md text-[13px] font-semibold text-zinc-900 dark:text-zinc-100 hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-zinc-100">
+                          All products
+                          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover/all:translate-x-0.5 motion-reduce:transition-none" />
+                        </Link>
+                      </div>
+                    </div>
+
+                    {/* Call to action column */}
+                    <div className="flex flex-col gap-2">
+                      <a
+                        href="/designer.html"
+                        className="group/dcta flex flex-1 flex-col rounded-lg bg-zinc-900 dark:bg-zinc-800 p-4 text-white transition-colors hover:bg-zinc-800 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-lime"
+                      >
+                        <div className="grid h-10 w-10 place-items-center rounded-lg bg-brand-lime text-zinc-900">
+                          <PenTool className="h-5 w-5" />
                         </div>
-                        <div>
-                          <div className="font-semibold text-[13.5px] text-zinc-900 dark:text-zinc-100">{item.title}</div>
-                          <div className="text-[12px] text-zinc-500">{item.desc}</div>
+                        <div className="mt-3 text-[14px] font-semibold">Design it online</div>
+                        <div className="mt-1 text-[12.5px] leading-snug text-zinc-300">
+                          Upload your art or start from a template, see a live proof, then order.
                         </div>
+                        <div className="mt-auto flex items-center gap-1.5 pt-3 text-[12.5px] font-semibold text-brand-lime">
+                          Open the designer
+                          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover/dcta:translate-x-0.5 motion-reduce:transition-none" />
+                        </div>
+                      </a>
+                      <Link href="/contact" className={`${MENU_ROW} items-center gap-3 border border-zinc-200 dark:border-zinc-800 p-3`}>
+                        <span className={`${MENU_TILE} h-8 w-8`}>
+                          <MessageSquareText className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-[13px] font-semibold text-zinc-900 dark:text-zinc-100">Need a quote?</span>
+                          <span className="block text-[12px] text-zinc-500">Custom sizes, bulk &amp; installs</span>
+                        </span>
                       </Link>
-                    ))}
+                    </div>
                   </div>
                 </div>
 
                 {/* Discover mega menu */}
-                <div className="group/discover relative">
-                  <button type="button" className="flex items-center gap-1 rounded-md px-3 py-2 font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors">
-                    Discover <ChevronDown className="h-3.5 w-3.5" />
+                <div
+                  className="relative"
+                  onMouseEnter={() => hoverOpen("discover")}
+                  onMouseLeave={hoverClose}
+                  onKeyDown={menuKeyDown("discover")}
+                  onBlur={menuBlur("discover")}
+                >
+                  <button
+                    ref={discoverTriggerRef}
+                    type="button"
+                    aria-haspopup="true"
+                    aria-expanded={menu === "discover"}
+                    aria-controls="nav-discover-menu"
+                    onClick={() => toggleMenu("discover")}
+                    className={`flex items-center gap-1 rounded-md px-3 py-2 font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:focus-visible:ring-zinc-100 ${menu === "discover" ? "bg-zinc-100 dark:bg-zinc-800" : ""}`}
+                  >
+                    Discover <ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${menu === "discover" ? "rotate-180" : ""}`} />
                   </button>
-                  <div className="absolute top-full left-0 z-50 mt-0 grid w-[635px] grid-cols-3 gap-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-2 shadow-xl opacity-0 pointer-events-none group-hover/discover:opacity-100 group-hover/discover:pointer-events-auto transition-all duration-150 -translate-y-1 group-hover/discover:translate-y-0">
-                    <div>
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 px-3 pt-2 pb-1">Resources</div>
-                      {DISCOVER_RESOURCES.map((item) => (
-                        <Link key={item.title} href={item.href} className="flex items-start gap-3 p-3 rounded-md hover:bg-zinc-50 dark:hover:bg-zinc-800/80 transition-colors">
-                          <div className="w-9 h-9 rounded-md bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-700 dark:text-zinc-300 shrink-0">
-                            <DiscoverIcon name={item.icon} />
-                          </div>
-                          <div>
-                            <div className="font-semibold text-[13.5px] text-zinc-900 dark:text-zinc-100">{item.title}</div>
-                            <div className="text-[12px] text-zinc-500 whitespace-nowrap">{item.desc}</div>
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                    <div>
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 px-3 pt-2 pb-1">Company</div>
-                      {DISCOVER_COMPANY.map((item) => (
-                        <Link key={item.title} href={item.href} className="flex items-start gap-3 p-3 rounded-md hover:bg-zinc-50 dark:hover:bg-zinc-800/80 transition-colors">
-                          <div className="w-9 h-9 rounded-md bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-700 dark:text-zinc-300 shrink-0">
-                            <DiscoverIcon name={item.icon} />
-                          </div>
-                          <div>
-                            <div className="font-semibold text-[13.5px] text-zinc-900 dark:text-zinc-100">{item.title}</div>
-                            <div className="text-[12px] text-zinc-500 whitespace-nowrap">{item.desc}</div>
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                    <div>
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 px-3 pt-2 pb-1">Support</div>
-                      {DISCOVER_SUPPORT.map((item) => (
-                        <Link key={item.title} href={item.href} className="flex items-start gap-3 p-3 rounded-md hover:bg-zinc-50 dark:hover:bg-zinc-800/80 transition-colors">
-                          <div className="w-9 h-9 rounded-md bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-700 dark:text-zinc-300 shrink-0">
-                            <DiscoverIcon name={item.icon} />
-                          </div>
-                          <div>
-                            <div className="font-semibold text-[13.5px] text-zinc-900 dark:text-zinc-100">{item.title}</div>
-                            <div className="text-[12px] text-zinc-500 whitespace-nowrap">{item.desc}</div>
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
+                  <div
+                    id="nav-discover-menu"
+                    onClick={closeOnLink}
+                    className={`${MENU_PANEL} grid w-[635px] grid-cols-3 gap-1 ${menu === "discover" ? MENU_PANEL_OPEN : MENU_PANEL_CLOSED}`}
+                  >
+                    {DISCOVER_COLUMNS.map((column) => (
+                      <div key={column.heading}>
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 px-3 pt-2 pb-1">{column.heading}</div>
+                        {column.items.map((item) => (
+                          <Link key={item.title} href={item.href} className={`${MENU_ROW} items-start gap-3 p-3`}>
+                            <div className={`${MENU_TILE} w-9 h-9`}>
+                              <DiscoverIcon name={item.icon} />
+                            </div>
+                            <div>
+                              <div className="font-semibold text-[13.5px] text-zinc-900 dark:text-zinc-100">{item.title}</div>
+                              <div className="text-[12px] text-zinc-500 whitespace-nowrap">{item.desc}</div>
+                            </div>
+                          </Link>
+                        ))}
+                      </div>
+                    ))}
 
                     {/* Featured CTA — full-width bottom row */}
                     <Link
                       href="/studio"
-                      className="group/wscta col-span-3 mt-1 flex items-center gap-4 rounded-lg bg-zinc-900 dark:bg-zinc-800 p-3.5 text-white transition-colors hover:bg-zinc-800 dark:hover:bg-zinc-700"
+                      className="group/wscta col-span-3 mt-1 flex items-center gap-4 rounded-lg bg-zinc-900 dark:bg-zinc-800 p-3.5 text-white transition-colors hover:bg-zinc-800 dark:hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-lime"
                     >
-                      <div className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-lime-300 text-zinc-900">
+                      <div className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-brand-lime text-zinc-900">
                         <Sparkles className="h-5 w-5" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span className="text-[14px] font-semibold">Wall Studio</span>
-                          <span className="rounded-full bg-lime-300 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-zinc-900">New</span>
+                          <span className="rounded-full bg-brand-lime px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-zinc-900">New</span>
                         </div>
                         <div className="text-[12.5px] text-zinc-300">See wraps, wallpaper &amp; window film on your wall in real perspective — then order &amp; book install.</div>
                       </div>
-                      <ArrowRight className="h-4 w-4 shrink-0 text-lime-300 transition-transform group-hover/wscta:translate-x-0.5" />
+                      <ArrowRight className="h-4 w-4 shrink-0 text-brand-lime transition-transform group-hover/wscta:translate-x-0.5 motion-reduce:transition-none" />
                     </Link>
                   </div>
                 </div>
@@ -358,7 +507,14 @@ export function SiteNav() {
                 className="hidden lg:inline-flex items-center justify-center gap-2 rounded-md bg-zinc-900 dark:bg-zinc-100 px-4 py-2 text-[14px] font-medium text-white dark:text-zinc-900 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors"
               />
 
-              <button type="button" onClick={() => setMobileOpen(!mobileOpen)} className="lg:hidden rounded-md p-2 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 -mr-1">
+              <button
+                type="button"
+                onClick={() => setMobileOpen(!mobileOpen)}
+                aria-label={mobileOpen ? "Close menu" : "Open menu"}
+                aria-expanded={mobileOpen}
+                aria-controls="nav-mobile-menu"
+                className="lg:hidden rounded-md p-2 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 -mr-1"
+              >
                 {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </button>
             </div>
@@ -367,8 +523,44 @@ export function SiteNav() {
 
         {/* Mobile menu */}
         {mobileOpen && (
-          <div className="lg:hidden border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-6 py-4 space-y-1">
-            <Link href="/shop" className="block rounded-md px-3 py-2 text-[14px] font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => setMobileOpen(false)}>Shop</Link>
+          <div id="nav-mobile-menu" className="lg:hidden max-h-[calc(100dvh-4rem)] overflow-y-auto border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-6 py-4 space-y-1">
+            <div className="flex items-center rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800">
+              <Link href="/shop" className="flex-1 rounded-md px-3 py-2 text-[14px] font-medium text-zinc-700 dark:text-zinc-300" onClick={() => setMobileOpen(false)}>Shop</Link>
+              <button
+                type="button"
+                onClick={() => setMobileShopOpen((v) => !v)}
+                aria-label="Shop categories"
+                aria-expanded={mobileShopOpen}
+                aria-controls="nav-mobile-shop"
+                className="rounded-md p-2 text-zinc-600 dark:text-zinc-400"
+              >
+                <ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none ${mobileShopOpen ? "rotate-180" : ""}`} />
+              </button>
+            </div>
+            {mobileShopOpen && (
+              <div id="nav-mobile-shop" className="pb-2">
+                <ul className="grid grid-cols-1 gap-0.5 min-[420px]:grid-cols-2">
+                  {SHOP_CATEGORIES.map((item) => (
+                    <li key={item.href}>
+                      <Link href={item.href} onClick={() => setMobileOpen(false)} className="flex items-center gap-2.5 rounded-md px-3 py-2 text-[13.5px] font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
+                          <item.icon className="h-3.5 w-3.5" />
+                        </span>
+                        {item.title}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-1 flex flex-wrap gap-2 px-3">
+                  <Link href="/shop" onClick={() => setMobileOpen(false)} className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 text-[12.5px] font-semibold text-zinc-900 dark:text-zinc-100">
+                    All products <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                  <a href="/designer.html" className="inline-flex items-center gap-1.5 rounded-full bg-zinc-900 dark:bg-zinc-100 px-3 py-1.5 text-[12.5px] font-semibold text-white dark:text-zinc-900">
+                    <PenTool className="h-3.5 w-3.5" /> Design it online
+                  </a>
+                </div>
+              </div>
+            )}
             <Link href="/studio" className="block rounded-md px-3 py-2 text-[14px] font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => setMobileOpen(false)}>Wall Studio</Link>
             <Link href="/shop" className="block rounded-md px-3 py-2 text-[14px] font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => setMobileOpen(false)}>Deals</Link>
             <Link href="/faq" className="block rounded-md px-3 py-2 text-[14px] font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => setMobileOpen(false)}>FAQ</Link>

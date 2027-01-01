@@ -12,6 +12,8 @@ import {
   type RetailLine,
   type RetailMatrix,
 } from "@/lib/pricing/product-price";
+import { APPAREL_PHOTO_FRAMES, isTeeLocation, TEE_LOCATIONS, teeAreaLabel, teeLocationCenter } from "@/lib/products/apparel-photos";
+import { FRAME_GROUP, FRAMES, findSize, findSubstrate, selectionFromParams, SUBSTRATES } from "@/lib/products/vision-art-chart";
 
 export const uniq = <T,>(xs: (T | null | undefined)[]): T[] =>
   [...new Set(xs.filter((x): x is T => x !== null && x !== undefined && (x as unknown) !== ""))];
@@ -195,6 +197,174 @@ export function printLocationsText(chosen: PriceAddon[], labelOf: (area: NonNull
   return chosenPrintAreas(chosen).map(({ area }) => `${labelOf(area)} ${area.w}×${area.h} in`).join(", ");
 }
 
+// ─── Print zones (where each location sits on the shirt) ───────────────────
+//
+// Full prints (edge to edge) carry spot "full-front" / "full-back" on their
+// area ({ location: "front" | "back", w: 22, h: 30, spot }); the online
+// designer uses the same spot ids.
+
+export type PrintArea = NonNullable<PriceAddon["area"]>;
+
+export const FULL_SPOTS = { "full-front": "front", "full-back": "back" } as const;
+export type FullSpot = keyof typeof FULL_SPOTS;
+export type ZoneView = "front" | "back";
+export type ZoneSide = ZoneView | "sleeve" | "neck";
+
+const fullSide = (a: Pick<PrintArea, "spot"> | null | undefined): ZoneView | null =>
+  a?.spot && Object.prototype.hasOwnProperty.call(FULL_SPOTS, a.spot) ? FULL_SPOTS[a.spot as FullSpot] : null;
+
+/** An edge-to-edge print (full front / full back)? */
+export const isFullPrint = (a: Pick<PrintArea, "spot"> | null | undefined) => fullSide(a) !== null;
+
+/** Which part of the shirt a print area is on: front, back, a sleeve or the inside neck label (null: not a tee location). */
+export function zoneSide(a: PrintArea): ZoneSide | null {
+  const full = fullSide(a);
+  if (full) return full;
+  return isTeeLocation(a.location) ? TEE_LOCATIONS[a.location].view : null;
+}
+
+/** The side a location group prints on (its options' print areas), or null for other groups. */
+export function groupSide(g: AddonGroup): ZoneSide | null {
+  const a = g.options.find((o) => o.area && !isFullPrint(o.area))?.area ?? g.options.find((o) => o.area)?.area;
+  return a ? zoneSide(a) : null;
+}
+
+/** "Full front", "Left chest", "Back top": a print area's name. */
+export function zoneLabel(a: PrintArea): string {
+  const full = fullSide(a);
+  if (full) return full === "front" ? "Full front" : "Full back";
+  return teeAreaLabel(a);
+}
+
+const inch = (n: number) => `${Number(n.toFixed(2))}″`;
+/** "Up to 12″ × 4″". */
+export const zoneSizeText = (a: Pick<PrintArea, "w" | "h">) => `Up to ${inch(a.w)} × ${inch(a.h)}`;
+
+/** An option label without its size ("Oversize (up to 14" × 16")" → "Oversize"; "Full color, up to 3.5" × 3.5"" → "Full color"). */
+export function zoneOptionName(label: string): string {
+  const out = label.replace(/\s*\(up to[^)]*\)/i, "").replace(/,?\s*\bup to\b.*$/i, "").trim();
+  return out || label;
+}
+
+/** A rectangle on the tee photo, in photo px (APPAREL_PHOTO_FRAMES.tee: 1200 × 1373). */
+export type ZoneRect = { x: number; y: number; w: number; h: number };
+
+const TEE = APPAREL_PHOTO_FRAMES.tee;
+/**
+ * The shirt body on the tee photo (and the drawn tee, traced from it), under
+ * the collar to the hem. A full print covers it; anything past the shirt's edge
+ * is trimmed.
+ */
+export const TEE_BODY_BOX: Record<ZoneView, ZoneRect> = {
+  front: { x: 262, y: 200, w: 672, h: 1130 },
+  back: { x: 262, y: 90, w: 672, h: 1240 },
+};
+/** The inside neck label, seen through the front collar. */
+const NECK_LABEL_CENTER = { x: 598, y: 130 };
+const r1 = (n: number) => Math.round(n * 10) / 10;
+
+/**
+ * Where a print area sits on the tee photo, in photo px. `front` is the chosen
+ * front print (front zone 2 sits under it).
+ */
+export function zoneRect(a: PrintArea, front: PrintArea | null = null): ZoneRect {
+  const full = fullSide(a);
+  if (full) return { ...TEE_BODY_BOX[full] };
+  const w = a.w * TEE.ppi, h = a.h * TEE.ppi;
+  let c = NECK_LABEL_CENTER;
+  if (a.location !== "neck") {
+    const d = teeLocationCenter(a, front && !isFullPrint(front) ? front : null);
+    c = { x: TEE.cx + d.x * TEE.ppi, y: TEE.cy + d.y * TEE.ppi };
+  }
+  return { x: r1(c.x - w / 2), y: r1(c.y - h / 2), w: r1(w), h: r1(h) };
+}
+
+/** A print location drawn on the shirt: on the front view (front, sleeves, neck label) or the back view. */
+export type PrintZone = { key: string; label: string; side: ZoneSide; view: ZoneView; rect: ZoneRect; size: { w: number; h: number }; full: boolean };
+
+/** The zone for one add-on (null without a tee print area). */
+export function printZone(addon: Pick<PriceAddon, "key" | "area">, front: PrintArea | null = null): PrintZone | null {
+  const a = addon.area;
+  if (!a || addon.key === NONE_KEY) return null;
+  const side = zoneSide(a);
+  if (!side) return null;
+  return { key: addon.key, label: zoneLabel(a), side, view: side === "back" ? "back" : "front", rect: zoneRect(a, front), size: { w: a.w, h: a.h }, full: isFullPrint(a) };
+}
+
+/** The chosen front print area (the front size, a chest logo or full front). */
+export const frontPrintArea = (chosen: PriceAddon[]): PrintArea | null =>
+  chosen.find((a) => a.key !== NONE_KEY && a.area?.location === "front")?.area ?? null;
+
+/** Every chosen print location as a zone on the shirt, in the order chosen. */
+export function printZones(chosen: PriceAddon[]): PrintZone[] {
+  const front = frontPrintArea(chosen);
+  return chosen.flatMap((a) => printZone(a, front) ?? []);
+}
+
+// ─── Zone conflicts (a full print covers the other zones on its side) ──────
+
+const noneOption = (g: AddonGroup): PriceAddon | null =>
+  g.options.find((o) => o.key === NONE_KEY) ?? g.options.find((o) => isNoneLabel(o.label)) ?? null;
+
+/**
+ * Groups that can't be printed with the current choice, by group index, with a
+ * short reason: a full front covers front bottom and front zone 2, a full back
+ * covers back top and back bottom. (The front / back size groups are one choice
+ * each, so picking a full print already replaces the standard sizes and chest
+ * logos.) Sleeves and the neck label are never covered.
+ */
+export function zoneConflicts(groups: AddonGroup[], chosen: PriceAddon[]): Map<number, string> {
+  const out = new Map<number, string>();
+  chosen.forEach((a, i) => {
+    const side = fullSide(a.key === NONE_KEY ? null : a.area);
+    if (!side) return;
+    groups.forEach((g, j) => {
+      if (j !== i && !out.has(j) && groupSide(g) === side && noneOption(g)) out.set(j, `Covered by your full ${side} print`);
+    });
+  });
+  return out;
+}
+
+/** The chosen add-ons with covered groups set to None (so they are neither shown nor charged). */
+export function resolveZoneConflicts(groups: AddonGroup[], chosen: PriceAddon[]): PriceAddon[] {
+  const blocked = zoneConflicts(groups, chosen);
+  return chosen.map((a, i) => (blocked.has(i) ? noneOption(groups[i]) ?? a : a));
+}
+
+/**
+ * Choose an option of a group. Choosing a full print deselects the zones it
+ * covers; `removed` names those groups (to tell the customer).
+ */
+export function pickAddon(
+  groups: AddonGroup[],
+  sel: Record<string, string>,
+  group: string,
+  key: string,
+  known?: Map<string, PriceAddon>,
+): { sel: Record<string, string>; removed: string[] } {
+  const next = { ...sel, [group]: key };
+  const chosen = selectedAddons(groups, next, known);
+  const removed: string[] = [];
+  zoneConflicts(groups, chosen).forEach((_, i) => {
+    const g = groups[i];
+    const none = noneOption(g);
+    if (!none) return;
+    if (chosen[i].key !== none.key) removed.push(g.group);
+    next[g.group] = none.key;
+  });
+  return { sel: next, removed };
+}
+
+/**
+ * Print method (color spec) of this garment that offers a full print, when the
+ * chosen one doesn't (full prints are DTF only): the page offers to switch.
+ */
+export function fullPrintMethod(lines: RetailLine[], stock: string | null, current: string | null): string | null {
+  const offers = (l: RetailLine) => l.addons.some((a) => !a.hidden && isFullPrint(a.area));
+  if (lines.some((l) => l.colorspec === current && (!stock || l.stock === stock) && offers(l))) return null;
+  return lines.find((l) => (!stock || l.stock === stock) && offers(l))?.colorspec ?? null;
+}
+
 /** "+$84.00 ea", "+$3.65/sq ft", "+$5.00"; "" for free options. */
 export function addonPriceLabel(a: Pick<PriceAddon, "price" | "unit">): string {
   if (!a.price) return "";
@@ -298,6 +468,74 @@ export function specLabels(category: string | null | undefined, name = ""): Spec
   if (!isApparel(category)) return SIGN_LABELS;
   const hat = /\b(hats?|caps?|beanies?)\b/i.test(name);
   return { size: "Size", stock: hat ? "Hat Style" : "Garment", colorspec: hat ? "Decoration" : "Print Method", options: "Extras" };
+}
+
+// ─── Print methods (tees): full color vs screen print by color count ───────
+
+export type PrintMethodKind = "dtf" | "dtg" | "screen" | "vinyl" | "other";
+export type PrintMethodInfo = { kind: PrintMethodKind; colors: number | null; name: string; blurb: string };
+
+/** What a print method (a tee line's color spec) is, in plain words. */
+export function printMethodInfo(colorspec: string | null | undefined): PrintMethodInfo {
+  const cs = String(colorspec ?? "");
+  if (/screen/i.test(cs)) {
+    const n = Number(cs.match(/(\d+)\s*-?\s*colou?r/i)?.[1]) || null;
+    return { kind: "screen", colors: n, name: n ? `Screen print, ${n} ${n === 1 ? "color" : "colors"}` : "Screen print", blurb: "Solid spot colors. Lowest price at 24+ pieces." };
+  }
+  if (/\bdtf\b|direct[- ]to[- ]film/i.test(cs)) return { kind: "dtf", colors: null, name: "Full color (DTF)", blurb: "Any colors, gradients and photos. Great for small runs." };
+  if (/\bdtg\b|direct[- ]to[- ]garment/i.test(cs)) return { kind: "dtg", colors: null, name: "Full color (DTG)", blurb: "Any colors, printed into the fabric. Softest on cotton." };
+  if (/vinyl|\bhtv\b/i.test(cs)) return { kind: "vinyl", colors: 1, name: "1-color vinyl", blurb: "One solid color: names, numbers, simple text. No minimum." };
+  return { kind: "other", colors: null, name: cs, blurb: "" };
+}
+
+/** The fewest pieces a print method takes (its first quantity tier) for this garment. */
+export function methodMinimum(lines: RetailLine[], stock: string | null, colorspec: string): number {
+  const own = lines.filter((l) => l.colorspec === colorspec && (!stock || l.stock === stock));
+  return own.length ? Math.max(1, Math.min(...own.map((l) => l.qty_from || 1))) : 1;
+}
+
+export type MethodChoice = {
+  colorspec: string;
+  info: PrintMethodInfo;
+  /** Minimum pieces. */
+  min: number;
+  /** Price per piece (front print, no extras) at this quantity, or at the minimum when below it. */
+  unit: number | null;
+  /** The quantity reaches the minimum. */
+  available: boolean;
+  /** Per piece saved against the cheapest full color method (negative: costs more); null for full color itself. */
+  saving: number | null;
+};
+
+/**
+ * The print methods for the chosen garment, each priced per piece at this
+ * quantity with the same size split, so the savings of fewer colors show.
+ */
+export function methodChoices(matrix: RetailMatrix, config: PriceConfig, colorspecs: string[], qty: number): MethodChoice[] {
+  const stock = config.stock ?? null;
+  const unitAt = (cs: string, q: number) => {
+    const r = quoteProductPrice(matrix, { ...config, colorspec: cs, qty: q, size_qty: null, addons: [], turnaround: null });
+    return r.ok ? r.unit : null;
+  };
+  const isFull = (cs: string) => ["dtf", "dtg"].includes(printMethodInfo(cs).kind);
+  return colorspecs.map((cs) => {
+    const info = printMethodInfo(cs);
+    const min = methodMinimum(matrix.lines, stock, cs);
+    const q = Math.max(qty, min);
+    const unit = unitAt(cs, q);
+    // Compared with full color at the same quantity (below a minimum: at the minimum).
+    const refs = isFull(cs) ? [] : colorspecs.filter(isFull).map((f) => unitAt(f, q)).filter((u): u is number => u !== null);
+    const saving = refs.length && unit !== null ? Math.round((Math.min(...refs) - unit) * 100) / 100 : null;
+    return { colorspec: cs, info, min, unit, available: qty >= min, saving };
+  });
+}
+
+/** Size quantities raised to a minimum total: the missing pieces go on the size with the most (M when none). */
+export function topUpSizes(sizeQty: Record<string, number>, min: number, fallbackSize = "M"): Record<string, number> {
+  const total = Object.values(sizeQty).reduce((a, n) => a + (n > 0 ? n : 0), 0);
+  if (total >= min) return sizeQty;
+  const most = Object.entries(sizeQty).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])[0]?.[0] ?? fallbackSize;
+  return { ...sizeQty, [most]: (sizeQty[most] ?? 0) + (min - total) };
 }
 
 /** Apparel with a paid back print/decoration chosen needs back artwork too. */
@@ -443,10 +681,13 @@ export function cartLineId(productId: string, config: PriceConfig, summary: stri
  * The online designer, opened on this selection: public/designer.html reads
  * ?config (a PriceConfig) and starts on the same size, material, sides, color,
  * quantity and options. sides=2 stays for the older built-in designers.
+ * colors: the ink colors a screen print / vinyl allows (1–4), for the
+ * designer's color-count check; left off for full color.
  */
-export function designerLink(slug: string, config: PriceConfig | null, doubleSided = false): string {
+export function designerLink(slug: string, config: PriceConfig | null, doubleSided = false, colors: number | null = null): string {
   const params = new URLSearchParams({ product: slug });
   if (doubleSided) params.set("sides", "2");
+  if (colors && colors > 0) params.set("colors", String(colors));
   if (config) {
     const keep = Object.fromEntries(
       Object.entries(config).filter(([, v]) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)),
@@ -454,4 +695,65 @@ export function designerLink(slug: string, config: PriceConfig | null, doubleSid
     if (Object.keys(keep).length) params.set("config", JSON.stringify(keep));
   }
   return `/designer.html?${params.toString()}`;
+}
+
+/**
+ * The Vision Art Chart builder (public/vision-art-chart.html), opened on this
+ * selection, in its own params (lib/products/vision-art-chart.ts):
+ * ?size=24x36&substrate=paper&frame=black&qty=2.
+ */
+export function visionChartLink(config: PriceConfig | null): string {
+  const params = new URLSearchParams();
+  const size = findSize(config?.size || (config?.width && config?.height ? `${config.width}x${config.height}` : null));
+  if (size) params.set("size", size.key);
+  const substrate = SUBSTRATES.find((s) => s.stock === config?.stock);
+  if (substrate) params.set("substrate", substrate.key);
+  if (size || substrate) params.set("frame", FRAMES.find((f) => f.addonKey && config?.addons?.includes(f.addonKey))?.key ?? "none");
+  if (config?.qty) params.set("qty", String(config.qty));
+  const q = params.toString();
+  return `/vision-art-chart.html${q ? `?${q}` : ""}`;
+}
+
+/**
+ * The product page opened from the builder (/shop/vision-art-chart?size=18x24&substrate=paper&frame=none&qty=1):
+ * the size label, material stock, Frame add-on choice (NONE_KEY for no frame)
+ * and quantity to start on; null when the URL names none of them.
+ */
+export function visionChartPrefill(params: { get(name: string): string | null }): {
+  sel: { size?: string; stock?: string };
+  addonSel: Record<string, string>;
+  qty: number | null;
+} | null {
+  const s = selectionFromParams(params);
+  if (!s.size && !s.substrate && !s.frame && !s.qty) return null;
+  const sel: { size?: string; stock?: string } = {};
+  const size = findSize(s.size);
+  if (size) sel.size = size.label;
+  const sub = findSubstrate(s.substrate);
+  if (sub) sel.stock = sub.stock;
+  const addonSel: Record<string, string> = {};
+  if (s.frame === "none") addonSel[FRAME_GROUP] = NONE_KEY;
+  else if (s.frame) {
+    const key = FRAMES.find((f) => f.key === s.frame)?.addonKey;
+    if (key) addonSel[FRAME_GROUP] = key;
+  }
+  return { sel, addonSel, qty: s.qty ?? null };
+}
+
+// ─── Steps ─────────────────────────────────────────────────────────────────
+
+export type StepId = "options" | "locations" | "delivery" | "artwork";
+
+/**
+ * The configurator's steps. Products with print locations (tees) get their own
+ * "Print locations & extras" step, and their turnaround moves to the delivery
+ * step; every other product keeps options → delivery → artwork.
+ */
+export function configuratorSteps(hasLocations: boolean): StepId[] {
+  return hasLocations ? ["options", "locations", "delivery", "artwork"] : ["options", "delivery", "artwork"];
+}
+
+/** A step to resume on (a restored draft), or the first step when this flow doesn't have it. */
+export function resumeStep(steps: StepId[], id: string | null | undefined): StepId {
+  return steps.find((s) => s === id) ?? steps[0];
 }

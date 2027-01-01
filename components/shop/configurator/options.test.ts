@@ -35,6 +35,29 @@ import {
   printArea,
   readPrintAreas,
   readPrintConstraints,
+  configuratorSteps,
+  resumeStep,
+  frontPrintArea,
+  fullPrintMethod,
+  groupSide,
+  isFullPrint,
+  pickAddon,
+  printZone,
+  printZones,
+  resolveZoneConflicts,
+  TEE_BODY_BOX,
+  visionChartLink,
+  visionChartPrefill,
+  zoneConflicts,
+  zoneLabel,
+  zoneOptionName,
+  zoneRect,
+  zoneSide,
+  zoneSizeText,
+  methodChoices,
+  methodMinimum,
+  printMethodInfo,
+  topUpSizes,
 } from "./options";
 
 const line = (over: Partial<RetailLine>): RetailLine => ({
@@ -356,5 +379,190 @@ describe("print locations (tee add-ons with print areas)", () => {
     const chosen = selectedAddons(groups, { "Back Print": "back-print-full-color-back-print" }, known);
     expect(chosen.find((a) => a.group === "Back Print")?.label).toBe("1-color back print");
     expect(selectedAddons(groups, { "Back Print": "back-print-full-color-back-print" }).find((a) => a.group === "Back Print")?.key).toBe(NONE_KEY);
+  });
+});
+
+describe("configurator steps", () => {
+  it("gives products with print locations their own step", () => {
+    expect(configuratorSteps(true)).toEqual(["options", "locations", "delivery", "artwork"]);
+    expect(configuratorSteps(false)).toEqual(["options", "delivery", "artwork"]);
+  });
+  it("resumes a draft on its step, or starts over when this flow doesn't have it", () => {
+    expect(resumeStep(configuratorSteps(true), "artwork")).toBe("artwork");
+    expect(resumeStep(configuratorSteps(false), "locations")).toBe("options");
+    expect(resumeStep(configuratorSteps(false), undefined)).toBe("options");
+  });
+});
+
+describe("vision art chart link", () => {
+  it("opens the chart builder on the chosen size, material, frame and quantity", () => {
+    const url = new URL(visionChartLink({ qty: 2, size: '24" x 36"', stock: "Canvas Gallery Wrap (1.5\" Stretcher Bars)", addons: ["frame-float"] }), "https://x.test");
+    expect(url.pathname).toBe("/vision-art-chart.html");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ size: "24x36", substrate: "canvas", frame: "float", qty: "2" });
+    expect(visionChartLink({ qty: 1, size: '18" x 24"', stock: "Premium Poster Paper (Matte or Luster)" })).toBe("/vision-art-chart.html?size=18x24&substrate=paper&frame=none&qty=1");
+    expect(visionChartLink(null)).toBe("/vision-art-chart.html");
+  });
+  it("starts the product page on the builder's selection", () => {
+    const p = visionChartPrefill(new URLSearchParams("size=18x24&substrate=paper&frame=none&qty=3"));
+    expect(p).toEqual({ sel: { size: '18" x 24"', stock: "Premium Poster Paper (Matte or Luster)" }, addonSel: { Frame: NONE_KEY }, qty: 3 });
+    expect(visionChartPrefill(new URLSearchParams("frame=walnut"))?.addonSel).toEqual({ Frame: "frame-walnut" });
+    expect(visionChartPrefill(new URLSearchParams("utm_source=x"))).toBeNull();
+  });
+});
+
+describe("print zones and full prints", () => {
+  const loc = (group: string, label: string, price: number, area: PriceAddon["area"], key?: string): PriceAddon =>
+    ({ key: key ?? `${group}-${label}`.toLowerCase().replace(/[^a-z0-9]+/g, "-"), group, label, price, unit: "each", area });
+  const addons: PriceAddon[] = [
+    loc("Front Print", "Standard (up to 12\" × 14\")", 0, { location: "front", w: 12, h: 14 }, "front-std"),
+    loc("Front Print", "Left chest logo (up to 4\" × 4\")", 0, { location: "front", w: 4, h: 4, spot: "left-chest" }, "front-lc"),
+    loc("Front Print", "Full front (edge to edge)", 17.5, { location: "front", w: 22, h: 30, spot: "full-front" }, "front-full"),
+    loc("Front Bottom", "Bottom of the shirt (up to 12\" × 4\")", 5, { location: "front-bottom", w: 12, h: 4 }, "front-bottom"),
+    loc("Front Zone 2", "Under the front print (up to 10\" × 4\")", 5, { location: "front-zone-2", w: 10, h: 4 }, "zone-2"),
+    loc("Left Sleeve", "Full color, up to 3.5\" × 3.5\"", 5, { location: "left-sleeve", w: 3.5, h: 3.5 }, "left-sleeve"),
+    loc("Back Top", "Below the collar (up to 12\" × 4\")", 5, { location: "back-top", w: 12, h: 4 }, "back-top"),
+    loc("Back Print", "Full color back print (up to 12\" × 14\")", 9, { location: "back", w: 12, h: 14 }, "back-std"),
+    loc("Back Print", "Full back (edge to edge)", 26.5, { location: "back", w: 22, h: 30, spot: "full-back" }, "back-full"),
+    loc("Back Bottom", "Bottom of the back (up to 12\" × 4\")", 5, { location: "back-bottom", w: 12, h: 4 }, "back-bottom"),
+    loc("Neck Label", "Printed inside neck label", 2.5, { location: "neck", w: 3, h: 2 }, "neck"),
+    { key: "bulk", group: "Packaging", label: "Bulk packed", price: 0, unit: "each" },
+  ];
+  const groups = addonGroups(line({ id: "dtf", turnaround: [], addons }));
+  const gi = (name: string) => groups.findIndex((g) => g.group === name);
+
+  it("names the side, label and size of each location", () => {
+    expect(groups.map(groupSide)).toEqual(["front", "front", "front", "sleeve", "back", "back", "back", "neck", null]);
+    expect(isFullPrint({ spot: "full-front" })).toBe(true);
+    expect(isFullPrint({ spot: "left-chest" })).toBe(false);
+    expect(zoneSide({ location: "back", w: 22, h: 30, spot: "full-back" })).toBe("back");
+    expect(zoneSide({ location: "somewhere", w: 1, h: 1 })).toBeNull();
+    expect(zoneLabel({ location: "front", w: 22, h: 30, spot: "full-front" })).toBe("Full front");
+    expect(zoneLabel({ location: "front", w: 4, h: 4, spot: "right-chest" })).toBe("Right chest");
+    expect(zoneSizeText({ w: 12, h: 4 })).toBe("Up to 12″ × 4″");
+    expect(zoneSizeText({ w: 3.5, h: 3.5 })).toBe("Up to 3.5″ × 3.5″");
+    expect(zoneOptionName("Oversize (up to 14\" × 16\")")).toBe("Oversize");
+    expect(zoneOptionName("Full color, up to 3.5\" × 3.5\"")).toBe("Full color");
+    expect(zoneOptionName("Bottom of the shirt, 1 color (up to 12\" × 4\")")).toBe("Bottom of the shirt, 1 color");
+    expect(zoneOptionName("Full front (edge to edge)")).toBe("Full front (edge to edge)");
+  });
+
+  it("places zones on the tee photo at their true size", () => {
+    // Standard front: 12 × 14 in at 30.5 px/in, centered on the photo's print center.
+    expect(zoneRect({ location: "front", w: 12, h: 14 })).toEqual({ x: 415, y: 280.5, w: 366, h: 427 });
+    const inside = (r: { x: number; y: number; w: number; h: number }) => r.x > 0 && r.y > 0 && r.x + r.w < 1200 && r.y + r.h < 1373;
+    for (const a of addons) if (a.area) expect(inside(zoneRect(a.area))).toBe(true);
+    // Full front covers every other front zone; full back every back zone.
+    const contains = (o: { x: number; y: number; w: number; h: number }, i: { x: number; y: number; w: number; h: number }) =>
+      i.x >= o.x && i.y >= o.y && i.x + i.w <= o.x + o.w && i.y + i.h <= o.y + o.h;
+    expect(zoneRect({ location: "front", w: 22, h: 30, spot: "full-front" })).toEqual(TEE_BODY_BOX.front);
+    for (const a of addons.filter((x) => x.area && groupSide({ group: x.group, options: [x] }) === "front" && !isFullPrint(x.area)))
+      expect(contains(TEE_BODY_BOX.front, zoneRect(a.area!))).toBe(true);
+    for (const a of addons.filter((x) => x.area && groupSide({ group: x.group, options: [x] }) === "back" && !isFullPrint(x.area)))
+      expect(contains(TEE_BODY_BOX.back, zoneRect(a.area!))).toBe(true);
+    // Zone 2 sits under the chosen front print, not under a full front.
+    const lc = addons[1].area!;
+    expect(zoneRect(addons[4].area!, lc).y).toBeLessThan(zoneRect(addons[4].area!).y);
+    expect(zoneRect(addons[4].area!, addons[2].area!)).toEqual(zoneRect(addons[4].area!));
+  });
+
+  it("lists the chosen zones by view", () => {
+    const chosen = selectedAddons(groups, { "Front Print": "front-lc", "Left Sleeve": "left-sleeve", "Back Print": "back-std", "Neck Label": "neck" });
+    expect(frontPrintArea(chosen)?.spot).toBe("left-chest");
+    const zones = printZones(chosen);
+    expect(zones.map((z) => [z.label, z.view])).toEqual([["Left chest", "front"], ["Left sleeve", "front"], ["Back", "back"], ["Neck label", "front"]]);
+    expect(zones[2]).toMatchObject({ key: "back-std", side: "back", size: { w: 12, h: 14 }, full: false });
+    expect(printZone({ key: NONE_KEY, area: { location: "back", w: 1, h: 1 } })).toBeNull();
+    expect(printZone({ key: "bulk", area: null })).toBeNull();
+  });
+
+  it("a full front covers the other front zones, a full back the other back zones", () => {
+    const sel = { "Front Print": "front-full", "Front Bottom": "front-bottom", "Front Zone 2": "zone-2", "Left Sleeve": "left-sleeve", "Back Top": "back-top", "Neck Label": "neck" };
+    const chosen = selectedAddons(groups, sel);
+    const blocked = zoneConflicts(groups, chosen);
+    expect([...blocked.keys()].sort()).toEqual([gi("Front Bottom"), gi("Front Zone 2")].sort());
+    expect(blocked.get(gi("Front Bottom"))).toBe("Covered by your full front print");
+    const resolved = resolveZoneConflicts(groups, chosen);
+    expect(addonKeysForPricing(resolved)).toEqual(["front-full", "left-sleeve", "back-top", "neck", "bulk"]);
+
+    const back = selectedAddons(groups, { "Back Print": "back-full", "Back Top": "back-top", "Back Bottom": "back-bottom" });
+    expect([...zoneConflicts(groups, back).keys()].sort()).toEqual([gi("Back Top"), gi("Back Bottom")].sort());
+    // Nothing is covered without a full print.
+    expect(zoneConflicts(groups, selectedAddons(groups, sel).map((a) => (a.key === "front-full" ? addons[0] : a))).size).toBe(0);
+  });
+
+  it("picking a full print deselects the zones it covers and says which", () => {
+    const sel = { "Front Bottom": "front-bottom", "Back Top": "back-top" };
+    const r = pickAddon(groups, sel, "Front Print", "front-full");
+    expect(r.removed).toEqual(["Front Bottom"]); // Zone 2 was already off
+    expect(r.sel).toMatchObject({ "Front Print": "front-full", "Front Bottom": NONE_KEY, "Front Zone 2": NONE_KEY, "Back Top": "back-top" });
+    // Going back to a standard front keeps them off (the customer adds them again).
+    const again = pickAddon(groups, r.sel, "Front Print", "front-std");
+    expect(again.removed).toEqual([]);
+    expect(again.sel["Front Bottom"]).toBe(NONE_KEY);
+    expect(pickAddon(groups, {}, "Left Sleeve", "left-sleeve")).toEqual({ sel: { "Left Sleeve": "left-sleeve" }, removed: [] });
+  });
+
+  it("finds the print method that offers a full print", () => {
+    const dtf = line({ id: "dtf", stock: "Tee", colorspec: "DTF", turnaround: [], addons });
+    const dtg = line({ id: "dtg", stock: "Tee", colorspec: "DTG", turnaround: [], addons: addons.filter((a) => !isFullPrint(a.area)) });
+    expect(fullPrintMethod([dtg, dtf], "Tee", "DTG")).toBe("DTF");
+    expect(fullPrintMethod([dtg, dtf], "Tee", "DTF")).toBeNull();
+    expect(fullPrintMethod([dtg], "Tee", "DTG")).toBeNull();
+  });
+});
+
+describe("tee print methods (full color vs screen print by color count)", () => {
+  const tier = (cs: string, from: number, to: number | null, price: number) =>
+    line({ id: `${cs}-${from}`, stock: "Tee", colorspec: cs, size_label: "S – XL", qty_from: from, qty_to: to, price_each: price, turnaround: [], addons: [] });
+  const DTF = "DTF (Direct-to-Film) Transfer – Full Color";
+  const S1 = "Screen Print – 1 Color (24 min)";
+  const S4 = "Screen Print – 4 Color (24 min)";
+  const VINYL = "Vinyl (HTV) – 1 Color";
+  const m = matrix([
+    tier(DTF, 1, 23, 18.49), tier(DTF, 24, null, 15.49),
+    tier(S1, 24, 47, 13.99), tier(S1, 48, null, 10.99),
+    tier(S4, 24, 47, 19.99), tier(S4, 48, null, 15.49),
+    tier(VINYL, 1, null, 21.99),
+  ]);
+
+  it("names each method in plain words", () => {
+    expect(printMethodInfo(DTF)).toMatchObject({ kind: "dtf", colors: null, name: "Full color (DTF)" });
+    expect(printMethodInfo("DTG (Direct-to-Garment) – Full Color")).toMatchObject({ kind: "dtg", name: "Full color (DTG)" });
+    expect(printMethodInfo(S1)).toMatchObject({ kind: "screen", colors: 1, name: "Screen print, 1 color" });
+    expect(printMethodInfo("Screen Print – 3 Color (24 min)")).toMatchObject({ kind: "screen", colors: 3, name: "Screen print, 3 colors" });
+    expect(printMethodInfo(VINYL)).toMatchObject({ kind: "vinyl", colors: 1 });
+    expect(printMethodInfo("Embroidery")).toMatchObject({ kind: "other", name: "Embroidery" });
+  });
+
+  it("knows each method's minimum", () => {
+    expect(methodMinimum(m.lines, "Tee", S1)).toBe(24);
+    expect(methodMinimum(m.lines, "Tee", DTF)).toBe(1);
+    expect(methodMinimum(m.lines, "Other", S1)).toBe(1);
+  });
+
+  it("prices every method at the same quantity and shows the savings of fewer colors", () => {
+    const at48 = methodChoices(m, { qty: 48, stock: "Tee", size: "S – XL" }, [DTF, S1, S4, VINYL], 48);
+    expect(at48.map((c) => [c.info.kind, c.unit, c.available, c.saving])).toEqual([
+      ["dtf", 15.49, true, null],
+      ["screen", 10.99, true, 4.5],
+      ["screen", 15.49, true, 0],
+      ["vinyl", 21.99, true, -6.5],
+    ]);
+    // Below the screen minimum: not available, priced at the minimum ("from"), against full color at the minimum.
+    const at12 = methodChoices(m, { qty: 12, stock: "Tee", size: "S – XL" }, [DTF, S1], 12);
+    expect(at12[1]).toMatchObject({ available: false, min: 24, unit: 13.99, saving: 1.5 });
+  });
+
+  it("tops the sizes up to a minimum on the biggest size", () => {
+    expect(topUpSizes({ S: 2, M: 6, L: 4 }, 24)).toEqual({ S: 2, M: 18, L: 4 });
+    expect(topUpSizes({}, 24)).toEqual({ M: 24 });
+    const enough = { M: 30 };
+    expect(topUpSizes(enough, 24)).toBe(enough);
+  });
+
+  it("tells the designer how many colors a screen print allows", () => {
+    const url = new URL(designerLink("custom-t-shirts", { qty: 24, colorspec: S1 }, false, 1), "https://x.test");
+    expect(url.searchParams.get("colors")).toBe("1");
+    expect(new URL(designerLink("custom-t-shirts", null), "https://x.test").searchParams.has("colors")).toBe(false);
   });
 });

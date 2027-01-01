@@ -2,6 +2,10 @@
 // file setup, shipping, policies, how-tos), for staff and for the admin
 // agent. Table: admin_knowledge_articles (20261231000004_admin_tools.sql).
 // Published articles marked agent_visible are the ones an agent may read.
+// Built-in how-to articles (HOW_TO_ARTICLES, from the FAQ) join them when
+// answering a question.
+
+import { HOW_TO_SECTIONS } from "@/lib/site-search";
 
 export const KNOWLEDGE_CATEGORIES = [
   "Products & pricing",
@@ -87,6 +91,51 @@ export function searchArticles<T extends Pick<KnowledgeArticle, "title" | "body"
     return { article, score };
   });
   return scored.filter((item) => item.score > 0).sort((a, b) => b.score - a.score).slice(0, limit).map((item) => item.article);
+}
+
+/** Which knowledge category each how-to section (lib/site-search HOW_TO_SECTIONS) files under. */
+const HOW_TO_CATEGORY: Record<string, (typeof KNOWLEDGE_CATEGORIES)[number]> = {
+  "design-tools": "Customer service",
+  apparel: "Products & pricing",
+  "vision-art-chart": "Products & pricing",
+};
+
+/** Extra search words per how-to section, so short questions still find them. */
+const HOW_TO_TAGS: Record<string, string[]> = {
+  "design-tools": ["how-to", "wall studio", "online designer", "tour", "cutouts", "slats", "paint"],
+  apparel: ["how-to", "t-shirts", "tees", "apparel", "print locations", "full front", "full back"],
+  "vision-art-chart": ["how-to", "vision art chart", "eye chart", "framing", "materials", "sizes"],
+};
+
+/**
+ * Built-in how-to articles: the FAQ's design tool, apparel and Vision Art
+ * Chart answers (lib/site-search HOW_TO_SECTIONS), one article per question.
+ * Not stored in admin_knowledge_articles; see withHowToArticles.
+ */
+export const HOW_TO_ARTICLES: KnowledgeArticle[] = HOW_TO_SECTIONS.flatMap((section) =>
+  section.items.map((item) => ({
+    id: `how-to:${slugify(item.q)}`,
+    title: item.q,
+    slug: slugify(item.q),
+    category: HOW_TO_CATEGORY[section.id] ?? "General",
+    body: item.a,
+    tags: HOW_TO_TAGS[section.id] ?? ["how-to"],
+    status: "published" as const,
+    agent_visible: true,
+    created_by: null,
+    updated_by: null,
+    created_at: "2027-01-01T00:00:00.000Z",
+    updated_at: "2027-01-01T00:00:00.000Z",
+  })),
+);
+
+/**
+ * `articles` plus the built-in how-to articles, for answering questions.
+ * A stored article with the same slug (staff wrote their own) wins.
+ */
+export function withHowToArticles<T extends Pick<KnowledgeArticle, "slug">>(articles: T[]): Array<T | KnowledgeArticle> {
+  const taken = new Set(articles.map((article) => article.slug));
+  return [...articles, ...HOW_TO_ARTICLES.filter((article) => !taken.has(article.slug))];
 }
 
 /** The first lines of an article as a plain-text excerpt. */

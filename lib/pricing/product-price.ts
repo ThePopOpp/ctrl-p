@@ -398,6 +398,7 @@ export function quoteProductPrice(matrix: RetailMatrix, config: PriceConfig): Pr
   }
 
   const addons: { key: string; label: string; amount: number }[] = [];
+  const chosenAddons: PriceAddon[] = [];
   for (const key of config.addons ?? []) {
     const addon = line?.addons.find((a) => a.key === key);
     if (!addon) return { ok: false, error: "One of the selected options isn't available." };
@@ -412,7 +413,10 @@ export function quoteProductPrice(matrix: RetailMatrix, config: PriceConfig): Pr
               : addon.price * addonLinearFeet(addon.edges, Number(config.width), Number(config.height)) * qty
             : addon.price * qty;
     addons.push({ key, label: `${addon.group}: ${addon.label}`, amount: cents(amount) });
+    chosenAddons.push(addon);
   }
+  const covered = fullPrintConflict(chosenAddons);
+  if (covered) return { ok: false, error: covered };
   const addonTotal = addons.reduce((s, a) => s + a.amount, 0);
 
   let turnaround: { key: string; label: string; amount: number } | null = null;
@@ -479,4 +483,23 @@ export function fromPrice(matrix: RetailMatrix): number | null {
   }
   if (best !== null && matrix.sale?.kind === "pct") best = cents(best * (1 - matrix.sale.pct / 100));
   return best;
+}
+
+const FULL_PRINT_SIDES: Record<string, "front" | "back"> = { "full-front": "front", "full-back": "back" };
+
+/**
+ * A full front / full back print covers every other print area on that side of
+ * the shirt (front bottom, zone 2, back top…). The product page deselects them;
+ * this refuses a cart that still has both, so nobody pays twice for one area.
+ */
+export function fullPrintConflict(chosen: Pick<PriceAddon, "group" | "area">[]): string | null {
+  for (const full of chosen) {
+    const side = full.area?.spot ? FULL_PRINT_SIDES[full.area.spot] : undefined;
+    if (!side) continue;
+    const clash = chosen.find(
+      (o) => o !== full && o.group !== full.group && o.area && !FULL_PRINT_SIDES[o.area.spot ?? ""] && o.area.location.startsWith(side),
+    );
+    if (clash) return `${clash.group} is already covered by the full ${side} print. Remove one of them.`;
+  }
+  return null;
 }

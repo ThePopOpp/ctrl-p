@@ -33,6 +33,8 @@ export function StepRing({ step, total }: { step: number; total: number }) {
 /**
  * Typeform-style step card: small uppercase eyebrow, big title, progress ring
  * top-right, animated body (slides in from the direction of travel), footer.
+ * overflow-clip (not hidden) so a sticky block inside (the print-zone map on
+ * phones) still sticks to the page.
  */
 export function StepCard({
   eyebrow,
@@ -54,7 +56,7 @@ export function StepCard({
   footer: ReactNode;
 }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-card text-card-foreground shadow-sm dark:border-zinc-800">
+    <section className="overflow-clip rounded-2xl border border-zinc-200 bg-card text-card-foreground shadow-sm dark:border-zinc-800">
       <div key={step} className={cn("motion-reduce:animate-none", direction === "forward" ? "animate-slide-in-right" : "animate-slide-in-left")}>
         <header className="flex items-start justify-between gap-4 px-5 pt-5 sm:px-7 sm:pt-7">
           <div className="min-w-0">

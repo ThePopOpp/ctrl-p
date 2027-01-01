@@ -21,7 +21,7 @@ export function SummaryFooter({ ed, onCart }: { ed: Editor; onCart: () => void }
   const priced = q.walls.filter((w) => w.product);
   const custom = ed.doc.walls.some((w) => w.designId?.startsWith("ai:"));
   return (
-    <div className="border-t border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
+    <div data-tour="cart" className="border-t border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-900">
       <dl className="mb-2.5 grid grid-cols-3 gap-2 text-center">
         <div>
           <dt className="text-[10.5px] font-medium uppercase tracking-wide text-zinc-500">Area</dt>

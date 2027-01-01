@@ -9,6 +9,14 @@ function cleanSlug(value: string) {
     .replace(/^-+|-+$/g, "");
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** author_id is a users.id; anything else (e.g. a typed name) is ignored. */
+function authorId(value: unknown): string | null {
+  const id = typeof value === "string" ? value.trim() : "";
+  return UUID_RE.test(id) ? id : null;
+}
+
 function buildPayload(body: Record<string, unknown>) {
   const title = String(body.title || "").trim();
   if (!title) throw new Error("Title is required.");
@@ -37,7 +45,7 @@ function buildPayload(body: Record<string, unknown>) {
     published_at: body.published_at ? String(body.published_at) : null,
     meta_title: String(body.meta_title || "").trim() || null,
     meta_description: String(body.meta_description || "").trim() || null,
-    author_id: body.author_id ? String(body.author_id) : null,
+    author_id: authorId(body.author_id),
     updated_at: new Date().toISOString(),
   };
 }
@@ -71,6 +79,8 @@ export async function POST(request: Request) {
 
   let payload;
   try { payload = buildPayload(body); } catch (e) { return jsonError(e instanceof Error ? e.message : "Invalid payload."); }
+  // New posts are credited to the signed-in admin unless a user id was chosen.
+  payload.author_id ??= auth.actorId;
 
   const { data, error } = await auth.adminClient.from("content_items").insert(payload).select(SELECT).single();
   if (error) return jsonError(error.message, 400);
@@ -97,7 +107,9 @@ export async function PATCH(request: Request) {
   let payload;
   try { payload = buildPayload(body); } catch (e) { return jsonError(e instanceof Error ? e.message : "Invalid payload."); }
 
-  const { data, error } = await auth.adminClient.from("content_items").update(payload).eq("id", id).select(SELECT).single();
+  // Keep the existing author unless a valid user id was sent.
+  const { author_id, ...rest } = payload;
+  const { data, error } = await auth.adminClient.from("content_items").update(author_id ? payload : rest).eq("id", id).select(SELECT).single();
   if (error) return jsonError(error.message, 400);
 
   return NextResponse.json({ item: data });

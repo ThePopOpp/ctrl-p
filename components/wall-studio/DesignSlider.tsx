@@ -14,7 +14,7 @@ const SLIDER_CSS = `
 @media(max-width:600px){.ws-track>.ws-card{flex-basis:calc((100% - 1.1rem)/1.5);}}
 `;
 
-export function DesignSlider({ children }: { children: React.ReactNode }) {
+export function DesignSlider({ children, header }: { children: React.ReactNode; /** Shown left of the arrows. */ header?: React.ReactNode }) {
   const trackRef = useRef<HTMLDivElement>(null);
 
   function slideBy(dir: 1 | -1) {
@@ -112,23 +112,26 @@ export function DesignSlider({ children }: { children: React.ReactNode }) {
   return (
     <div>
       <style>{SLIDER_CSS}</style>
-      <div className="mb-3 flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={() => slideBy(-1)}
-          aria-label="Previous designs"
-          className="grid h-9 w-9 place-items-center rounded-full border border-zinc-300 text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => slideBy(1)}
-          aria-label="Next designs"
-          className="grid h-9 w-9 place-items-center rounded-full border border-zinc-300 text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-        >
-          <ChevronRight className="h-4 w-4" />
-        </button>
+      <div className="mb-3 flex items-end justify-between gap-4">
+        <div className="min-w-0">{header}</div>
+        <div className="flex shrink-0 gap-2">
+          <button
+            type="button"
+            onClick={() => slideBy(-1)}
+            aria-label="Previous designs"
+            className="grid h-9 w-9 place-items-center rounded-full border border-zinc-300 text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => slideBy(1)}
+            aria-label="Next designs"
+            className="grid h-9 w-9 place-items-center rounded-full border border-zinc-300 text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
       </div>
       <div ref={trackRef} className="ws-track">
         {children}

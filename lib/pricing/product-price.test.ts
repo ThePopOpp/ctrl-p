@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addonLinearFeet, buildRetailMatrix, cleanSizeQty, costMatrix, fromPrice, garmentSizes, quoteProductPrice, type PricingProduct, type VendorPriceRow } from "./product-price";
+import { addonLinearFeet, buildRetailMatrix, cleanSizeQty, costMatrix, fromPrice, fullPrintConflict, garmentSizes, quoteProductPrice, type PricingProduct, type VendorPriceRow } from "./product-price";
 
 const product = (over: Partial<PricingProduct> = {}): PricingProduct => ({
   id: "p1",
@@ -233,5 +233,17 @@ describe("apparel sizes", () => {
   it("rejects breakdowns that don't match the quantity or the sizes", () => {
     expect(quoteProductPrice(m, { qty: 5, stock: "Tee", colorspec: "DTG", size_qty: { M: 4, "2XL": 2 } }).ok).toBe(false);
     expect(quoteProductPrice(m, { qty: 2, stock: "Tee", colorspec: "DTG", size_qty: { "5XL": 2 } }).ok).toBe(false);
+  });
+});
+
+describe("fullPrintConflict", () => {
+  const a = (group: string, location: string, spot: string | null = null) => ({ group, area: { location, w: 10, h: 4, spot } });
+  it("refuses a covered zone on the same side", () => {
+    expect(fullPrintConflict([a("Front Print", "front", "full-front"), a("Front Bottom", "front-bottom")])).toMatch(/Front Bottom is already covered/);
+    expect(fullPrintConflict([a("Back Print", "back", "full-back"), a("Back Top", "back-top")])).toMatch(/full back/);
+  });
+  it("allows the other side, sleeves and the neck label", () => {
+    expect(fullPrintConflict([a("Front Print", "front", "full-front"), a("Back Top", "back-top"), a("Left Sleeve", "left-sleeve"), a("Neck Label", "neck")])).toBeNull();
+    expect(fullPrintConflict([a("Front Print", "front", "full-front"), a("Back Print", "back", "full-back")])).toBeNull();
   });
 });

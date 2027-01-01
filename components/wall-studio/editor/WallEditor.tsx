@@ -8,7 +8,7 @@
 // the rail becomes a bottom tool bar and the panel a sheet above it.
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import {
   Bookmark,
   Camera,
@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 
 import { CartSheet, SummaryFooter } from "@/components/wall-studio/editor/CartSheet";
+import { WallTour } from "@/components/wall-studio/editor/tour";
 import { EditorCanvas } from "@/components/wall-studio/editor/EditorCanvas";
 import { AiPanel, SavedPanel } from "@/components/wall-studio/editor/panels/AiSavedPanels";
 import { AdjustPanel, DesignsPanel } from "@/components/wall-studio/editor/panels/DesignPanels";
@@ -46,6 +47,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/wall-studio/pricing";
 import { useWallStudio } from "@/lib/wall-studio/store";
+import { saveTourOutcome, shouldAutoStart, TOUR_CLOSED, tourOutcome, tourReducer, tourSteps } from "@/lib/wall-studio/tour";
 
 const TOOLS: Array<{ id: ToolId; label: string; icon: typeof Palette; tip: string }> = [
   { id: "scenes", label: "Scenes", icon: ImageIcon, tip: "Sample rooms, or your own wall" },
@@ -88,7 +90,13 @@ const SHORTCUTS: Array<[string, string]> = [
   ["?", "This list"],
 ];
 
-const HINTS_KEY = "ctrlp-wall-studio-hints-v1";
+const storage = () => {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+};
 
 const typingIn = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
@@ -101,9 +109,13 @@ export function WallEditor() {
   const [cartOpen, setCartOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [mobilePanel, setMobilePanel] = useState(false);
-  const [hints, setHints] = useState(false);
   const [ready, setReady] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  // Guided tour: starts by itself for new visitors (lib/wall-studio/tour), and from the Tour button.
+  const [tour, dispatchTour] = useReducer(tourReducer, TOUR_CLOSED);
+  const [tourRoot, setTourRoot] = useState<HTMLElement | null>(null);
+  const tourSkipped = useRef(false);
+  const toolBeforeTour = useRef<ToolId | null>(null);
 
   // ── Opening: a shared look, else the autosaved draft, else a fresh room ──
   const started = useRef(false);
@@ -122,13 +134,19 @@ export function WallEditor() {
     }
     started.current = true;
     setReady(true);
-    try {
-      if (!localStorage.getItem(HINTS_KEY)) setHints(true);
-    } catch {
-      /* storage blocked */
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on open / new look only
   }, [open, pendingLookId]);
+
+  // First visit: start the tour once the editor has laid out (not again this visit after a skip).
+  useEffect(() => {
+    if (!open || !ready || tourSkipped.current || !shouldAutoStart(storage())) return;
+    const t = window.setTimeout(startTour, 700);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per open
+  }, [open, ready]);
+  useEffect(() => {
+    if (!open) dispatchTour({ type: "close" });
+  }, [open]);
 
   // A design picked from the catalog goes on the selected wall.
   const handledNonce = useRef(0);
@@ -219,14 +237,36 @@ export function WallEditor() {
   const accent = design?.accent ?? selected?.accent_hex ?? "#2f6b4f";
   const pricedCount = ed.quote.walls.filter((w) => w.product).length;
 
-  function dismissHints() {
-    setHints(false);
-    try {
-      localStorage.setItem(HINTS_KEY, "1");
-    } catch {
-      /* ignore */
-    }
+  const steps = tourSteps({ hasDesign: !!design, colorMatch: !!design?.colorMatch });
+  const tourIndex = Math.min(tour.index, steps.length - 1);
+  const tourStep = tour.open ? steps[tourIndex] : null;
+
+  function startTour() {
+    // A clean canvas to point at: edit mode, no compare, no phone panel over it.
+    if (!tour.open) toolBeforeTour.current = ed.tool;
+    ed.setMode("edit");
+    ed.setCompare((c) => ({ ...c, on: false }));
+    setMobilePanel(false);
+    setTourRoot(rootRef.current);
+    dispatchTour({ type: "start" });
   }
+
+  function closeTour(how: "finish" | "skip", optOut: boolean) {
+    const outcome = tourOutcome(how, optOut);
+    saveTourOutcome(storage(), outcome);
+    if (!outcome) tourSkipped.current = true;
+    dispatchTour({ type: "close" });
+    if (toolBeforeTour.current) ed.setTool(toolBeforeTour.current);
+    toolBeforeTour.current = null;
+  }
+
+  // Wide screens: open the panel a step talks about (the Adjust flyout…).
+  const tourStepId = tourStep?.id;
+  useEffect(() => {
+    if (!tourStep?.tool || !window.matchMedia("(min-width: 768px)").matches) return;
+    if (ed.tool !== tourStep.tool) ed.setTool(tourStep.tool);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on entering a step
+  }, [tourStepId]);
 
   function pickTool(id: ToolId) {
     if (id === ed.tool) setMobilePanel((v) => !v);
@@ -244,7 +284,7 @@ export function WallEditor() {
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => e.preventDefault()}
           onEscapeKeyDown={(e) => {
-            // A filter list is open: Escape closes only that (it handles the key itself).
+            // A filter list or the tour is open: Escape closes only that (it handles the key itself).
             if (rootRef.current?.querySelector("[data-ws-popover]")) {
               e.preventDefault();
             } else if (ed.mode !== "edit") {
@@ -258,7 +298,7 @@ export function WallEditor() {
           style={{ "--ws-accent": accent } as React.CSSProperties}
           className="fixed inset-0 z-50 flex flex-col bg-zinc-100 text-zinc-900 outline-none dark:bg-zinc-950 dark:text-zinc-100"
         >
-          <TopBar ed={ed} onClose={closeVisualizer} onCart={() => setCartOpen(true)} onKeys={() => setKeysOpen(true)} pricedCount={pricedCount} />
+          <TopBar ed={ed} onClose={closeVisualizer} onCart={() => setCartOpen(true)} onKeys={() => setKeysOpen(true)} onTour={startTour} pricedCount={pricedCount} />
 
           <div className="flex min-h-0 flex-1">
             {/* Tool rail (desktop) */}
@@ -270,6 +310,7 @@ export function WallEditor() {
                   <button
                     key={t.id}
                     type="button"
+                    data-tour={`tool-${t.id}`}
                     aria-pressed={on}
                     title={`${t.label} (${i + 1}) · ${t.tip}`}
                     onClick={() => ed.setTool(t.id)}
@@ -289,6 +330,7 @@ export function WallEditor() {
                 Wide screens make room for it; narrower ones lay it over the canvas. */}
             <div className={cn("relative hidden shrink-0 transition-[width] duration-200 ease-out md:block", flyoutOpen ? "w-[300px] max-lg:w-0" : "w-0")}>
               <aside
+                data-tour="flyout"
                 aria-label={PANEL_TITLES[flyoutTool]}
                 aria-hidden={!flyoutOpen}
                 inert={!flyoutOpen}
@@ -317,13 +359,12 @@ export function WallEditor() {
             </div>
 
             {/* Canvas */}
-            <main className="relative min-h-0 min-w-0 flex-1" aria-label="Wall preview">
+            <main data-tour="canvas" className="relative min-h-0 min-w-0 flex-1" aria-label="Wall preview">
               <EditorCanvas ed={ed} />
-              {hints && <FirstRunHints onDone={dismissHints} onPhoto={() => pickTool("scenes")} />}
             </main>
 
             {/* Designs (desktop): always in view */}
-            <aside aria-label="Designs" className="hidden w-[340px] shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 md:flex">
+            <aside data-tour="designs" aria-label="Designs" className="hidden w-[340px] shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 md:flex">
               <header className="flex h-11 shrink-0 items-center border-b border-zinc-100 px-4 dark:border-zinc-800">
                 <h2 className="text-[13px] font-semibold">Designs</h2>
                 <span className="ml-auto truncate pl-2 text-[11.5px] text-zinc-500">{ed.wall.name}</span>
@@ -351,7 +392,7 @@ export function WallEditor() {
                 </div>
               </section>
             )}
-            <div className="flex items-center gap-2 border-t border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900">
+            <div data-tour="cart" className="flex items-center gap-2 border-t border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900">
               <div className="min-w-0 text-[12px] leading-tight">
                 <span className="font-semibold tabular-nums">{ed.quote.sqft} ft²</span>
                 <span className="text-zinc-500"> · </span>
@@ -377,6 +418,7 @@ export function WallEditor() {
                   <button
                     key={t.id}
                     type="button"
+                    data-tour={`tool-${t.id}`}
                     aria-pressed={on}
                     aria-expanded={on ? mobilePanel : undefined}
                     onClick={() => pickTool(t.id)}
@@ -411,6 +453,17 @@ export function WallEditor() {
             </div>
           )}
 
+          {tourStep && (
+            <WallTour
+              steps={steps}
+              index={tourIndex}
+              root={tourRoot}
+              onNext={() => dispatchTour({ type: "next", count: steps.length })}
+              onBack={() => dispatchTour({ type: "back" })}
+              onClose={closeTour}
+            />
+          )}
+
           <CartSheet ed={ed} open={cartOpen} onOpenChange={setCartOpen} accent={accent} />
           <ShortcutsDialog open={keysOpen} onOpenChange={setKeysOpen} />
         </Dialog.Content>
@@ -443,7 +496,21 @@ function ToolPanel({ ed, ai, tool = ed.tool }: { ed: Editor; ai: ReturnType<type
 const barBtn =
   "inline-flex h-9 items-center justify-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium text-zinc-300 transition-colors hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-35 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white/70";
 
-function TopBar({ ed, onClose, onCart, onKeys, pricedCount }: { ed: Editor; onClose: () => void; onCart: () => void; onKeys: () => void; pricedCount: number }) {
+function TopBar({
+  ed,
+  onClose,
+  onCart,
+  onKeys,
+  onTour,
+  pricedCount,
+}: {
+  ed: Editor;
+  onClose: () => void;
+  onCart: () => void;
+  onKeys: () => void;
+  onTour: () => void;
+  pricedCount: number;
+}) {
   const design = ed.designOf(ed.wall);
   const saving = ed.saveState === "saving";
   const total = ed.quote.materials;
@@ -473,6 +540,7 @@ function TopBar({ ed, onClose, onCart, onKeys, pricedCount }: { ed: Editor; onCl
         </button>
         <button
           type="button"
+          data-tour="compare"
           className={cn(barBtn, ed.compare.on && "bg-white/15 text-white")}
           aria-pressed={ed.compare.on}
           onClick={() => ed.setCompare((c) => ({ ...c, on: !c.on }))}
@@ -491,8 +559,14 @@ function TopBar({ ed, onClose, onCart, onKeys, pricedCount }: { ed: Editor; onCl
       </div>
 
       <div className="ml-auto flex items-center gap-1.5">
+        <button type="button" data-tour-restart="" className={cn(barBtn, "w-9 px-0 xl:w-auto xl:px-2.5")} onClick={onTour} aria-label="Take the tour" title="Take the tour">
+          <HelpCircle className="h-4 w-4" aria-hidden />
+          <span className="hidden xl:inline" aria-hidden>
+            Tour
+          </span>
+        </button>
         <DropdownMenu>
-          <DropdownMenuTrigger className={cn(barBtn, "w-9 px-0 lg:hidden")} aria-label="More actions">
+          <DropdownMenuTrigger data-tour="more" className={cn(barBtn, "w-9 px-0 lg:hidden")} aria-label="More actions">
             <MoreHorizontal className="h-5 w-5" aria-hidden />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="z-[70] w-52">
@@ -507,7 +581,7 @@ function TopBar({ ed, onClose, onCart, onKeys, pricedCount }: { ed: Editor; onCl
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onKeys}>
-              <HelpCircle className="mr-2 h-4 w-4" aria-hidden /> Shortcuts &amp; tips
+              <Keyboard className="mr-2 h-4 w-4" aria-hidden /> Shortcuts &amp; tips
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -534,29 +608,6 @@ function TopBar({ ed, onClose, onCart, onKeys, pricedCount }: { ed: Editor; onCl
         </button>
       </div>
     </header>
-  );
-}
-
-function FirstRunHints({ onDone, onPhoto }: { onDone: () => void; onPhoto: () => void }) {
-  return (
-    <div className="absolute inset-x-3 top-[60px] z-20 mx-auto max-w-[380px] rounded-xl border border-zinc-200 bg-white/95 p-4 text-[12.5px] shadow-xl backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/95" role="dialog" aria-label="Getting started">
-      <p className="mb-2 text-[14px] font-semibold text-zinc-900 dark:text-zinc-100">See it on your wall in 3 steps</p>
-      <ol className="mb-3 list-decimal space-y-1 pl-5 text-zinc-700 dark:text-zinc-300">
-        <li>
-          Pick a sample room, or{" "}
-          <button type="button" onClick={onPhoto} className="font-semibold underline underline-offset-2">
-            add a photo of your wall
-          </button>
-          .
-        </li>
-        <li>Drag the round corners to fit the wall (or let the AI find it).</li>
-        <li>Measure it with a door or outlet for an exact price, then add it to your cart.</li>
-      </ol>
-      <p className="mb-3 text-[11.5px] text-zinc-500">Tip: add more walls, cut out windows, and save a link to share. Press ? for shortcuts.</p>
-      <button type="button" onClick={onDone} className="rounded-md bg-zinc-900 px-3 py-1.5 text-[12.5px] font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">
-        Got it
-      </button>
-    </div>
   );
 }
 

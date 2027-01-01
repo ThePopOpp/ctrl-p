@@ -279,7 +279,7 @@ function BlogBlockSettings({ block, onChange }: { block: BlogBlock; onChange: (p
 
 const EMPTY_FORM = {
   title: "", slug: "", excerpt: "", featured_image_url: "",
-  video_url: "", tags: "", categories: "", author_id: "Jeremy Waters",
+  video_url: "", tags: "", categories: "", author_id: "",
   status: "draft" as ContentStatus,
   publish_date: "", publish_hour: "08", publish_minute: "00", publish_ampm: "AM",
   meta_title: "", meta_description: "",
@@ -424,7 +424,7 @@ export function AdminBlog() {
       title: post.title, slug: post.slug ?? "", excerpt: post.excerpt ?? "",
       featured_image_url: post.featured_image_url ?? "", video_url: post.video_url ?? "",
       tags: (post.tags ?? []).join(", "), categories: (post.categories ?? []).join(", "),
-      author_id: post.author_id ?? "Jeremy Waters", status: post.status,
+      author_id: post.author_id ?? "", status: post.status,
       publish_date: pub ? pub.toISOString().slice(0, 10) : "",
       publish_hour: String(h).padStart(2, "0"), publish_minute: pub ? String(pub.getMinutes()).padStart(2, "0") : "00",
       publish_ampm: ampm, meta_title: post.meta_title ?? "", meta_description: post.meta_description ?? "",
@@ -633,7 +633,7 @@ export function AdminBlog() {
                   </div>
                   <div>
                     <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Author</p>
-                    <Input value={form.author_id} onChange={(e) => setForm((f) => ({ ...f, author_id: e.target.value }))} className="h-9" />
+                    <Input value={form.author_id} onChange={(e) => setForm((f) => ({ ...f, author_id: e.target.value }))} placeholder="You (leave blank) or a user ID" className="h-9" />
                   </div>
                   <div>
                     <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Publish Date</p>

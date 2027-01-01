@@ -16,8 +16,9 @@
  *    outline (the photo's alpha). The bike bottle gets a cylinder shading pass.
  *
  * Everything drawn over the canvas is .dz-guide (screen only): exports and
- * print files strip it. The full-print mask stays, so exports are trimmed to
- * the shirt too.
+ * print files strip it. The full-print mask is on a wrapper around the art
+ * (#pp-garment-wrap) that print files drop: they keep the whole print
+ * rectangle, the preview shows it trimmed to the shirt.
  */
 (function () {
   'use strict';
@@ -93,16 +94,28 @@
     return imageCache.get(src);
   }
 
-  // ── Shading maps from a product photo on a transparent background ──
+  // ── Shading maps from a product photo ─────────────────────
   // Luminance relative to the fabric's own tone (the middle of the photo):
   // darker than that → a multiply map (folds, shadows); lighter → a screen map
-  // (highlights). Alpha is the photo's alpha, so the maps are also the mask.
+  // (highlights). The maps carry the garment's alpha, so they are also the mask.
+  // Photos on a solid background (no transparency) are keyed against the
+  // corner color first. Tee photos (opts.tee) also get:
+  //  - mask: the shirt's silhouette without the inside of the neck opening
+  //    (the full-print clip on the front), as an image URL;
+  //  - backShadow / backLight: the maps with the collar and neck opening made
+  //    neutral, for the drawn back of the shirt (we have no back photos).
+  // Cached per photo (color × style).
   const shadeCache = new Map();
-  function shadingFor(src) {
-    if (!shadeCache.has(src)) shadeCache.set(src, loadImage(src).then(computeShading).catch(err => { shadeCache.delete(src); throw err; }));
-    return shadeCache.get(src);
+  function shadingFor(src, opts = {}) {
+    const key = `${src}|${opts.tee ? 'tee' : ''}`;
+    if (!shadeCache.has(key)) shadeCache.set(key, loadImage(src).then(img => computeShading(img, opts)).catch(err => { shadeCache.delete(key); throw err; }));
+    return shadeCache.get(key);
   }
-  async function computeShading(img) {
+  // Tee photo (APPAREL_PHOTO_FRAMES.tee, px): the front neckline (the body's top edge,
+  // TEE_SILHOUETTE) and the collar's lower seam.
+  const TEE_NECK = { x0: 438, x1: 758, y: 46, cy: 345 };
+  const TEE_COLLAR = { x0: 425, x1: 771, y: 52, cy: 390 };
+  async function computeShading(img, opts = {}) {
     const k = Math.min(1, 720 / Math.max(img.naturalWidth, img.naturalHeight));
     const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
     const c = makeCanvas(w, h);
@@ -111,25 +124,42 @@
     x.drawImage(img, 0, 0, w, h);
     x.filter = 'none';
     const d = x.getImageData(0, 0, w, h).data;
+    // No transparency (a studio background): key it out by its distance to the corners' color.
+    const corners = [[1, 1], [w - 2, 1], [1, h - 2], [w - 2, h - 2]].map(([cx, cy]) => (cy * w + cx) * 4);
+    const keyed = corners.every(i => d[i + 3] > 250);
+    let alpha = null;
+    if (keyed) {
+      const bg = [0, 1, 2].map(ch => corners.reduce((s2, i) => s2 + d[i + ch], 0) / corners.length);
+      alpha = new Uint8ClampedArray(w * h);
+      for (let p = 0, i = 0; p < alpha.length; p++, i += 4) {
+        const dist = Math.hypot(d[i] - bg[0], d[i + 1] - bg[1], d[i + 2] - bg[2]);
+        alpha[p] = Math.max(0, Math.min(255, ((dist - 14) / 26) * 255));
+      }
+    }
+    const A = i => (alpha ? alpha[i >> 2] : d[i + 3]);
     let sum = 0, n = 0;
     for (let yy = Math.floor(h * 0.3); yy < h * 0.7; yy += 2) {
       for (let xx = Math.floor(w * 0.3); xx < w * 0.7; xx += 2) {
         const i = (yy * w + xx) * 4;
-        if (d[i + 3] > 250) { sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++; }
+        if (A(i) > 250) { sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++; }
       }
     }
     const ref = Math.max(12, n ? sum / n : 200);
     // Folds on a light shirt are a few % darker than the cloth: amplify them. Dark cloth's
     // weave is noisy relative to its tone: amplify less.
     const gain = 1 + 1.6 * (ref / 255);
-    const kLight = 0.55;
+    // Dark cloth: its weave and sheen are large relative to its tone, so the print
+    // would look distressed; keep the folds, soften the rest.
+    const dark = ref < 90;
+    const damp = dark ? 0.45 : 1, floor = dark ? 0.55 : 0.25;
+    const kLight = dark ? 0.32 : 0.55;
     const shadow = x.createImageData(w, h), light = x.createImageData(w, h);
     const S = shadow.data, L = light.data;
     for (let i = 0; i < d.length; i += 4) {
-      const a = d[i + 3];
+      const a = A(i);
       if (!a) continue;
       const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      const s = 255 * Math.max(0.25, 1 - gain * (1 - Math.min(1, lum / ref)));
+      const s = 255 * Math.max(floor, 1 - gain * damp * (1 - Math.min(1, lum / ref)));
       const l = 255 * Math.min(0.5, kLight * Math.max(0, (lum - ref) / Math.max(24, 255 - ref)));
       S[i] = S[i + 1] = S[i + 2] = s; S[i + 3] = a;
       L[i] = L[i + 1] = L[i + 2] = l; L[i + 3] = a;
@@ -138,8 +168,37 @@
     shadowCanvas.getContext('2d').putImageData(shadow, 0, 0);
     lightCanvas.getContext('2d').putImageData(light, 0, 0);
     const toUrl = cv => new Promise(res => cv.toBlob(b => res(b ? URL.createObjectURL(b) : cv.toDataURL('image/png')), 'image/png'));
-    const [shadowUrl, lightUrl] = await Promise.all([toUrl(shadowCanvas), toUrl(lightCanvas)]);
-    return { ref, shadow: shadowCanvas, light: lightCanvas, shadowUrl, lightUrl };
+    const out = { ref, shadow: shadowCanvas, light: lightCanvas };
+    const jobs = [toUrl(shadowCanvas).then(u => { out.shadowUrl = u; }), toUrl(lightCanvas).then(u => { out.lightUrl = u; })];
+    // The silhouette (keyed photos need it; transparent ones use the photo itself until it's ready).
+    const mask = makeCanvas(w, h), mx = mask.getContext('2d');
+    const md = mx.createImageData(w, h);
+    for (let i = 0; i < d.length; i += 4) { md.data[i] = md.data[i + 1] = md.data[i + 2] = 255; md.data[i + 3] = A(i); }
+    mx.putImageData(md, 0, 0);
+    if (opts.tee) {
+      const sx = w / img.naturalWidth, sy = h / img.naturalHeight;
+      const curve = (ctx, q, up) => { ctx.beginPath(); ctx.moveTo(q.x0 * sx, q.y * sy); ctx.quadraticCurveTo(((q.x0 + q.x1) / 2) * sx, q.cy * sy, q.x1 * sx, q.y * sy); ctx.lineTo(q.x1 * sx, (q.y - up) * sy); ctx.lineTo(q.x0 * sx, (q.y - up) * sy); ctx.closePath(); };
+      // The inside of the neck opening is not printed on.
+      mx.globalCompositeOperation = 'destination-out';
+      curve(mx, TEE_NECK, 60); mx.fill();
+      mx.globalCompositeOperation = 'source-over';
+      // The back: the front's collar and neck opening made neutral (no shadow, no highlight).
+      const neutral = (cv, fill) => {
+        const o2 = makeCanvas(w, h), ox = o2.getContext('2d');
+        ox.drawImage(cv, 0, 0);
+        ox.save(); curve(ox, { ...TEE_COLLAR, cy: TEE_COLLAR.cy + 40 }, 60); ox.clip();
+        ox.globalCompositeOperation = 'source-atop'; ox.fillStyle = fill; ox.fillRect(0, 0, w, h);
+        ox.restore();
+        return o2;
+      };
+      const bs = neutral(shadowCanvas, '#ffffff'), bl = neutral(lightCanvas, '#000000');
+      jobs.push(toUrl(bs).then(u => { out.backShadowUrl = u; }), toUrl(bl).then(u => { out.backLightUrl = u; }));
+    }
+    jobs.push(toUrl(mask).then(u => { out.maskUrl = u; }));
+    out.mask = mask;
+    out.keyed = keyed;
+    await Promise.all(jobs);
+    return out;
   }
 
   // Bike bottle: a cylinder's shading (same stops on the canvas and the cards).
@@ -168,22 +227,28 @@
     const kind = genApparelKind();
     if (!kind) return;
     const surface = genSurface();
-    const href = typeof genColorImage === 'function' ? genColorImage() : null;
+    // Tees: where the color's photo sits on this view (front: the photo itself; back: under the drawn back).
+    const src = kind === 'garment' && typeof genShadeSource === 'function' ? genShadeSource() : null;
+    const href = src ? src.href : (typeof genColorImage === 'function' ? genColorImage() : null);
     const photo = href ? [...svg.querySelectorAll('image.dz-guide')].find(el => el.getAttribute('href') === href) : null;
-    // Full print: the art is clipped to the shirt (the photo's alpha, else the drawn body).
-    if (kind === 'garment' && gen.printCoverage === 'full' && surface?.key === 'front') {
+    const box = src ? [src.x, src.y, src.w, src.h] : photo ? ['x', 'y', 'width', 'height'].map(a => photo.getAttribute(a)) : null;
+    const tee = kind === 'garment';
+    const back = !!src && src.view === 'back';
+    // Full front / back: the art is clipped to the shirt (the photo's silhouette, else the drawn body).
+    const full = tee && !!surface?.full;
+    if (full) {
       const defs = document.createElementNS(SVGNS, 'defs');
       defs.id = 'pp-real-defs';
       const body = photo ? null : svg.querySelector('path.dz-guide');
       const shape = photo
-        ? `<image href="${escAttrPP(href)}" x="${photo.getAttribute('x')}" y="${photo.getAttribute('y')}" width="${photo.getAttribute('width')}" height="${photo.getAttribute('height')}" preserveAspectRatio="none"/>`
+        ? `<image id="pp-garment-mask-img" href="${escAttrPP(href)}" x="${photo.getAttribute('x')}" y="${photo.getAttribute('y')}" width="${photo.getAttribute('width')}" height="${photo.getAttribute('height')}" preserveAspectRatio="none"/>`
         : body ? `<path d="${escAttrPP(body.getAttribute('d'))}" fill="#fff"/>` : '';
       if (shape) {
         defs.innerHTML = `<mask id="pp-garment-mask" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000" style="mask-type:alpha">${shape}</mask>`;
         svg.insertBefore(defs, svg.firstChild);
         // On a wrapper, not on #canvas-design: the shading's <use href="#canvas-design"> mask
-        // would otherwise nest this mask (Chrome draws nothing then), and the previews want the
-        // art untrimmed.
+        // would otherwise nest this mask (Chrome draws nothing then), the previews want the
+        // art untrimmed, and print files drop the wrapper's mask (rasterizeDesignPng).
         const wrap = document.createElementNS(SVGNS, 'g');
         wrap.id = 'pp-garment-wrap';
         wrap.setAttribute('mask', 'url(#pp-garment-mask)');
@@ -191,13 +256,22 @@
         wrap.appendChild(design);
       }
     }
-    if (!photo) return;
-    const box = ['x', 'y', 'width', 'height'].map(a => photo.getAttribute(a));
-    shadingFor(href).then(sh => {
-      if (token !== realismToken || !photo.isConnected || !design.isConnected) return;
-      insertShadeOverlay(svg, design, `
-        <g mask="url(#pp-art-alpha)" style="mix-blend-mode:multiply"><image href="${sh.shadowUrl}" x="${box[0]}" y="${box[1]}" width="${box[2]}" height="${box[3]}" preserveAspectRatio="none"/></g>
-        <g mask="url(#pp-art-alpha)" style="mix-blend-mode:screen"><image href="${sh.lightUrl}" x="${box[0]}" y="${box[1]}" width="${box[2]}" height="${box[3]}" preserveAspectRatio="none"/></g>`);
+    if (!href || !box) return;
+    shadingFor(href, { tee }).then(sh => {
+      if (token !== realismToken || !design.isConnected) return;
+      // The computed silhouette: keyed backgrounds and the neck opening left out.
+      const mimg = $('pp-garment-mask-img');
+      if (mimg && sh.maskUrl) mimg.setAttribute('href', sh.maskUrl);
+      const shadowUrl = back ? sh.backShadowUrl : sh.shadowUrl;
+      const lightUrl = back ? sh.backLightUrl : sh.lightUrl;
+      if (!shadowUrl || !lightUrl) return;
+      const img = u => `<image href="${u}" x="${box[0]}" y="${box[1]}" width="${box[2]}" height="${box[3]}" preserveAspectRatio="none"/>`;
+      // Shadows multiply, highlights screen, each only where the art is; on a full print also
+      // trimmed to the shirt. The blend mode sits on the outermost element of each pass: a
+      // mask or blend on a shared parent would isolate the group and hide the art under it.
+      const trim = full && $('pp-garment-mask') ? ' mask="url(#pp-garment-mask)"' : '';
+      const pass = (blend, opacity, u) => `<g style="mix-blend-mode:${blend}" opacity="${opacity}"${trim}><g mask="url(#pp-art-alpha)">${img(u)}</g></g>`;
+      insertShadeOverlay(svg, design, pass('multiply', full ? 0.95 : 0.9, shadowUrl) + pass('screen', full ? 0.85 : 0.8, lightUrl));
     }).catch(err => console.warn('Garment shading unavailable:', err?.message || err));
   }
   function escAttrPP(v) { return String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
@@ -428,14 +502,14 @@
     const color = colors.find(c => want.test(c.name) && genColorImage(c, style)) || colors.find(c => genColorImage(c, style));
     return color ? { href: genColorImage(color, style), style, color } : null;
   }
-  async function drawOnPhoto(ctx, S, href, frame, printPx) {
-    const [img, sh] = await Promise.all([loadImage(href), shadingFor(href)]);
+  async function drawOnPhoto(ctx, S, href, frame, printPx, tee = false) {
+    const [img, sh] = await Promise.all([loadImage(href), shadingFor(href, { tee })]);
     const P = place(frame.w, frame.h, S, 0.05);
     const pr = mapRect(P, 0, 0, frame.w, frame.h);
     ctx.save(); setShadow(ctx, S * 0.04, S * 0.012, 0.14); ctx.drawImage(img, pr.x, pr.y, pr.w, pr.h); ctx.restore();
     const box = mapRect(P, printPx.x, printPx.y, printPx.w, printPx.h);
     composeArt(ctx, S, box, {
-      mask: a => a.drawImage(img, pr.x, pr.y, pr.w, pr.h),
+      mask: a => a.drawImage(sh.mask || img, pr.x, pr.y, pr.w, pr.h),
       shade: a => {
         a.globalCompositeOperation = 'multiply'; a.drawImage(sh.shadow, pr.x, pr.y, pr.w, pr.h);
         a.globalCompositeOperation = 'screen'; a.drawImage(sh.light, pr.x, pr.y, pr.w, pr.h);
@@ -448,7 +522,12 @@
       if (!ph) return RECIPES.flat(ctx, S, p);
       const F = APPAREL_PHOTO_FRAMES['tee'];
       let box;
-      if (coverage() === 'full') {
+      const cur = isGeneric(currentProduct) && genApparelKind() === 'garment' ? genSurface() : null;
+      if (cur?.full && typeof genTeePhotoRect === 'function') {
+        // The design on a Full front / back: the whole shirt.
+        const r = genTeePhotoRect(cur);
+        box = { x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 };
+      } else if (coverage() === 'full') {
         const [x0, y0, x1, y1] = TEE_FULL_BOX.short;
         box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
       } else {
@@ -456,7 +535,7 @@
         const w = Math.min(s.w, 16) * F.ppi, h = Math.min(s.h, 20) * F.ppi;
         box = { x: F.cx - w / 2, y: F.cy + TEE_LOCATIONS.front.y * F.ppi, w, h };
       }
-      await drawOnPhoto(ctx, S, ph.href, F, box);
+      await drawOnPhoto(ctx, S, ph.href, F, box, true);
     },
     async hat(ctx, S, p) {
       const ph = garmentPhoto(p, ppDesign?.light);
@@ -667,7 +746,7 @@
     }, { root: null, rootMargin: '160px 0px' });
     return observer;
   }
-  function cardStamp() { return `${ppDesign ? ppDesign.ver : 'none'}|${isDark() ? 'd' : 'l'}|${coverage() || ''}`; }
+  function cardStamp() { return `${ppDesign ? ppDesign.ver : 'none'}|${isDark() ? 'd' : 'l'}|${coverage() || ''}|${isGeneric(currentProduct) && genApparelKind() === 'garment' && genSurface()?.full ? 'F' : ''}`; }
   async function drawCard(card) {
     if (!card.isConnected) { cards.delete(card); return; }
     const stamp = cardStamp();

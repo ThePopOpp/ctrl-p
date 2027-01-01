@@ -10,6 +10,9 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        // The green of the "P" key in the ctrl+P logo (public/logos/*-lime.svg,
+        // fill rgb(174,255,0)). Use for brand accents: bg-brand-lime, text-brand-lime.
+        "brand-lime": "#AEFF00",
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

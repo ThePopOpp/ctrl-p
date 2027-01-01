@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { isArticleStatus, searchArticles, slugify, uniqueSlug, type KnowledgeArticle } from "@/lib/admin/knowledge/knowledge";
+import { isArticleStatus, searchArticles, slugify, uniqueSlug, withHowToArticles, type KnowledgeArticle } from "@/lib/admin/knowledge/knowledge";
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
 import { dbError, pickPatch, readJson, str, strList, uuid } from "@/lib/admin/tools/server";
 
@@ -26,8 +26,9 @@ export async function GET(request: Request) {
   if (error) return dbError(error, TABLE);
   const articles = (data ?? []) as KnowledgeArticle[];
   if (q) {
+    // Built-in FAQ how-to articles are searched too (staff copies with the same slug win).
     const visible = articles.filter((article) => article.status === "published" && article.agent_visible);
-    return NextResponse.json({ articles: searchArticles(visible, q, 10) });
+    return NextResponse.json({ articles: searchArticles(withHowToArticles(visible), q, 10) });
   }
   return NextResponse.json({ articles });
 }

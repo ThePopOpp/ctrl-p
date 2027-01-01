@@ -11,7 +11,7 @@
 // size (ft) when its quad had area `calibArea`; dragging corners scales it by
 // the area ratio (geometry.estimatedDims), so the price moves with the quad.
 
-import { solveCalibration } from "@/lib/wall-studio/calibration";
+import { formatFeet, solveCalibration } from "@/lib/wall-studio/calibration";
 import { estimatedDims, quadArea } from "@/lib/wall-studio/geometry";
 import { newWallCorners, translatePoints, wallPoint } from "@/lib/wall-studio/editor-geometry";
 import { billedSqft, computeInstall, rawSqft } from "@/lib/wall-studio/pricing";
@@ -35,8 +35,14 @@ export type WallAdjust = {
   brightness: number;
   /** "Match room lighting" strength, 0 … 1. */
   lighting: number;
-  /** Share of the wall's height the design covers, up from the floor (1 = the whole wall; ½ = wainscot). */
+  /** Share of the wall's height the design covers (the band's height: 1 = the whole wall; ½ = wainscot). */
   cover: number;
+  /**
+   * Where the band starts: its bottom edge's height above the floor, as a share of
+   * the wall's height. 0 = runs up from the floor (the default, and every look saved
+   * before this existed); 1 − cover = hangs down from the ceiling; anything else = a band.
+   */
+  coverFrom: number;
 };
 
 export const DEFAULT_ADJUST: WallAdjust = {
@@ -49,6 +55,7 @@ export const DEFAULT_ADJUST: WallAdjust = {
   brightness: 0,
   lighting: 0,
   cover: 1,
+  coverFrom: 0,
 };
 
 export const ADJUST_LIMITS: Record<keyof WallAdjust, [number, number]> = {
@@ -61,6 +68,7 @@ export const ADJUST_LIMITS: Record<keyof WallAdjust, [number, number]> = {
   brightness: [-0.5, 0.5],
   lighting: [0, 1],
   cover: [0.1, 1],
+  coverFrom: [0, 0.9],
 };
 
 export function clampAdjust(a: Partial<WallAdjust>, base: WallAdjust = DEFAULT_ADJUST): WallAdjust {
@@ -70,6 +78,12 @@ export function clampAdjust(a: Partial<WallAdjust>, base: WallAdjust = DEFAULT_A
     if (typeof v !== "number" || !Number.isFinite(v)) continue;
     const [lo, hi] = ADJUST_LIMITS[key];
     out[key] = Math.min(hi, Math.max(lo, v));
+  }
+  // The band stays on the wall: a new start keeps its place (the height gives way),
+  // otherwise the height wins and the band slides down.
+  if (out.coverFrom + out.cover > 1 + 1e-9) {
+    if (typeof a.coverFrom === "number" && typeof a.cover !== "number") out.cover = 1 - out.coverFrom;
+    else out.coverFrom = Math.max(0, 1 - out.cover);
   }
   return out;
 }
@@ -157,7 +171,7 @@ export function wallDims(wall: Wall): { w: number; h: number } {
   return estimatedDims(quadArea(wall.corners), wall.calibArea, wall.dims);
 }
 
-/** Cover presets shown in the editor (share of the wall's height, up from the floor). */
+/** Cover presets shown in the editor (share of the wall's height; anchored to the floor or the ceiling). */
 export const COVER_PRESETS: Array<{ value: number; label: string }> = [
   { value: 1, label: "Full" },
   { value: 2 / 3, label: "⅔" },
@@ -165,24 +179,115 @@ export const COVER_PRESETS: Array<{ value: number; label: string }> = [
   { value: 1 / 3, label: "⅓" },
 ];
 
-const coverOf = (wall: Wall) => (wall.adjust.cover > 0 && wall.adjust.cover < 1 ? wall.adjust.cover : 1);
+/** Smallest band the editor allows (share of the wall's height). */
+export const MIN_COVER = 0.1;
 
-/**
- * The part of the wall the design covers: the full quad, or its lower share
- * when the design only runs partway up (perspective-correct, on the wall's own plane).
- */
-export function coveredCorners(wall: Wall): Corner[] {
-  const cover = coverOf(wall);
-  if (cover === 1) return wall.corners;
-  const c = wall.corners;
-  return [wallPoint(c, 0, 1 - cover), wallPoint(c, 1, 1 - cover), c[2], c[3]];
+/** How a part-height design sits: up from the floor, down from the ceiling, or a band in between. */
+export type CoverAnchor = "floor" | "ceiling" | "band";
+
+/** Bottom and top edges of the covered band, as shares of the wall's height up from the floor. */
+export type CoverBand = { bottom: number; top: number };
+
+const EPS = 1e-6;
+
+/** The band a wall's design covers (clean: 0 ≤ bottom < top ≤ 1, at least MIN_COVER tall). */
+export function coverBand(adjust: Pick<WallAdjust, "cover" | "coverFrom">): CoverBand {
+  const cover = adjust.cover > 0 && adjust.cover < 1 ? Math.max(MIN_COVER, adjust.cover) : 1;
+  const from = Number.isFinite(adjust.coverFrom) ? Math.min(1 - cover, Math.max(0, adjust.coverFrom ?? 0)) : 0;
+  return { bottom: from, top: Math.min(1, from + cover) };
 }
 
-/** Real size of the covered part (ft): full width × the covered share of the height (0.1 ft). */
+export function coverAnchor(band: CoverBand): CoverAnchor {
+  if (band.bottom <= EPS) return "floor";
+  if (band.top >= 1 - EPS) return "ceiling";
+  return "band";
+}
+
+/** Does the design stop short of the wall's full height (at the top, the bottom or both)? */
+export function isPartialCover(wall: Wall): boolean {
+  const b = coverBand(wall.adjust);
+  return b.bottom > EPS || b.top < 1 - EPS;
+}
+
+/** The `cover` / `coverFrom` pair for a band. */
+export function bandPatch(band: CoverBand): Pick<WallAdjust, "cover" | "coverFrom"> {
+  const r = (n: number) => Math.round(n * 1e4) / 1e4;
+  return { cover: r(band.top - band.bottom), coverFrom: r(band.bottom) };
+}
+
+/** A preset height anchored to the floor or the ceiling. */
+export function presetBand(value: number, anchor: Exclude<CoverAnchor, "band">): CoverBand {
+  const h = Math.min(1, Math.max(MIN_COVER, value));
+  return anchor === "ceiling" ? { bottom: 1 - h, top: 1 } : { bottom: 0, top: h };
+}
+
+/** Heights (share of the wall, from the floor) the edge handles snap to: the floor, the presets, the ceiling. */
+export const COVER_SNAP_LEVELS: number[] = [0, 1, ...COVER_PRESETS.flatMap((p) => [p.value, 1 - p.value])]
+  .sort((a, b) => a - b)
+  .filter((v, i, all) => v >= 0 && v <= 1 && (i === 0 || v - all[i - 1] > 1e-9));
+
+/**
+ * Move one edge of the band to `value` (share of the height, up from the floor); the
+ * other edge stays put. Snaps to COVER_SNAP_LEVELS within `snap` (0 = off) and keeps
+ * the band at least MIN_COVER tall.
+ */
+export function moveCoverEdge(band: CoverBand, edge: "top" | "bottom", value: number, snap = 0): CoverBand {
+  if (!Number.isFinite(value)) return band;
+  let v = value;
+  if (snap > 0) {
+    const near = COVER_SNAP_LEVELS.find((l) => Math.abs(l - v) < snap);
+    if (near !== undefined) v = near;
+  }
+  if (edge === "top") return { bottom: band.bottom, top: Math.min(1, Math.max(band.bottom + MIN_COVER, v)) };
+  return { bottom: Math.max(0, Math.min(band.top - MIN_COVER, v)), top: band.top };
+}
+
+/**
+ * The part of the wall the design covers: the full quad, or the band between its
+ * bottom and top edges when the design only runs partway (perspective-correct, on
+ * the wall's own plane). Corners are [TL, TR, BL, BR]; v runs 0 at the top edge to 1 at the floor.
+ */
+export function coveredCorners(wall: Wall): Corner[] {
+  const { bottom, top } = coverBand(wall.adjust);
+  const c = wall.corners;
+  const fullTop = top >= 1 - EPS;
+  const fullBottom = bottom <= EPS;
+  if (fullTop && fullBottom) return c;
+  return [
+    fullTop ? c[0] : wallPoint(c, 0, 1 - top),
+    fullTop ? c[1] : wallPoint(c, 1, 1 - top),
+    fullBottom ? c[2] : wallPoint(c, 0, 1 - bottom),
+    fullBottom ? c[3] : wallPoint(c, 1, 1 - bottom),
+  ];
+}
+
+/** Real size of the covered part (ft): full width × the band's share of the height (0.1 ft). */
 export function coveredDims(wall: Wall): { w: number; h: number } {
   const d = wallDims(wall);
-  const cover = coverOf(wall);
-  return cover === 1 ? d : { w: d.w, h: Math.max(0.1, Math.round(d.h * cover * 10) / 10) };
+  if (!isPartialCover(wall)) return d;
+  const { bottom, top } = coverBand(wall.adjust);
+  return { w: d.w, h: Math.max(0.1, Math.round(d.h * (top - bottom) * 10) / 10) };
+}
+
+/** The band's edges in real feet above the floor. */
+export function coverFeet(wall: Wall): { bottom: number; top: number } {
+  const h = wallDims(wall).h;
+  const { bottom, top } = coverBand(wall.adjust);
+  return { bottom: h * bottom, top: h * top };
+}
+
+/**
+ * Short label for where a part-height design sits, e.g. "4′ up" (from the floor),
+ * "top 3′" (down from the ceiling) or "band 2′–5′"; null for the full wall.
+ */
+export function coverLabel(wall: Wall): string | null {
+  if (!isPartialCover(wall)) return null;
+  const band = coverBand(wall.adjust);
+  const ft = coverFeet(wall);
+  const anchor = coverAnchor(band);
+  if (anchor === "floor") return `${formatFeet(coveredDims(wall).h)} up`;
+  if (anchor === "ceiling") return `top ${formatFeet(coveredDims(wall).h)}`;
+  return `band ${formatFeet(ft.bottom)}–${formatFeet(ft.top)}`;
 }
 
 /**

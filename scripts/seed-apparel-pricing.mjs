@@ -8,7 +8,10 @@
 // T-shirt add-ons include the print locations (front size, front bottom, front
 // zone 2, sleeves, back top / back print / back bottom, neck label): each has a
 // print area ({ location, w, h, spot }) the designer and product page place on
-// the shirt (lib/products/apparel-photos.ts TEE_LOCATIONS).
+// the shirt (lib/products/apparel-photos.ts TEE_LOCATIONS). DTF adds full front /
+// full back (edge to edge). Print methods: DTG and DTF (full color), screen
+// print by color count (1–4 colors, 24 minimum) with specialty inks, and
+// 1-color heat-transfer vinyl.
 //
 // Apparel reuses the 4over-style "fixed" price lines, so the product page
 // configurator, cart and checkout re-pricing all work unchanged:
@@ -81,10 +84,16 @@ const SCREEN_TURN = [
 // designer), so customers can pick several. A bigger front or back print costs
 // more. `extra` is the upcharge for the small locations (bottom, zone 2,
 // sleeves, back top); `front` / `back` the size steps.
-const teeLocationAddons = ({ small, oversize, jumbo, back, backLabel, backKey, sleeveNote }) => [
+//
+// Full front / full back (edge to edge, spot "full-front" / "full-back", the
+// ids the online designer uses): DTF only. 22" is the DTF film width, so a full
+// print is a 22" × 30" transfer; DTG platens and standard screens don't reach
+// that. `full` is the front upcharge; the full back is the back print + `full`.
+const teeLocationAddons = ({ small, oversize, jumbo, full = 0, back, backLabel, backKey, sleeveNote }) => [
   addon("Front Print", "Standard (up to 12\" × 14\")", 0, "each", { area: area("front", 12, 14) }),
   addon("Front Print", "Oversize (up to 14\" × 16\")", oversize, "each", { area: area("front", 14, 16) }),
   addon("Front Print", "Jumbo (up to 16\" × 20\")", jumbo, "each", { area: area("front", 16, 20) }),
+  ...(full ? [addon("Front Print", "Full front (edge to edge)", full, "each", { area: area("front", FULL.w, FULL.h, "full-front") })] : []),
   addon("Front Print", "Left chest logo (up to 4\" × 4\")", 0, "each", { area: area("front", 4, 4, "left-chest") }),
   addon("Front Print", "Right chest logo (up to 4\" × 4\")", 0, "each", { area: area("front", 4, 4, "right-chest") }),
   addon("Front Bottom", "Bottom of the shirt (up to 12\" × 4\")", small, "each", { area: area("front-bottom", 12, 4) }),
@@ -97,11 +106,17 @@ const teeLocationAddons = ({ small, oversize, jumbo, back, backLabel, backKey, s
   addon("Back Print", backLabel, back, "each", { key: backKey, area: area("back", 12, 14) }),
   addon("Back Print", "Oversize back print (up to 14\" × 16\")", cents(back + oversize), "each", { area: area("back", 14, 16) }),
   addon("Back Print", "Jumbo back print (up to 16\" × 20\")", cents(back + jumbo), "each", { area: area("back", 16, 20) }),
+  ...(full ? [addon("Back Print", "Full back (edge to edge)", cents(back + full), "each", { area: area("back", FULL.w, FULL.h, "full-back") })] : []),
   addon("Back Bottom", "Bottom of the back (up to 12\" × 4\")", small, "each", { area: area("back-bottom", 12, 4) }),
 ];
-const digitalTeeAddons = (qty) => [
+// Full print upcharge: the same price per square inch as the step from
+// oversize (14×16 = 224 sq in) to jumbo (16×20 = 320 sq in), carried on to
+// 22×30 = 660 sq in, rounded to 50¢. DTF: $7 + 340 × ($3 / 96) = $17.63 → $17.50.
+const FULL = { w: 22, h: 30 };
+const fullUpcharge = (oversize, jumbo) => Math.round((jumbo + (FULL.w * FULL.h - 16 * 20) * (jumbo - oversize) / (16 * 20 - 14 * 16)) * 2) / 2;
+const digitalTeeAddons = (qty, { full = false } = {}) => [
   ...teeLocationAddons({
-    small: 5, oversize: 4, jumbo: 7, back: qty < 12 ? 9 : qty < 48 ? 7 : 5, sleeveNote: "Full color, ",
+    small: 5, oversize: 4, jumbo: 7, full: full ? fullUpcharge(4, 7) : 0, back: qty < 12 ? 9 : qty < 48 ? 7 : 5, sleeveNote: "Full color, ",
     backLabel: "Full color back print (up to 12\" × 14\")", backKey: "back-print-full-color-back-print-up-to-12-14",
   }),
   addon("Neck Label", "Printed inside neck label", 2.5, "each", { area: area("neck", 3, 2) }),
@@ -111,23 +126,54 @@ const digitalTeeAddons = (qty) => [
   addon("Sleeve Print", "One sleeve", 5, "each", { hidden: true }),
   addon("Sleeve Print", "Both sleeves", 9, "each", { hidden: true }),
 ];
+// Screen print: the back print is priced by the design's color count (one
+// screen per color); the small spots (bottom, zone 2, sleeves, back top /
+// bottom) are 1 color.
 const screenTeeAddons = (colors) => [
   ...teeLocationAddons({
-    small: 2.5, oversize: 2, jumbo: 3.5, back: colors === 1 ? 3.5 : 4.5, sleeveNote: "1 color, ",
+    small: 2.5, oversize: 2, jumbo: 3.5, back: cents(2.5 + colors), sleeveNote: "1 color, ",
     backLabel: `${colors}-color back print (up to 12" × 14")`, backKey: `back-print-${colors}-color-back-print`,
   }).map((a) => (["Front Bottom", "Front Zone 2", "Back Top", "Back Bottom"].includes(a.group) ? { ...a, label: a.label.replace(/^(.*?) \(/, "$1, 1 color (") } : a)),
   addon("Neck Label", "Printed inside neck label", 1.5, "each", { area: area("neck", 3, 2) }),
+  // Specialty inks: one ink color of the design in the special ink, per shirt.
+  addon("Specialty Ink", "Standard plastisol ink", 0),
+  addon("Specialty Ink", "Water-based soft-hand ink", 0.75),
+  addon("Specialty Ink", "Discharge ink (soft hand on dark cotton)", 1),
+  addon("Specialty Ink", "Metallic gold or silver (1 color)", 1.5),
+  addon("Specialty Ink", "Puff ink, raised (1 color)", 1.5),
+  addon("Specialty Ink", "Glow-in-the-dark (1 color)", 2),
   addon("Packaging", "Bulk packed", 0),
   addon("Packaging", "Fold & bag individually", 1),
   addon("Sleeve Print", "One sleeve (1 color)", 2.5, "each", { hidden: true }),
   addon("Sleeve Print", "Both sleeves (1 color)", 4.5, "each", { hidden: true }),
 ];
+// Heat-transfer vinyl: one solid color, cut and weeded per shirt (names,
+// numbers, simple text). No screens, so no minimum; cheaper than DTF for
+// one-color small runs, dearer than screen print from 24 pieces.
+const vinylTeeAddons = () => [
+  ...teeLocationAddons({
+    small: 4, oversize: 3, jumbo: 6, back: 7, sleeveNote: "1 color vinyl, ",
+    backLabel: "1-color vinyl back print (up to 12\" × 14\")", backKey: "back-print-1-color-vinyl-back-print",
+  }),
+  addon("Packaging", "Bulk packed", 0),
+  addon("Packaging", "Fold & bag individually", 1),
+];
+// Screen print by color count (the design's ink colors; the shirt color doesn't
+// count). Each color is a screen and a press station; its setup is spread over
+// the run, so an extra color costs less per shirt the bigger the run.
+const SCREEN_1_COLOR = [[24, 13.99], [48, 10.99], [72, 9.49], [144, 7.99], [288, 6.99]];
+const SCREEN_EXTRA_COLOR = { 24: 2, 48: 1.5, 72: 1.25, 144: 1, 288: 0.75 };
+const screenTiers = (colors) => tiers(SCREEN_1_COLOR.map(([from, p]) => [from, colors === 1 ? p : nine(p + (colors - 1) * SCREEN_EXTRA_COLOR[from])]));
+const screenMethod = (colors) => ({ name: `Screen Print – ${colors} Color (24 min)`, tiers: screenTiers(colors), addons: () => screenTeeAddons(colors), turnaround: SCREEN_TURN });
 // Classic Cotton Tee, S–XL, front print. Garment and size add on top.
 const TEE_METHODS = [
   { name: "DTG (Direct-to-Garment) – Full Color", tiers: tiers([[1, 24.99], [6, 21.99], [12, 18.99], [24, 15.99], [48, 13.99], [72, 12.49], [144, 10.99]]), addons: digitalTeeAddons, turnaround: DIGITAL_TURN },
-  { name: "DTF (Direct-to-Film) Transfer – Full Color", tiers: tiers([[1, 24.99], [6, 21.99], [12, 18.49], [24, 15.49], [48, 13.49], [72, 11.99], [144, 10.49]]), addons: digitalTeeAddons, turnaround: DIGITAL_TURN },
-  { name: "Screen Print – 1 Color (24 min)", tiers: tiers([[24, 13.99], [48, 10.99], [72, 9.49], [144, 7.99], [288, 6.99]]), addons: () => screenTeeAddons(1), turnaround: SCREEN_TURN },
-  { name: "Screen Print – 2 Color (24 min)", tiers: tiers([[24, 15.99], [48, 12.99], [72, 11.49], [144, 9.99], [288, 8.99]]), addons: () => screenTeeAddons(2), turnaround: SCREEN_TURN },
+  { name: "DTF (Direct-to-Film) Transfer – Full Color", tiers: tiers([[1, 24.99], [6, 21.99], [12, 18.49], [24, 15.49], [48, 13.49], [72, 11.99], [144, 10.49]]), addons: (q) => digitalTeeAddons(q, { full: true }), turnaround: DIGITAL_TURN },
+  screenMethod(1),
+  screenMethod(2),
+  screenMethod(3),
+  screenMethod(4),
+  { name: "Vinyl (HTV) – 1 Color", tiers: tiers([[1, 21.99], [6, 18.99], [12, 15.99], [24, 14.49]]), addons: vinylTeeAddons, turnaround: DIGITAL_TURN },
 ];
 
 function teeLines() {
@@ -244,6 +290,15 @@ for (const p of PRODUCTS.filter((x) => !ONLY || x.sku === ONLY)) {
   console.log(`\n${product.name} (${p.sku}): ${rows.length} price lines, from $${fromPrice.toFixed(2)} for one`);
   for (const l of p.lines.filter((x) => (x.size ?? "S – XL") === "S – XL" && (x.stock === "Classic Cotton Tee" || x.stock === "Flat Bill Snapback"))) {
     console.log(`  ${l.colorspec.padEnd(44)} ${String(l.from).padStart(4)}${l.to ? `–${l.to}` : "+"}`.padEnd(60) + `$${l.retail.toFixed(2)} ea`);
+  }
+  // Print location and ink add-ons per method (first tier of the Classic Tee, S – XL).
+  const seen = new Set();
+  for (const l of p.lines.filter((x) => (x.size ?? "S – XL") === "S – XL" && x.stock === "Classic Cotton Tee")) {
+    const show = l.addons.filter((a) => !a.hidden && (a.area?.spot?.startsWith("full-") || a.group === "Specialty Ink" || a.group === "Back Print"));
+    const sig = `${l.colorspec}|${show.map((a) => `${a.key}:${a.price}`).join(",")}`;
+    if (!show.length || seen.has(sig)) continue;
+    seen.add(sig);
+    console.log(`  ${l.colorspec} (${l.from}+): ${show.map((a) => `${a.label} +$${a.price.toFixed(2)}`).join(" · ")}`);
   }
   if (!APPLY) continue;
 

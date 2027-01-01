@@ -25,7 +25,22 @@ import { adj, projection, projectPoint } from "@/lib/wall-studio/homography";
 import { money } from "@/lib/wall-studio/pricing";
 import { roomLayer } from "@/lib/wall-studio/rooms";
 import type { Corner, Cutout } from "@/lib/wall-studio/types";
-import { COVER_PRESETS, coveredCorners, coveredDims, quoteWall, uid, wallDims, MAX_WALLS, type Wall } from "@/lib/wall-studio/walls";
+import {
+  bandPatch,
+  coverBand,
+  coveredCorners,
+  coveredDims,
+  coverFeet,
+  coverLabel,
+  isPartialCover,
+  moveCoverEdge,
+  quoteWall,
+  uid,
+  wallDims,
+  MAX_WALLS,
+  MIN_COVER,
+  type Wall,
+} from "@/lib/wall-studio/walls";
 
 const CORNER_LABELS = ["Top-left", "Top-right", "Bottom-left", "Bottom-right"];
 const STAGE_SIZES = "100vw";
@@ -35,15 +50,16 @@ const STATUS_H = 48;
 type Drag = { cancel: () => void };
 
 const MODE_HINT: Record<Editor["mode"], string> = {
-  edit: "Drag the corners to fit the wall · drag the design to move it · drag the ↕ handle to set its height",
+  edit: "Drag the corners to fit the wall · drag the design to move it · drag the ↕ handles to set where it starts and stops",
   calibrate: "Draw a line over something of known length on this wall",
   tape: "Draw a line on the wall to measure it",
   "cut-poly": "Click around the window or object · click the first point (or Enter) to finish",
   "cut-rect": "Drag a rectangle over the window or door",
 };
 
-/** Where along the wall (0 = left, 1 = right) the height handle sits. */
-const COVER_HANDLE_U = 0.72;
+/** Where along the wall (0 = left, 1 = right) the height handles sit: the top edge's right of centre, the bottom edge's left. */
+const COVER_HANDLE_U = { top: 0.72, bottom: 0.28 } as const;
+type CoverEdge = keyof typeof COVER_HANDLE_U;
 
 export function EditorCanvas({ ed }: { ed: Editor }) {
   const vpRef = useRef<HTMLDivElement>(null);
@@ -258,22 +274,24 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
     );
   }
 
-  /** Drag the height handle: how far up from the floor the design runs (snaps to the presets; Alt = free). */
-  function startCoverDrag(e: React.PointerEvent) {
+  /**
+   * Drag a height handle: the top one sets where the design stops, the bottom one where
+   * it starts (drag it up to run the design down from the ceiling). Snaps to the floor,
+   * the presets and the ceiling; Alt or snapping off = free.
+   */
+  function startCoverDrag(e: React.PointerEvent, edge: CoverEdge) {
     const w = wall;
+    const band0 = coverBand(w.adjust);
     ed.beginGesture();
     startDrag(
       e,
       (ev) => {
         const { v } = wallUV(w.corners, toFrac(ev.clientX, ev.clientY));
         if (!Number.isFinite(v)) return;
-        let cover = Math.min(1, Math.max(0.1, 1 - v));
-        if (ed.snapOn && !ev.altKey) {
-          const near = COVER_PRESETS.find((c) => Math.abs(c.value - cover) < 0.03);
-          if (near) cover = near.value;
-        }
-        ed.actLive({ type: "setAdjust", id: w.id, patch: { cover } });
-        priceTip({ ...w, adjust: { ...w.adjust, cover } }, wallPoint(w.corners, COVER_HANDLE_U, 1 - cover));
+        const band = moveCoverEdge(band0, edge, 1 - v, ed.snapOn && !ev.altKey ? 0.03 : 0);
+        const patch = bandPatch(band);
+        ed.actLive({ type: "setAdjust", id: w.id, patch });
+        priceTip({ ...w, adjust: { ...w.adjust, ...patch } }, wallPoint(w.corners, COVER_HANDLE_U[edge], 1 - band[edge]));
       },
       () => {
         ed.endGesture();
@@ -282,12 +300,28 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
     );
   }
 
-  function onCoverKey(e: React.KeyboardEvent) {
+  /** Keyboard for a height handle (role="slider"): arrows step 5% (Shift 1%), Page keys 20%, Home / End = lowest / highest. */
+  function onCoverKey(e: React.KeyboardEvent, edge: CoverEdge) {
+    const band = coverBand(wall.adjust);
     const step = e.shiftKey ? 0.01 : 0.05;
-    const d = e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : e.key === "Home" ? 1 : e.key === "End" ? -1 : 0;
-    if (!d) return;
+    const cur = band[edge];
+    const lo = edge === "top" ? band.bottom + MIN_COVER : 0;
+    const hi = edge === "top" ? 1 : band.top - MIN_COVER;
+    const next =
+      e.key === "ArrowUp" || e.key === "ArrowRight" ? cur + step
+      : e.key === "ArrowDown" || e.key === "ArrowLeft" ? cur - step
+      : e.key === "PageUp" ? cur + 0.2
+      : e.key === "PageDown" ? cur - 0.2
+      : e.key === "Home" ? lo
+      : e.key === "End" ? hi
+      : null;
+    if (next === null) return;
     e.preventDefault();
-    ed.act({ type: "setAdjust", id: wall.id, patch: { cover: Math.min(1, Math.max(0.1, Math.round((wall.adjust.cover + d) * 100) / 100)) } });
+    const moved = moveCoverEdge(band, edge, Math.round(next * 100) / 100);
+    if (Math.abs(moved[edge] - cur) < 1e-6) return;
+    const patch = bandPatch(moved);
+    ed.act({ type: "setAdjust", id: wall.id, patch });
+    priceTip({ ...wall, adjust: { ...wall.adjust, ...patch } }, wallPoint(wall.corners, COVER_HANDLE_U[edge], 1 - moved[edge]));
   }
 
   function startWallMove(e: React.PointerEvent) {
@@ -450,7 +484,8 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
     if (handle && mode === "edit") return startCornerDrag(e, Number(handle.dataset.corner));
     const lineEnd = t.closest<HTMLElement>("[data-line-end]");
     if (lineEnd) return startLineEndDrag(e, lineEnd.dataset.lineId!, lineEnd.dataset.kind as "line" | "ref", lineEnd.dataset.lineEnd as "a" | "b");
-    if (t.closest("[data-cover]") && mode === "edit") return startCoverDrag(e);
+    const coverHandle = t.closest<HTMLElement>("[data-cover]");
+    if (coverHandle && mode === "edit") return startCoverDrag(e, coverHandle.dataset.cover === "bottom" ? "bottom" : "top");
     if (t.closest("[data-wall-move]")) return startWallMove(e);
     const cut = t.closest<HTMLElement>("[data-cutout]");
     if (cut && (mode === "edit" || mode === "cut-rect")) return startCutoutDrag(e, Number(cut.dataset.cutout));
@@ -700,10 +735,19 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
                       strokeDasharray={`${sw(7)} ${sw(5)}`}
                       strokeOpacity={on ? 1 : 0.7}
                     />
-                    {w.adjust.cover < 1 && ed.designOf(w) && (() => {
-                      // Where a part-height design (cladding, wainscot) stops.
-                      const [a, b] = coveredCorners(w);
-                      return <line x1={a.x * W} y1={a.y * H} x2={b.x * W} y2={b.y * H} stroke="#fff" strokeWidth={sw(on ? 1.75 : 1.25)} strokeOpacity={on ? 0.95 : 0.6} />;
+                    {isPartialCover(w) && ed.designOf(w) && (() => {
+                      // Where a part-height design (cladding, wainscot, a band from the ceiling) starts and stops.
+                      const band = coverBand(w.adjust);
+                      const [a, b, c, d] = coveredCorners(w);
+                      const edge = (p: Corner, q: Corner) => (
+                        <line x1={p.x * W} y1={p.y * H} x2={q.x * W} y2={q.y * H} stroke="#fff" strokeWidth={sw(on ? 1.75 : 1.25)} strokeOpacity={on ? 0.95 : 0.6} />
+                      );
+                      return (
+                        <>
+                          {band.top < 1 && edge(a, b)}
+                          {band.bottom > 0 && edge(c, d)}
+                        </>
+                      );
                     })()}
                     {w.cutouts.map((c, i) => (
                       <polygon
@@ -832,7 +876,7 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
               const x = ((tl.x + tr.x) / 2) * W;
               const y = ((tl.y + tr.y) / 2) * H;
               const d = wallDims(w);
-              const cov = w.adjust.cover < 1 && ed.designOf(w) ? coveredDims(w) : null;
+              const cov = ed.designOf(w) ? coverLabel(w) : null;
               return (
                 <button
                   key={w.id}
@@ -846,7 +890,7 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
                   style={{ left: x, top: y, transform: `${inv} translate(-50%, 35%)`, transformOrigin: "0 0" }}
                 >
                   {w.name} · {formatFeet(d.w)} × {formatFeet(d.h)}
-                  {cov && <span className="font-medium opacity-75"> · design {formatFeet(cov.h)} up</span>}
+                  {cov && <span className="font-medium opacity-75"> · design {cov}</span>}
                 </button>
               );
             })}
@@ -916,40 +960,55 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
                   }}
                 />
               ))}
-              {ed.designOf(wall) && (() => {
-                // Height handle on the covered part's top edge, right of centre (clear of the move handle and the label).
-                const cover = wall.adjust.cover;
-                const at = wallPoint(wall.corners, COVER_HANDLE_U, 1 - cover);
-                const ft = coveredDims(wall).h;
-                return (
-                  <button
-                    type="button"
-                    data-cover
-                    role="slider"
-                    aria-label={`How far up ${wall.name} the design runs`}
-                    aria-valuemin={10}
-                    aria-valuemax={100}
-                    aria-valuenow={Math.round(cover * 100)}
-                    aria-valuetext={cover >= 1 ? "Full height" : `${formatFeet(ft)} up from the floor`}
-                    title="Drag to set how far up the design runs (hold Alt to skip snapping)"
-                    onKeyDown={onCoverKey}
-                    className="absolute z-[9] flex items-center gap-1 rounded-full border-2 bg-white px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums text-zinc-900 shadow-md outline-none focus-visible:ring-4 focus-visible:ring-[color:var(--ws-accent)]/50"
-                    style={{
-                      left: at.x * W,
-                      top: at.y * H,
-                      borderColor: accent,
-                      transform: `${inv} translate(-50%, -50%)`,
-                      transformOrigin: "0 0",
-                      cursor: "ns-resize",
-                      touchAction: "none",
-                      minHeight: compact ? 30 : undefined,
-                    }}
-                  >
-                    <MoveVertical className="h-3.5 w-3.5" aria-hidden />
-                    {cover >= 1 ? "Full" : formatFeet(ft)}
-                  </button>
-                );
-              })()}
+              {ed.designOf(wall) &&
+                (["top", "bottom"] as const).map((edge) => {
+                  // Height handles on the covered band's top edge (right of centre) and bottom edge (left of
+                  // centre), clear of the move handle, the label and each other.
+                  const band = coverBand(wall.adjust);
+                  const at = wallPoint(wall.corners, COVER_HANDLE_U[edge], 1 - band[edge]);
+                  const ft = coverFeet(wall)[edge];
+                  const atEnd = edge === "top" ? band.top >= 1 : band.bottom <= 0;
+                  const text = atEnd ? (edge === "top" ? (band.bottom <= 0 ? "Full" : "Ceiling") : "Floor") : formatFeet(ft);
+                  return (
+                    <button
+                      key={edge}
+                      type="button"
+                      data-cover={edge}
+                      role="slider"
+                      aria-label={edge === "top" ? `Where the design stops on ${wall.name} (top edge)` : `Where the design starts on ${wall.name} (bottom edge)`}
+                      aria-orientation="vertical"
+                      aria-valuemin={edge === "top" ? Math.round((band.bottom + MIN_COVER) * 100) : 0}
+                      aria-valuemax={edge === "top" ? 100 : Math.round((band.top - MIN_COVER) * 100)}
+                      aria-valuenow={Math.round(band[edge] * 100)}
+                      aria-valuetext={
+                        edge === "top"
+                          ? band.top >= 1 ? "Up to the ceiling" : `Stops ${formatFeet(ft)} above the floor`
+                          : band.bottom <= 0 ? "Starts at the floor" : `Starts ${formatFeet(ft)} above the floor`
+                      }
+                      title={
+                        edge === "top"
+                          ? "Drag to set where the design stops (hold Alt to skip snapping)"
+                          : "Drag up to start the design above the floor, e.g. down from the ceiling (hold Alt to skip snapping)"
+                      }
+                      onKeyDown={(e) => onCoverKey(e, edge)}
+                      onBlur={() => setTip(null)}
+                      className="absolute z-[9] flex items-center gap-1 rounded-full border-2 bg-white px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums text-zinc-900 shadow-md outline-none focus-visible:ring-4 focus-visible:ring-[color:var(--ws-accent)]/50"
+                      style={{
+                        left: at.x * W,
+                        top: at.y * H,
+                        borderColor: accent,
+                        transform: `${inv} translate(-50%, -50%)`,
+                        transformOrigin: "0 0",
+                        cursor: "ns-resize",
+                        touchAction: "none",
+                        minHeight: compact ? 30 : undefined,
+                      }}
+                    >
+                      <MoveVertical className="h-3.5 w-3.5" aria-hidden />
+                      {text}
+                    </button>
+                  );
+                })}
               <button
                 type="button"
                 data-wall-move
