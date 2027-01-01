@@ -24,8 +24,10 @@ export const PANEL_ID = "dashboard-features";
 /** What's being dragged out of the panel. */
 export type NewItem = { kind: "new"; type: AdminCardType; title: string; settings?: Record<string, unknown> };
 
-export function FeaturesPanel({ open, onOpenChange, layout, shortcuts, target, onTarget, onAdd, onShow }: {
+export function FeaturesPanel({ open, onOpenChange, layout, shortcuts, canSee = () => true, target, onTarget, onAdd, onShow }: {
   open: boolean; onOpenChange: (open: boolean) => void; layout: Layout<AdminCardType>; shortcuts: AdminFeature[];
+  /** Cards this viewer's role may add (the page behind them is open to it). */
+  canSee?: (type: AdminCardType) => boolean;
   target: string; onTarget: (id: string) => void;
   onAdd: (type: AdminCardType, settings?: Record<string, unknown>) => void; onShow: (type: AdminCardType) => void;
 }) {
@@ -38,7 +40,7 @@ export function FeaturesPanel({ open, onOpenChange, layout, shortcuts, target, o
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const match = (value: string) => words.every((w) => value.toLowerCase().includes(w));
 
-  const cardList = ADMIN_CARD_TYPES.filter((t) => t !== SHORTCUT_TYPE && (cat === "All" || CARDS[t].category === cat) && match(`${CARDS[t].title} ${CARDS[t].what} ${CARDS[t].category}`));
+  const cardList = ADMIN_CARD_TYPES.filter((t) => t !== SHORTCUT_TYPE && canSee(t) && (cat === "All" || CARDS[t].category === cat) && match(`${CARDS[t].title} ${CARDS[t].what} ${CARDS[t].category}`));
   const groups = [...new Set(shortcuts.map((s) => s.group))];
   const shortcutList = shortcuts.filter((s) => (cat === "All" || s.group === cat) && match(`${s.title} ${s.what} ${s.group}`));
   const chips: readonly string[] = tab === "cards" ? CATEGORIES : groups;

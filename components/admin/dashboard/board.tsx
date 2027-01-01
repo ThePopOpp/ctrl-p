@@ -10,7 +10,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Blocks, Check, Eye, LayoutDashboard, Loader2, MoreHorizontal, Plus, RotateCcw, Settings2, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CARDS } from "@/lib/admin/dashboard/cards";
-import { SHORTCUT_FEATURES } from "@/lib/admin/dashboard/features";
+import { canSeeCard, shortcutFeaturesForRole } from "@/lib/admin/dashboard/features";
 import {
   addSection, allCards, copy, findSection, mergeTemplate, moveCardAcross, newest, newId, NEW_SECTION, normalize, patchCard, patchSection, placeCard,
   removeCard, removeSection, reorderCard, reorderSection, resizeCardHeight, resizeCardSize, resizeCardSpan, setSectionColumns, showCardType,
@@ -34,6 +34,8 @@ type AdminCard = Card<AdminCardType>;
 
 type Props = {
   userId: string;
+  /** The viewer's role: shortcuts to pages it can't open are left out. */
+  role?: string | null;
   renderCard: (card: AdminCard) => ReactNode;
   title: ReactNode;
   description: (edit: boolean) => ReactNode;
@@ -59,7 +61,7 @@ export function Board(props: Props) {
   return <Inner key={props.userId} {...props} />;
 }
 
-function Inner({ userId, renderCard, title, description, actions, children }: Props) {
+function Inner({ userId, role, renderCard, title, description, actions, children }: Props) {
   const [initial] = useState(() => loadInitial(userId));
   const [layout, setLayout] = useState<AdminLayout>(initial.layout);
   const [edit, setEdit] = useState(false);
@@ -132,7 +134,8 @@ function Inner({ userId, renderCard, title, description, actions, children }: Pr
     setLayout((l) => fn(l));
   }, []);
 
-  const shortcutFor = (card: AdminCard) => SHORTCUT_FEATURES.find((s) => s.href === card.settings?.href);
+  const shortcuts = shortcutFeaturesForRole(role);
+  const shortcutFor = (card: AdminCard) => shortcuts.find((s) => s.href === card.settings?.href);
   const titleOf = (card: AdminCard) => (card.type === SHORTCUT_TYPE ? shortcutFor(card)?.title ?? "Shortcut" : CARDS[card.type].title);
 
   const place = (type: AdminCardType, settings: Record<string, unknown> | undefined, where: string, before?: string) => {
@@ -319,7 +322,7 @@ function Inner({ userId, renderCard, title, description, actions, children }: Pr
                   if (s.cards.length && !window.confirm(`Delete the section "${s.title}" and its ${s.cards.length} cards?`)) return;
                   update((l) => removeSection(l, s.id));
                 }}>
-                {s.cards.filter((c) => edit || (!c.hidden && (c.type !== SHORTCUT_TYPE || !!shortcutFor(c)))).map((c) => (
+                {s.cards.filter((c) => (c.type === SHORTCUT_TYPE || canSeeCard(role, c.type)) && (edit || (!c.hidden && (c.type !== SHORTCUT_TYPE || !!shortcutFor(c))))).map((c) => (
                   <CardShell key={c.id} card={c} title={titleOf(c)} sectionId={s.id} style={s.style} columns={s.columns} edit={edit}
                     onResize={(change) => resize(c.id, change)}
                     onHide={(hidden) => update((l) => patchCard(l, c.id, { hidden }))}
@@ -335,7 +338,7 @@ function Inner({ userId, renderCard, title, description, actions, children }: Pr
           {active ? <div className="w-max rounded-lg border bg-background px-3 py-2 text-sm font-medium text-foreground shadow-lg">{active.title}</div> : null}
         </DragOverlay>
 
-        <FeaturesPanel open={panel} onOpenChange={(o) => (o ? openFeatures() : closeFeatures())} layout={layout} shortcuts={SHORTCUT_FEATURES}
+        <FeaturesPanel open={panel} onOpenChange={(o) => (o ? openFeatures() : closeFeatures())} layout={layout} shortcuts={shortcuts} canSee={(type) => canSeeCard(role, type)}
           target={target} onTarget={setTarget} onAdd={(t, settings) => place(t, settings, target)} onShow={(t) => update((l) => showCardType(l, t))} />
       </DndContext>
 

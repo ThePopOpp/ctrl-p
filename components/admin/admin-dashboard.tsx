@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import Link from "next/link";
+import { canSeeAdminNavItem } from "@/lib/admin/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, Plus } from "lucide-react";
 
@@ -66,19 +67,23 @@ function CommandCenter({ profile }: { profile: AdminProfile }) {
     <>
       <Board
         userId={profile.id}
-        title={<h1 className="text-[25px] font-semibold tracking-tight">Super Admin command center</h1>}
+        role={profile.role}
+        title={<h1 className="text-[25px] font-semibold tracking-tight">{profile.role === "super_admin" ? "Super Admin command center" : "Command center"}</h1>}
         description={(edit) => edit
           ? "Drag cards and sections, resize them from the corner, switch rows and grids, hide or remove them. Changes save as you go."
           : data ? "Network-wide view of orders, production, file review, payments, messages, and revenue." : "Loading live data…"}
         actions={
-          <>
-            <Button asChild><Link href="/admin/orders"><Plus className="h-4 w-4" /> New order</Link></Button>
-            <Button variant="outline" onClick={exportOrders} disabled={!metrics.orders.length}><Download className="h-4 w-4" /> Export</Button>
-          </>
+          // Orders (and their totals, in the export) are office staff's.
+          canSeeAdminNavItem(profile.role, "/admin/orders") ? (
+            <>
+              <Button asChild><Link href="/admin/orders"><Plus className="h-4 w-4" /> New order</Link></Button>
+              <Button variant="outline" onClick={exportOrders} disabled={!metrics.orders.length}><Download className="h-4 w-4" /> Export</Button>
+            </>
+          ) : undefined
         }
         renderCard={(card) => <RenderCard card={card} ctx={ctx} />}
       >
-        <FeatureMenu open={allFeatures} onOpenChange={setAllFeatures} />
+        <FeatureMenu open={allFeatures} onOpenChange={setAllFeatures} role={profile.role} />
       </Board>
 
       <OrderSheet

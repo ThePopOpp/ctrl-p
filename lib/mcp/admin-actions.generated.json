@@ -661,6 +661,7 @@
       "query_params": [],
       "tables": [
         "orders",
+        "production_jobs",
         "products"
       ],
       "multipart": false

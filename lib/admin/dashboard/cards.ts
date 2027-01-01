@@ -12,12 +12,14 @@ import type { AdminCardType } from "./templates";
 export const CATEGORIES = ["Stats", "Orders", "Production", "Sales", "Messages", "Charts", "Schedule", "Tools"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
-export type CardMeta = { title: string; what: string; icon: LucideIcon; category: Category; size: Size; repeat?: boolean; href?: string };
+// href: where the card links. access: the page a role must be able to open to
+// see the card (defaults to href); money cards use /admin/payments.
+export type CardMeta = { title: string; what: string; icon: LucideIcon; category: Category; size: Size; repeat?: boolean; href?: string; access?: string };
 
 export const CARDS: Record<AdminCardType, CardMeta> = {
   stat_revenue: { title: "Revenue", what: "Paid payments this week.", icon: CircleDollarSign, category: "Stats", size: "xs", href: "/admin/payments" },
   stat_orders: { title: "Orders", what: "Live orders and payment holds.", icon: ShoppingBag, category: "Stats", size: "xs", href: "/admin/orders" },
-  stat_aov: { title: "AOV", what: "Average order value.", icon: Receipt, category: "Stats", size: "xs" },
+  stat_aov: { title: "AOV", what: "Average order value.", icon: Receipt, category: "Stats", size: "xs", access: "/admin/payments" },
   stat_jobs: { title: "Jobs", what: "Production jobs, and how many are active.", icon: Boxes, category: "Stats", size: "xs", href: "/admin/production" },
   stat_print_ready: { title: "Print ready", what: "Jobs queued next for print.", icon: Printer, category: "Stats", size: "xs", href: "/admin/production" },
   stat_proofing: { title: "Proofing", what: "Jobs waiting in the customer proof lane.", icon: FileCheck2, category: "Stats", size: "xs", href: "/admin/artwork" },
@@ -36,7 +38,7 @@ export const CARDS: Record<AdminCardType, CardMeta> = {
   production_health: { title: "Production health", what: "Live posture across the shop floor.", icon: Zap, category: "Production", size: "md", href: "/admin/production" },
   production_queue: { title: "Production queue", what: "Priority-weighted job lane.", icon: Boxes, category: "Production", size: "md", href: "/admin/production" },
 
-  top_products: { title: "Top products", what: "Revenue-weighted live order mix.", icon: Trophy, category: "Sales", size: "md", href: "/admin/products" },
+  top_products: { title: "Top products", what: "Revenue-weighted live order mix.", icon: Trophy, category: "Sales", size: "md", href: "/admin/products", access: "/admin/payments" },
   pipeline_summary: { title: "Sales pipeline", what: "Open opportunities, value and the weighted forecast by stage.", icon: TrendingUp, category: "Sales", size: "md", href: "/admin/pipeline" },
 
   recent_messages: { title: "Recent messages", what: "Unread customer and internal notes.", icon: MessageSquare, category: "Messages", size: "md", href: "/admin/messages" },

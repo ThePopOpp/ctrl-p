@@ -1,5 +1,7 @@
 import type { LucideIcon } from "lucide-react";
-import { adminNavGroups } from "@/lib/admin/navigation";
+import { adminNavGroups, canSeeAdminNavItem } from "@/lib/admin/navigation";
+import { CARDS } from "./cards";
+import type { AdminCardType } from "./templates";
 
 // Every admin feature (the sidebar's pages), with a line on what it's for.
 // The dashboard's Features panel offers each as a shortcut tile, and the All
@@ -51,3 +53,20 @@ export const ADMIN_FEATURES: AdminFeature[] = adminNavGroups.flatMap((group) =>
 export const SHORTCUT_FEATURES = ADMIN_FEATURES.filter((feature) => feature.href !== "/admin");
 
 export const FEATURE_GROUPS = adminNavGroups.map((group) => group.label);
+
+/** The features one role can open (same rule as the sidebar, adminNavGroupsFor). */
+export function featuresForRole(role: string | null | undefined) {
+  return ADMIN_FEATURES.filter((feature) => canSeeAdminNavItem(role, feature.href));
+}
+
+/** A dashboard card is shown only to roles that can open the page behind it. */
+export function canSeeCard(role: string | null | undefined, type: AdminCardType) {
+  const meta = CARDS[type];
+  const target = meta?.access ?? meta?.href;
+  return !target || canSeeAdminNavItem(role, target);
+}
+
+/** Dashboard shortcut tiles one role can use. */
+export function shortcutFeaturesForRole(role: string | null | undefined) {
+  return SHORTCUT_FEATURES.filter((feature) => canSeeAdminNavItem(role, feature.href));
+}

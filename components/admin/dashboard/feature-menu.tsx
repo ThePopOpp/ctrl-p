@@ -4,15 +4,15 @@ import Link from "next/link";
 import { useState } from "react";
 import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { ADMIN_FEATURES, FEATURE_GROUPS } from "@/lib/admin/dashboard/features";
+import { FEATURE_GROUPS, featuresForRole } from "@/lib/admin/dashboard/features";
 import { DockPanel } from "./dock-panel";
 
 // "All features" (from Echo's feature menu): every admin page in one
 // slide-out, grouped like the sidebar, with search.
-export function FeatureMenu({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function FeatureMenu({ open, onOpenChange, role }: { open: boolean; onOpenChange: (open: boolean) => void; role?: string | null }) {
   const [q, setQ] = useState("");
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const list = ADMIN_FEATURES.filter((f) => {
+  const list = featuresForRole(role).filter((f) => {
     const text = `${f.title} ${f.what} ${f.group}`.toLowerCase();
     return words.every((w) => text.includes(w));
   });
