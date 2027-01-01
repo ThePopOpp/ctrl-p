@@ -13,7 +13,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { WS_CATEGORY_LABEL, type WsCategory } from "@/lib/wall-studio/types";
+import { DEFAULT_PRICING_RULES } from "@/lib/wall-studio/pricing";
+import { WS_CATEGORIES, WS_CATEGORY_LABEL, WS_STYLES, type WsCategory } from "@/lib/wall-studio/types";
 import {
   CollectionView,
   type CollectionAction,
@@ -37,6 +38,8 @@ type Design = {
   blend_mode: string;
   repeat_pattern: boolean;
   active: boolean;
+  style?: string | null;
+  description?: string | null;
 };
 
 type RuleRow = { key: string; value: unknown; updated_at: string };
@@ -65,7 +68,7 @@ const RULE_FIELDS: { key: string; label: string; kind: "money" | "pct" | "number
   { key: "service_floor", label: "Minimum service call", kind: "money" },
 ];
 
-const BASE_RATE_CATS: WsCategory[] = ["wallpaper", "wall_wrap", "window_film"];
+const BASE_RATE_CATS: WsCategory[] = WS_CATEGORIES.map((c) => c.value);
 
 async function getAdminToken() {
   const db = getSupabaseBrowserClient();
@@ -106,6 +109,8 @@ function DesignForm({ initial, onSave, onCancel, canEditPrice }: { initial: Desi
   const [blend, setBlend] = useState(initial.blend_mode);
   const [repeat, setRepeat] = useState(initial.repeat_pattern);
   const [active, setActive] = useState(initial.active);
+  const [style, setStyle] = useState(initial.style ?? "");
+  const [description, setDescription] = useState(initial.description ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -114,7 +119,7 @@ function DesignForm({ initial, onSave, onCancel, canEditPrice }: { initial: Desi
     setSaving(true);
     setError("");
     try {
-      await onSave({ name: name.trim(), ...(canEditPrice ? { price_per_sqft: Number(price) } : {}), accent_hex: accent, blend_mode: blend, repeat_pattern: repeat, active });
+      await onSave({ name: name.trim(), ...(canEditPrice ? { price_per_sqft: Number(price) } : {}), accent_hex: accent, blend_mode: blend, repeat_pattern: repeat, active, style: style || null, description: description.trim() || null });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save design.");
     } finally {
@@ -128,7 +133,21 @@ function DesignForm({ initial, onSave, onCancel, canEditPrice }: { initial: Desi
         <div className="mb-1.5 text-xs font-medium text-muted-foreground">Name</div>
         <Input value={name} onChange={(e) => setName(e.target.value)} />
       </div>
+      <div>
+        <div className="mb-1.5 text-xs font-medium text-muted-foreground">Description</div>
+        <Input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={240} placeholder="One line shown on the design card" />
+      </div>
       <div className="grid grid-cols-2 gap-3">
+        <div>
+          <div className="mb-1.5 text-xs font-medium text-muted-foreground">Style</div>
+          <Select value={style || "none"} onValueChange={(v) => setStyle(v === "none" ? "" : v)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">No style tag</SelectItem>
+              {WS_STYLES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
         <div>
           <div className="mb-1.5 text-xs font-medium text-muted-foreground">Price / sq ft ($)</div>
           <Input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" disabled={!canEditPrice} title={canEditPrice ? undefined : PRICES_ONLY} />
@@ -142,8 +161,8 @@ function DesignForm({ initial, onSave, onCancel, canEditPrice }: { initial: Desi
           <Select value={blend} onValueChange={setBlend}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="multiply">Multiply (wallpaper / wraps)</SelectItem>
-              <SelectItem value="normal">Normal (window film)</SelectItem>
+              <SelectItem value="multiply">Multiply (shaded)</SelectItem>
+              <SelectItem value="normal">Normal (flat)</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -267,11 +286,8 @@ export function AdminWallStudio() {
       for (const f of RULE_FIELDS) rv[f.key] = toDisplay(f.kind, map.get(f.key));
       setRuleValues(rv);
       const rates = (map.get("install_base_rates") ?? {}) as Record<string, number>;
-      setBaseRates({
-        wallpaper: String(rates.wallpaper ?? ""),
-        wall_wrap: String(rates.wall_wrap ?? ""),
-        window_film: String(rates.window_film ?? ""),
-      });
+      // A category with no stored rate yet shows the default, so saving never zeroes it.
+      setBaseRates(Object.fromEntries(BASE_RATE_CATS.map((c) => [c, String(rates[c] ?? DEFAULT_PRICING_RULES.installBaseRates[c])])));
     } catch (err) {
       const text = err instanceof Error ? err.message : "Could not load Wall Studio.";
       setDesignsError(text);
@@ -337,11 +353,7 @@ export function AdminWallStudio() {
           body: JSON.stringify({
             target: "rule",
             key: "install_base_rates",
-            value: {
-              wallpaper: Number(baseRates.wallpaper) || 0,
-              wall_wrap: Number(baseRates.wall_wrap) || 0,
-              window_film: Number(baseRates.window_film) || 0,
-            },
+            value: Object.fromEntries(BASE_RATE_CATS.map((c) => [c, Number(baseRates[c]) || 0])),
           }),
         }),
       );
@@ -681,10 +693,10 @@ export function AdminWallStudio() {
                       {!d.active && <Badge className="bg-secondary text-secondary-foreground">Inactive</Badge>}
                     </>
                   )}
-                  meta={(d) => `${d.repeat_pattern ? "Repeating tile" : "Mural"} · ${d.blend_mode}`}
+                  meta={(d) => [d.style, d.repeat_pattern ? "Repeating tile" : "Mural", d.blend_mode].filter(Boolean).join(" · ")}
                   columns={designColumns}
                   defaultSort={{ id: "category", dir: "asc" }}
-                  searchText={(d) => [d.name, d.slug, WS_CATEGORY_LABEL[d.category], d.blend_mode].join(" ")}
+                  searchText={(d) => [d.name, d.slug, WS_CATEGORY_LABEL[d.category], d.style ?? "", d.description ?? "", d.blend_mode].join(" ")}
                   filters={[
                     { id: "active", label: "Active", group: "Status", test: (d) => d.active },
                     { id: "inactive", label: "Inactive", group: "Status", test: (d) => !d.active },

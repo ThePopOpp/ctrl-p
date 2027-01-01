@@ -32,7 +32,15 @@ function pct(fraction: number): string {
 
 export const DEFAULT_PRICING_RULES: PricingRules = {
   minSqft: 25,
-  installBaseRates: { wallpaper: 3.25, wall_wrap: 4.0, window_film: 3.0 },
+  installBaseRates: {
+    wallpaper: 3.25,
+    wall_wrap: 4.0,
+    wall_panel: 6.5,
+    roman_clay: 9.5,
+    venetian_plaster: 13.0,
+    cladding: 8.0,
+    window_film: 3.0,
+  },
   heightLadderThreshold: 10,
   heightLadderPct: 0.1,
   heightLiftThreshold: 14,
@@ -134,7 +142,7 @@ export function cartInstallInputs(
     if (!p) continue;
     sqft += it.sqft;
     maxHeightFt = Math.max(maxHeightFt, it.h);
-    rateWeighted += it.sqft * rules.installBaseRates[p.category];
+    rateWeighted += it.sqft * (rules.installBaseRates[p.category] ?? 0);
   }
   return { sqft, maxHeightFt, blendedBaseRate: sqft ? rateWeighted / sqft : 0, factors };
 }

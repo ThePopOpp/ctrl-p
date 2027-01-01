@@ -1,6 +1,13 @@
 // ─── Wall Studio domain types ───────────────────────────────────────────────
 
-export type WsCategory = "wallpaper" | "wall_wrap" | "window_film";
+export type WsCategory =
+  | "wallpaper"
+  | "wall_wrap"
+  | "wall_panel"
+  | "roman_clay"
+  | "venetian_plaster"
+  | "cladding"
+  | "window_film";
 export type WsBlendMode = "multiply" | "normal";
 
 /** A catalog design (row of ws_products, or the client-side shape). */
@@ -17,14 +24,30 @@ export type WsProduct = {
   tile_url: string | null;
   tile_svg: string | null;
   active: boolean;
+  /** Look tag for the style filter (see WS_STYLES). */
+  style?: string | null;
+  /** One-line description shown on the design card. */
+  description?: string | null;
 };
 
+/** Categories in display order, with a short line for chips and tooltips. */
+export const WS_CATEGORIES: ReadonlyArray<{ value: WsCategory; label: string; blurb: string }> = [
+  { value: "wallpaper", label: "Wallpaper", blurb: "Printed patterns and textures" },
+  { value: "wall_wrap", label: "Wall wrap", blurb: "Large-format vinyl, stone and murals" },
+  { value: "wall_panel", label: "Wall panels", blurb: "Fluted, slat, moulding and 3D panels" },
+  { value: "roman_clay", label: "Roman clay", blurb: "Soft, matte lime-clay finish" },
+  { value: "venetian_plaster", label: "Venetian plaster", blurb: "Polished marble-like plaster" },
+  { value: "cladding", label: "Cladding", blurb: "Brick, stone, wood and metal" },
+  { value: "window_film", label: "Window film", blurb: "Frosted and decorative glass film" },
+];
+
 /** Human-facing category labels (used for chips + install-rate lookup by label). */
-export const WS_CATEGORY_LABEL: Record<WsCategory, string> = {
-  wallpaper: "Wallpaper",
-  wall_wrap: "Wall wrap",
-  window_film: "Window film",
-};
+export const WS_CATEGORY_LABEL: Record<WsCategory, string> = Object.fromEntries(
+  WS_CATEGORIES.map((c) => [c.value, c.label]),
+) as Record<WsCategory, string>;
+
+/** Style tags, in filter-chip order. */
+export const WS_STYLES = ["Minimal", "Modern", "Organic", "Classic", "Luxe", "Bold", "Industrial", "Coastal"] as const;
 
 /** A fractional point (0..1) within the visualizer stage. */
 export type Corner = { x: number; y: number };

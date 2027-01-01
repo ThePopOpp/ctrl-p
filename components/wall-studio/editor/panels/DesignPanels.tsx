@@ -10,23 +10,28 @@ import { SURFACE_W } from "@/lib/wall-studio/constants";
 import { tileWidthInches } from "@/lib/wall-studio/editor-geometry";
 import { money } from "@/lib/wall-studio/pricing";
 import { tileSrc } from "@/lib/wall-studio/tiles";
-import { WS_CATEGORY_LABEL, type WsCategory } from "@/lib/wall-studio/types";
+import { WS_CATEGORIES, WS_CATEGORY_LABEL, WS_STYLES, type WsCategory } from "@/lib/wall-studio/types";
 import { DEFAULT_ADJUST, MAX_WALLS, wallDims, type WallAdjust } from "@/lib/wall-studio/walls";
-
-const CATS: Array<{ value: WsCategory | "all"; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "wallpaper", label: "Wallpaper" },
-  { value: "wall_wrap", label: "Wall wrap" },
-  { value: "window_film", label: "Window film" },
-];
 
 export function DesignsPanel({ ed }: { ed: Editor }) {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<WsCategory | "all">("all");
+  const [style, setStyle] = useState<string>("all");
+  // Only offer chips that have designs behind them.
+  const cats = useMemo(() => WS_CATEGORIES.filter((c) => ed.products.some((p) => p.category === c.value)), [ed.products]);
+  const styles = useMemo(
+    () => WS_STYLES.filter((s) => ed.products.some((p) => p.style === s && (cat === "all" || p.category === cat))),
+    [ed.products, cat],
+  );
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return ed.products.filter((p) => (cat === "all" || p.category === cat) && (!needle || p.name.toLowerCase().includes(needle)));
-  }, [ed.products, q, cat]);
+    return ed.products.filter(
+      (p) =>
+        (cat === "all" || p.category === cat) &&
+        (style === "all" || p.style === style) &&
+        (!needle || [p.name, p.style, p.description, WS_CATEGORY_LABEL[p.category]].some((t) => t?.toLowerCase().includes(needle))),
+    );
+  }, [ed.products, q, cat, style]);
   const current = ed.wall.designId;
 
   function apply(id: string) {
@@ -56,13 +61,47 @@ export function DesignsPanel({ ed }: { ed: Editor }) {
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" aria-hidden />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search designs" aria-label="Search designs" className={cn(inputCls, "pl-8")} />
         </div>
-        <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by type">
-          {CATS.map((c) => (
-            <button key={c.value} type="button" aria-pressed={cat === c.value} onClick={() => setCat(c.value)} className={optBtn(cat === c.value)}>
+        <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="Filter by type">
+          <button type="button" aria-pressed={cat === "all"} onClick={() => setCat("all")} className={optBtn(cat === "all")}>
+            All
+          </button>
+          {cats.map((c) => (
+            <button
+              key={c.value}
+              type="button"
+              title={c.blurb}
+              aria-pressed={cat === c.value}
+              onClick={() => {
+                setCat(c.value);
+                setStyle("all");
+              }}
+              className={optBtn(cat === c.value)}
+            >
               {c.label}
             </button>
           ))}
         </div>
+        {styles.length > 1 && (
+          <div className="mb-3 flex flex-wrap items-center gap-1" role="group" aria-label="Filter by style">
+            <span className="mr-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-zinc-400">Style</span>
+            {["all", ...styles].map((s) => (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={style === s}
+                onClick={() => setStyle(s)}
+                className={cn(
+                  "rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                  style === s
+                    ? "border-[color:var(--ws-accent)] bg-[color:var(--ws-accent)] text-white"
+                    : "border-zinc-200 text-zinc-600 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-300",
+                )}
+              >
+                {s === "all" ? "Any" : s}
+              </button>
+            ))}
+          </div>
+        )}
         {list.length === 0 ? (
           <Hint>No designs match.</Hint>
         ) : (
@@ -75,6 +114,7 @@ export function DesignsPanel({ ed }: { ed: Editor }) {
                     type="button"
                     onClick={() => apply(p.id)}
                     aria-pressed={on}
+                    title={p.description ? `${p.name}: ${p.description}` : p.name}
                     className={cn(
                       "block w-full overflow-hidden rounded-lg border-[1.5px] bg-white text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[color:var(--ws-accent)] dark:bg-zinc-900",
                       on ? "border-[color:var(--ws-accent)] ring-2 ring-[color:var(--ws-accent)]/30" : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-700 dark:hover:border-zinc-500",

@@ -42,9 +42,9 @@ function svgWidth(svg: string | null): number | null {
 }
 
 /**
- * Wall scene swatches: every live Wall Studio wall design (window film is
- * left out; it goes on glass, not walls), grouped by Wall Studio's own
- * category; then, for wraps, the shop's wrap designs that aren't live yet
+ * Wall scene swatches: every live Wall Studio wrap and wallpaper design
+ * (window film, panels, plaster, clay and cladding are left out; the home
+ * scene only has wrap and wallpaper swatches), grouped by that category; then, for wraps, the shop's wrap designs that aren't live yet
  * (local WebP copies); then the drawn samples, up to WALL_PER_KIND per group.
  * Stand-ins are priced "from" the cheapest live design of the same kind.
  * A wrap design whose ws_products row goes live shows as that row, with the
@@ -53,7 +53,7 @@ function svgWidth(svg: string | null): number | null {
 export function wallScene(studio: WsProduct[]): V2WallDesign[] {
   const thumbs = new Map(WALL_WRAP_DESIGNS.map((d) => [d.slug, wrapDesignThumb(d.slug)]));
   const live = studio.flatMap<V2WallDesign>((p) => {
-    if (!p.active || p.category === "window_film") return [];
+    if (!p.active || (p.category !== "wall_wrap" && p.category !== "wallpaper")) return [];
     const tile = p.tile_svg ? tileDataUri(p.tile_svg) : p.tile_url;
     if (!tile) return [];
     const kind = p.category === "wall_wrap" ? "wrap" : "wallpaper";

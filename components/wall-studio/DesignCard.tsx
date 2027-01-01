@@ -41,8 +41,10 @@ export function DesignCard({
         <div className="flex flex-col gap-1 px-4 pb-2 pt-3">
           <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-zinc-500">
             {WS_CATEGORY_LABEL[product.category]}
+            {product.style ? ` · ${product.style}` : ""}
           </span>
           <h3 className="text-[17px] font-semibold text-zinc-900 dark:text-zinc-100">{product.name}</h3>
+          {product.description && <p className="line-clamp-2 text-[12.5px] leading-snug text-zinc-500">{product.description}</p>}
           <span className="text-[13px] text-zinc-500">{money(product.price_per_sqft)} / sq ft</span>
         </div>
       </button>

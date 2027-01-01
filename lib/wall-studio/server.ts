@@ -36,6 +36,8 @@ function toProduct(row: Record<string, unknown>): WsProduct {
     tile_url: (row.tile_url as string | null) ?? null,
     tile_svg: (row.tile_svg as string | null) ?? null,
     active: Boolean(row.active),
+    style: typeof row.style === "string" ? row.style : null,
+    description: typeof row.description === "string" ? row.description : null,
   };
 }
 

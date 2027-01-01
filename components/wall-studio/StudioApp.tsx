@@ -10,14 +10,9 @@ import { InstallQuoteSheet } from "@/components/wall-studio/InstallQuoteSheet";
 import { SizeDialog } from "@/components/wall-studio/SizeDialog";
 import { VisualizerDrawer } from "@/components/wall-studio/VisualizerDrawer";
 import { useWallStudio } from "@/lib/wall-studio/store";
-import type { WsCategory } from "@/lib/wall-studio/types";
+import { WS_CATEGORIES, type WsCategory } from "@/lib/wall-studio/types";
 
-const CATS: Array<{ value: WsCategory | "all"; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "wallpaper", label: "Wallpaper" },
-  { value: "wall_wrap", label: "Wall wrap" },
-  { value: "window_film", label: "Window film" },
-];
+const ALL_CATS: Array<{ value: WsCategory | "all"; label: string }> = [{ value: "all", label: "All" }, ...WS_CATEGORIES];
 
 export function StudioApp() {
   const { products, selected, openVisualizer, openLook, openSizeDialog, setInstallOpen, setBookingOpen, cat, setCat } =
@@ -33,6 +28,7 @@ export function StudioApp() {
   }, []);
   const accent = selected?.accent_hex ?? "#2f6b4f";
   const list = products.filter((p) => cat === "all" || p.category === cat);
+  const CATS = ALL_CATS.filter((c) => c.value === "all" || products.some((p) => p.category === c.value));
 
   return (
     <div style={{ "--ws-accent": accent } as React.CSSProperties} className="bg-white dark:bg-zinc-950">
@@ -44,7 +40,8 @@ export function StudioApp() {
           <span style={{ color: "var(--ws-accent)" }}>your wall</span> before it ships.
         </h1>
         <p className="mt-4 max-w-[52ch] text-[16px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-          Wall wraps, wallpaper, and window film for homes and businesses. Point your camera at a wall or upload a
+          Wall wraps, wallpaper, wall panels, Roman clay, Venetian plaster, cladding and window film for homes and
+          businesses. Point your camera at a wall or upload a
           photo, drop a design on it in real perspective, then order and book installation — all in one place.
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
