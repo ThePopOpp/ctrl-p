@@ -4,7 +4,7 @@ import { FormEvent, Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Check, Eye, EyeOff, MailCheck, Palette, ShoppingBag } from "lucide-react";
 
-import { AUTH_INPUT, AUTH_LABEL, AUTH_PRIMARY, AuthDivider, AuthShell, OAuthButtons } from "@/components/auth/auth-shell";
+import { AUTH_INPUT, AUTH_LABEL, AUTH_PRIMARY, AuthShell, OAuthButtons } from "@/components/auth/auth-shell";
 import { Input } from "@/components/ui/input";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -88,7 +88,7 @@ function RegisterForm() {
     e.preventDefault();
     setError("");
     const db = getSupabaseBrowserClient();
-    if (!db) { setError("Sign-up is not available right now."); return; }
+    if (!db) { setError("Sign-up isn't available right now. Please try again in a few minutes."); return; }
     if (fullName.trim().length < 2) { setError("Enter your full name."); return; }
     if (password.length < 8) { setError("Use at least 8 characters for your password."); return; }
     if (!agreed) { setError("Please accept the Terms and Privacy Policy."); return; }
@@ -153,7 +153,6 @@ function RegisterForm() {
       </div>
 
       <OAuthButtons onSelect={handleOAuth} />
-      <AuthDivider />
 
       <form className="space-y-4" onSubmit={handleSubmit} noValidate>
         <div>

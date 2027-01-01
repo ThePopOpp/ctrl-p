@@ -12,7 +12,7 @@ export default function ForgotPasswordPage() {
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const db = getSupabaseBrowserClient();
-    if (!db) { setError("Auth is not configured."); return; }
+    if (!db) { setError("Password reset isn't available right now. Please try again in a few minutes."); return; }
     setLoading(true);
     setError("");
     const { error: authError } = await db.auth.resetPasswordForEmail(email.trim(), {

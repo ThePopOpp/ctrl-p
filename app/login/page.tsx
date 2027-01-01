@@ -10,7 +10,7 @@ import { defaultDashboardPathForRole } from "@/lib/rbac/roles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DownloadAppButton } from "@/components/pwa/download-app-button";
-import { AuthDivider, AuthShell, OAuthButtons } from "@/components/auth/auth-shell";
+import { AuthShell, OAuthButtons } from "@/components/auth/auth-shell";
 
 const SHELL = { title: "Welcome back", subtitle: "Sign in to your account to view orders, saved designs, and more." };
 
@@ -57,7 +57,7 @@ function LoginForm() {
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const db = getSupabaseBrowserClient();
-    if (!db) { setMessage("Supabase is not configured."); setMessageType("error"); return; }
+    if (!db) { setMessage("Sign-in isn't available right now. Please try again in a few minutes."); setMessageType("error"); return; }
     setLoading(true);
     setMessage("");
     const { data, error } = await db.auth.signInWithPassword({ email, password });
@@ -69,7 +69,7 @@ function LoginForm() {
 
   async function handleMagicLink() {
     const db = getSupabaseBrowserClient();
-    if (!db) { setMessage("Supabase is not configured."); setMessageType("error"); return; }
+    if (!db) { setMessage("Sign-in isn't available right now. Please try again in a few minutes."); setMessageType("error"); return; }
     if (!email.trim()) { setMessage("Enter your email address first."); setMessageType("error"); return; }
     setLoading(true);
     setMessage("");
@@ -96,7 +96,6 @@ function LoginForm() {
   return (
     <AuthShell {...SHELL}>
       <OAuthButtons onSelect={handleOAuth} />
-      <AuthDivider />
 
       <form className="space-y-4" onSubmit={handleSubmit}>
         <div>
