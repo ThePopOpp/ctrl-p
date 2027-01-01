@@ -428,6 +428,9 @@ function ShopContent() {
 
   useEffect(() => {
     setCategory(params.get("category") ?? "all");
+    // A new search from the header panel while already on /shop.
+    const q = params.get("q");
+    if (q !== null) setSearch(q);
     setPage(1);
   }, [params]);
 

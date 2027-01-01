@@ -1,6 +1,6 @@
 // Per-address limits for the public (no sign-in) forms: booking, contact,
-// designer bookings, digital-card leads, Wall Studio bookings and saved looks,
-// coupon checks. Those routes have to stay open to guests, but several of them
+// designer bookings, digital-card leads, Wall Studio bookings, saved looks and
+// AI tools, coupon checks. Those routes have to stay open to guests, but several of them
 // send email or SMS to whatever address is typed in, or store uploads, so an
 // anonymous caller must not be able to run them in a loop.
 //
@@ -41,6 +41,15 @@ export const couponCheckLimiter = definePublicLimit(30, 10 * 60 * 1000);
 
 /** Wall Studio saved looks (8 MB uploads to Storage): 20 per address per hour. */
 export const publicUploadLimiter = definePublicLimit(20, 60 * 60 * 1000);
+
+/** Site search Ask AI (one Gemini text call each): 15 per address per 10 minutes. */
+export const publicAskLimiter = definePublicLimit(15, 10 * 60 * 1000);
+
+/** Wall Studio AI "find my wall" / "suggest designs" (one Gemini text call with a photo each): 12 per address per 10 minutes, per tool. */
+export const publicWallAiLimiter = definePublicLimit(12, 10 * 60 * 1000);
+
+/** Wall Studio AI custom pattern (one Gemini IMAGE call each, the costly path): 3 per address per hour. */
+export const publicWallPatternLimiter = definePublicLimit(3, 60 * 60 * 1000);
 
 /** The caller's address as the proxy reports it (first x-forwarded-for hop). */
 export function clientAddress(request: Request) {
