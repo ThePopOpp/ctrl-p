@@ -9,6 +9,7 @@ import { cleanSizeQty, garmentSizes, quoteProductPrice, type PriceConfig, type P
 import { colorsForStyle, garmentColors } from "@/lib/products/garment-colors";
 import { loadPricing, PRICING_PRODUCT_COLUMNS } from "@/lib/products/pricing-server";
 import { isQuoteOnly } from "@/lib/products/quote-only";
+import { isColorMatchSlug, normalizeHex, paintedLineName, paintLabel } from "@/lib/wall-studio/color-match";
 import { billedSqft, computeInstall, pricingRulesFromRows } from "@/lib/wall-studio/pricing";
 import type { InstallFactors, WsCategory } from "@/lib/wall-studio/types";
 
@@ -84,7 +85,7 @@ export async function POST(request: Request) {
       shipping_pref?: string;
       print_coverage?: string;
       wallStudio?:
-        | { kind: "wall_design"; wsProductId: string; category: WsCategory; w: number; h: number; sqft: number }
+        | { kind: "wall_design"; wsProductId: string; category: WsCategory; w: number; h: number; sqft: number; paint?: string }
         | { kind: "wall_install"; factors: InstallFactors };
     }>;
     coupon_code?: string;
@@ -326,10 +327,11 @@ export async function POST(request: Request) {
     const wallForInstall: { category: WsCategory; sqft: number; h: number }[] = [];
 
     for (const item of wallDesignItems) {
-      const meta = item.wallStudio as { wsProductId: string; w: number; h: number };
+      const meta = item.wallStudio as { wsProductId: string; w: number; h: number; paint?: unknown };
       const p = wsMap.get(meta.wsProductId);
       if (!p) return jsonError(`Wall design not found: ${meta.wsProductId}`, 404);
 
+      const paint = isColorMatchSlug(String(p.slug)) ? normalizeHex(meta.paint) : null;
       const billed = billedSqft(meta.w, meta.h, rules);
       const materials = Number((billed * Number(p.price_per_sqft)).toFixed(2));
       if (Math.abs(materials - Number(item.unit_price)) > 0.01) {
@@ -337,12 +339,22 @@ export async function POST(request: Request) {
       }
       lineItems.push({
         product_id: null,
-        name: item.name || p.name,
+        // Painted lines are named here so the exact colour code is always on the order.
+        name: paint ? paintedLineName(String(p.name), paint, meta.w, meta.h) : item.name || p.name,
         sku: `WS-${String(p.slug).toUpperCase()}`,
         quantity: 1,
         unit_price: materials,
         line_total: materials,
-        options: { kind: "wall_design", ws_product_id: p.id, w: meta.w, h: meta.h, sqft: billed, category: p.category },
+        options: {
+          kind: "wall_design",
+          ws_product_id: p.id,
+          w: meta.w,
+          h: meta.h,
+          sqft: billed,
+          category: p.category,
+          // Color-match designs: the shopper's paint colour (the shop confirms the match).
+          ...(paint ? { paint, paint_name: paintLabel(paint), summary: `Paint ${paintLabel(paint)}` } : {}),
+        },
       });
       subtotal += materials;
       wallForInstall.push({ category: p.category as WsCategory, sqft: billed, h: meta.h });

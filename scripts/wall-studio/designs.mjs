@@ -13,6 +13,10 @@
 import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
+// Shared with the Wall Studio editor (custom paint colours). Node loads the .ts
+// file with type stripping.
+import { colorMatchSvg } from "../../lib/wall-studio/color-match.ts";
+
 // ─── helpers ────────────────────────────────────────────────────────────────
 
 const hex = (n) => n.toString(16).padStart(2, "0");
@@ -184,35 +188,8 @@ function shouSugiBan(seed = 21) {
   );
 }
 
-/**
- * Colour-matched slats: slats and the wall behind them painted one colour,
- * so the pattern is all light and shadow. Wider 1.7 in slats with 0.7 in
- * gaps (10 per 24 in), flat matte faces, a lit left edge and a soft shadow
- * in each gap.
- */
-function colorMatchSlats(color, seed = 31) {
-  const [cr, cg, cb] = rgb(color);
-  const light = (0.299 * cr + 0.587 * cg + 0.114 * cb) / 255 > 0.6;
-  const INCHES = 24;
-  const W = INCHES * 10;
-  const n = 10;
-  const step = W / n;
-  const slat = 17;
-  const gap = step - slat;
-  const defs =
-    `<linearGradient id="s"><stop offset="0" stop-color="#000" stop-opacity="${light ? 0.22 : 0.42}"/><stop offset="1" stop-color="#000" stop-opacity="${light ? 0.03 : 0.08}"/></linearGradient>` +
-    `<linearGradient id="f"><stop offset="0" stop-color="${shade(color, 0.1)}"/><stop offset="0.08" stop-color="${color}"/><stop offset="0.9" stop-color="${color}"/><stop offset="1" stop-color="${shade(color, -0.12)}"/></linearGradient>` +
-    noiseFilter("p", { w: W, h: W, fx: 0.7, oct: 2, seed, color: shade(color, -0.25), k: 0.35, c: -0.12 });
-  let body = `<rect width="${W}" height="${W}" fill="${shade(color, light ? -0.1 : -0.2)}"/>`;
-  for (let i = 0; i < n; i++) {
-    const x = i * step;
-    body += `<rect x="${(x + slat).toFixed(2)}" width="${gap.toFixed(2)}" height="${W}" fill="url(#s)"/>`;
-    body += `<rect x="${x.toFixed(2)}" width="${slat}" height="${W}" fill="url(#f)"/>`;
-    body += `<rect x="${(x + slat - 0.7).toFixed(2)}" width="0.7" height="${W}" fill="${shade(color, light ? -0.22 : -0.35)}"/>`;
-  }
-  body += noiseRect("p", W, W);
-  return svg(W, W, body, defs, INCHES);
-}
+/** Colour-matched slats: see lib/wall-studio/color-match.ts. */
+const colorMatchSlats = (color, seed) => colorMatchSvg(color, seed);
 
 function wainscot(base) {
   const W = 240;

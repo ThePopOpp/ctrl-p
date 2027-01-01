@@ -15,6 +15,7 @@ import { solveCalibration } from "@/lib/wall-studio/calibration";
 import { estimatedDims, quadArea } from "@/lib/wall-studio/geometry";
 import { newWallCorners, translatePoints } from "@/lib/wall-studio/editor-geometry";
 import { billedSqft, computeInstall, rawSqft } from "@/lib/wall-studio/pricing";
+import { normalizeHex } from "@/lib/wall-studio/color-match";
 import { REAL_SIZE_SCALE } from "@/lib/wall-studio/tiles";
 import type { Corner, Cutout, InstallFactors, PricingRules, WsProduct } from "@/lib/wall-studio/types";
 
@@ -78,6 +79,8 @@ export type Wall = {
   home: Corner[];
   /** A ws_products id, an "ai:…" custom pattern (preview only), or none. */
   designId: string | null;
+  /** Custom paint colour (#rrggbb) for a color-match design; null = the design's own colour. */
+  paint: string | null;
   /** Real size (ft) when the quad's area was `calibArea`. */
   dims: { w: number; h: number };
   calibArea: number;
@@ -118,6 +121,7 @@ export function makeWall(init: {
   name?: string;
   corners: Corner[];
   designId?: string | null;
+  paint?: string | null;
   dims: { w: number; h: number };
   adjust?: Partial<WallAdjust>;
   cutouts?: Cutout[];
@@ -128,6 +132,7 @@ export function makeWall(init: {
     corners: init.corners,
     home: init.corners,
     designId: init.designId ?? null,
+    paint: normalizeHex(init.paint) ?? null,
     dims: init.dims,
     calibArea: quadArea(init.corners) || 1,
     cutouts: init.cutouts ?? [],
@@ -178,6 +183,8 @@ export type DocAction =
   | { type: "moveWall"; id: string; dx: number; dy: number }
   | { type: "resetWall"; id: string }
   | { type: "setDesign"; id: string; designId: string | null }
+  /** Custom colour for a color-match design (null = the design's own). */
+  | { type: "setPaint"; id: string; paint: string | null }
   | { type: "setAdjust"; id: string; patch: Partial<WallAdjust> }
   /** Typed or calibrated real size of the wall as it is now. */
   | { type: "setDims"; id: string; dims: { w?: number; h?: number } }
@@ -299,7 +306,14 @@ export function docReducer(doc: EditorDoc, action: DocAction): EditorDoc {
       return mapWall(doc, action.id, (w) => (sameCorners(w.corners, w.home) ? w : { ...w, corners: w.home }));
 
     case "setDesign":
-      return mapWall(doc, action.id, (w) => (w.designId === action.designId ? w : { ...w, designId: action.designId }));
+      // A new design starts in its own colour.
+      return mapWall(doc, action.id, (w) => (w.designId === action.designId ? w : { ...w, designId: action.designId, paint: null }));
+
+    case "setPaint": {
+      const paint = action.paint === null ? null : normalizeHex(action.paint);
+      if (action.paint !== null && !paint) return doc;
+      return mapWall(doc, action.id, (w) => (w.paint === paint ? w : { ...w, paint }));
+    }
 
     case "setAdjust":
       return mapWall(doc, action.id, (w) => ({ ...w, adjust: clampAdjust(action.patch, w.adjust) }));

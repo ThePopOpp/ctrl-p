@@ -362,7 +362,7 @@ export function WallEditor() {
             </div>
           )}
 
-          <CartSheet ed={ed} open={cartOpen} onOpenChange={setCartOpen} />
+          <CartSheet ed={ed} open={cartOpen} onOpenChange={setCartOpen} accent={accent} />
           <ShortcutsDialog open={keysOpen} onOpenChange={setKeysOpen} />
         </Dialog.Content>
       </Dialog.Portal>

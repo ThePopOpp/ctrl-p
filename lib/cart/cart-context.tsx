@@ -10,7 +10,8 @@ import type { InstallFactors, WsCategory } from "@/lib/wall-studio/types";
  * re-price them server-side. Absent on normal shop lines (fully additive).
  */
 export type WallStudioLineMeta =
-  | { kind: "wall_design"; wsProductId: string; category: WsCategory; w: number; h: number; sqft: number }
+  /** `paint`: custom colour (#rrggbb) for a color-match design. */
+  | { kind: "wall_design"; wsProductId: string; category: WsCategory; w: number; h: number; sqft: number; paint?: string }
   | { kind: "wall_install"; factors: InstallFactors };
 
 export type CartItem = {

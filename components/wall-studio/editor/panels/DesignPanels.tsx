@@ -1,11 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Copy, Lightbulb, Plus, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
 
+import { PaintPicker } from "@/components/wall-studio/editor/panels/PaintPicker";
 import { btn, Hint, inputCls, optBtn, RangeRow, Section } from "@/components/wall-studio/editor/ui";
 import type { Editor } from "@/components/wall-studio/editor/use-wall-editor";
 import { cn } from "@/lib/utils";
+import { isColorMatchSlug } from "@/lib/wall-studio/color-match";
 import { SURFACE_W } from "@/lib/wall-studio/constants";
 import { tileWidthInches } from "@/lib/wall-studio/editor-geometry";
 import { drawnTilePx, REAL_SIZE_SCALE } from "@/lib/wall-studio/tiles";
@@ -34,13 +36,24 @@ export function DesignsPanel({ ed }: { ed: Editor }) {
     );
   }, [ed.products, q, cat, style]);
   const current = ed.wall.designId;
+  const design = ed.designOf(ed.wall);
+  const paintRef = useRef<HTMLDivElement>(null);
 
   function apply(id: string) {
     ed.act({ type: "setDesign", id: ed.wall.id, designId: id });
+    // Color-match designs take any paint colour: bring the picker into view.
+    if (isColorMatchSlug(ed.productsById[id]?.slug)) {
+      requestAnimationFrame(() => paintRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+    }
   }
 
   return (
     <>
+      {design?.colorMatch && (
+        <div ref={paintRef} className="scroll-mt-2">
+          <PaintPicker ed={ed} design={design} />
+        </div>
+      )}
       <Section
         title={`Designs for ${ed.wall.name}`}
         action={
@@ -49,7 +62,13 @@ export function DesignsPanel({ ed }: { ed: Editor }) {
               type="button"
               className="text-[11.5px] font-medium text-zinc-700 underline underline-offset-2 dark:text-zinc-300"
               onClick={() => {
-                ed.act(ed.doc.walls.map((w) => ({ type: "setDesign" as const, id: w.id, designId: current })));
+                const paint = ed.wall.paint;
+                ed.act(
+                  ed.doc.walls.flatMap((w) => [
+                    { type: "setDesign" as const, id: w.id, designId: current },
+                    ...(paint ? [{ type: "setPaint" as const, id: w.id, paint }] : []),
+                  ]),
+                );
                 ed.notify("Design applied to every wall.", "success");
               }}
             >
@@ -124,10 +143,10 @@ export function DesignsPanel({ ed }: { ed: Editor }) {
                     <span
                       aria-hidden
                       className="block h-20 w-full"
-                      style={{ backgroundImage: `url("${tileSrc(p)}")`, backgroundSize: p.repeat_pattern ? "70px" : "cover", backgroundPosition: "center" }}
+                      style={{ backgroundImage: `url("${on && design?.paint ? design.src : tileSrc(p)}")`, backgroundSize: p.repeat_pattern ? "70px" : "cover", backgroundPosition: "center" }}
                     />
                     <span className="block px-2 pb-1.5 pt-1">
-                      <span className="block truncate text-[12px] font-semibold text-zinc-900 dark:text-zinc-100">{p.name}</span>
+                      <span className="block truncate text-[12px] font-semibold text-zinc-900 dark:text-zinc-100">{on && design?.paint ? design.name : p.name}</span>
                       <span className="block text-[10.5px] text-zinc-500">
                         {WS_CATEGORY_LABEL[p.category]} · {money(p.price_per_sqft)}/sq ft
                       </span>

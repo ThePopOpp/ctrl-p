@@ -10,6 +10,7 @@
 // `sanitizeLookEnvelope` is the single gate for anything stored or loaded: the
 // POST body comes from a guest, so every number is clamped and every list capped.
 
+import { normalizeHex } from "@/lib/wall-studio/color-match";
 import { clamp01 } from "@/lib/wall-studio/editor-geometry";
 import {
   clampAdjust,
@@ -44,6 +45,8 @@ export type SavedWall = {
   corners: Corner[];
   home: Corner[];
   designId: string | null;
+  /** Custom colour for a color-match design (#rrggbb). Absent in older looks. */
+  paint?: string | null;
   dims: { w: number; h: number };
   calibArea: number;
   cutouts: Cutout[];
@@ -127,6 +130,7 @@ function wall(v: unknown, i: number): SavedWall | null {
     corners: c,
     home: corners4(o.home) ?? c,
     designId: typeof o.designId === "string" && UUID.test(o.designId) ? o.designId : null,
+    paint: normalizeHex(o.paint),
     dims: { w: num(d.w, 0.5, 250, 10), h: num(d.h, 0.5, 250, 8) },
     calibArea: num(o.calibArea, 1e-6, 1, 0.25),
     cutouts: cutoutList(o.cutouts),
@@ -190,6 +194,7 @@ export function docToEnvelope(doc: EditorDoc, rules?: PricingRules): LookEnvelop
     corners: w.corners,
     home: w.home,
     designId: w.designId && UUID.test(w.designId) ? w.designId : null,
+    paint: w.paint ?? null,
     dims: w.dims,
     calibArea: w.calibArea,
     cutouts: w.cutouts,
@@ -227,7 +232,7 @@ export function docToEnvelope(doc: EditorDoc, rules?: PricingRules): LookEnvelop
  */
 export function envelopeToDoc(env: LookEnvelope, fallbackScene: SceneRef): EditorDoc {
   const walls: Wall[] = env.walls.map((w) => ({
-    ...makeWall({ corners: w.corners, name: w.name, designId: w.designId, dims: w.dims, adjust: w.adjust, cutouts: w.cutouts }),
+    ...makeWall({ corners: w.corners, name: w.name, designId: w.designId, paint: w.paint ?? null, dims: w.dims, adjust: w.adjust, cutouts: w.cutouts }),
     home: w.home,
     calibArea: w.calibArea,
   }));

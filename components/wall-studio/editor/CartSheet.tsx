@@ -10,6 +10,7 @@ import type { Editor } from "@/components/wall-studio/editor/use-wall-editor";
 import { useCart } from "@/lib/cart/cart-context";
 import { cn } from "@/lib/utils";
 import { wallCartLine } from "@/lib/wall-studio/cart";
+import { isColorMatchSlug, paintedName } from "@/lib/wall-studio/color-match";
 import { billedSqft, money, rawSqft } from "@/lib/wall-studio/pricing";
 import { useWallStudio } from "@/lib/wall-studio/store";
 
@@ -57,11 +58,13 @@ export function SummaryFooter({ ed, onCart }: { ed: Editor; onCart: () => void }
 type Row = { wallId: string; on: boolean; w: number; h: number };
 
 /** Choose which walls go in the cart, at what size. One cart line per wall. */
-export function CartSheet({ ed, open, onOpenChange }: { ed: Editor; open: boolean; onOpenChange: (v: boolean) => void }) {
+/** `accent` is passed in because the sheet renders in a portal, outside the element that sets --ws-accent. */
+export function CartSheet({ ed, open, onOpenChange, accent }: { ed: Editor; open: boolean; onOpenChange: (v: boolean) => void; accent: string }) {
   const { addItem } = useCart();
   const [rows, setRows] = useState<Row[]>([]);
   const [added, setAdded] = useState(0);
   const priced = ed.quote.walls.filter((w) => w.product);
+  const paintOf = (wallId: string) => ed.doc.walls.find((x) => x.id === wallId)?.paint ?? null;
 
   // Fresh rows (measured sizes) each time the sheet opens.
   useEffect(() => {
@@ -83,7 +86,7 @@ export function CartSheet({ ed, open, onOpenChange }: { ed: Editor; open: boolea
     for (const r of chosen) {
       const p = priced.find((q) => q.wallId === r.wallId)?.product;
       if (!p) continue;
-      addItem(wallCartLine(p, r.w, r.h, ed.rules));
+      addItem(wallCartLine(p, r.w, r.h, ed.rules, paintOf(r.wallId)));
       n++;
     }
     setAdded(n);
@@ -97,6 +100,7 @@ export function CartSheet({ ed, open, onOpenChange }: { ed: Editor; open: boolea
         <Dialog.Content
           className="fixed inset-x-0 bottom-0 z-50 max-h-[88vh] overflow-y-auto rounded-t-2xl bg-white p-5 shadow-2xl outline-none dark:bg-zinc-900 sm:inset-x-auto sm:left-1/2 sm:top-1/2 sm:bottom-auto sm:w-[460px] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl"
           aria-describedby="ws-cart-desc"
+          style={{ "--ws-accent": accent } as React.CSSProperties}
         >
           <div className="mb-3 flex items-start justify-between gap-3">
             <div>
@@ -129,11 +133,14 @@ export function CartSheet({ ed, open, onOpenChange }: { ed: Editor; open: boolea
                   const q = priced.find((x) => x.wallId === r.wallId)!;
                   const sq = rawSqft(r.w, r.h);
                   const price = billedSqft(r.w, r.h, ed.rules) * q.product!.price_per_sqft;
+                  const paint = isColorMatchSlug(q.product!.slug) ? paintOf(r.wallId) : null;
                   return (
                     <li key={r.wallId} className={cn("rounded-lg border p-2.5", r.on ? "border-zinc-300 dark:border-zinc-600" : "border-zinc-200 opacity-60 dark:border-zinc-800")}>
                       <label className="flex items-center gap-2 text-[13px] font-semibold text-zinc-900 dark:text-zinc-100">
                         <input type="checkbox" checked={r.on} onChange={(e) => update(r.wallId, { on: e.target.checked })} style={{ accentColor: "var(--ws-accent)" }} />
-                        {q.name} · <span className="font-normal text-zinc-600 dark:text-zinc-300">{q.product!.name}</span>
+                        {q.name} ·{" "}
+                        {paint && <span className="h-3.5 w-3.5 shrink-0 rounded-sm border border-black/10" style={{ backgroundColor: paint }} aria-hidden />}
+                        <span className="font-normal text-zinc-600 dark:text-zinc-300">{paint ? paintedName(q.product!.name, paint) : q.product!.name}</span>
                       </label>
                       <div className="mt-2 flex items-center gap-2 text-[12px] text-zinc-600 dark:text-zinc-300">
                         <SizeInput label={`${q.name} width in feet`} value={r.w} onChange={(v) => update(r.wallId, { w: v })} />

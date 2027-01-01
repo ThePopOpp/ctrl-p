@@ -18,7 +18,8 @@ import { addRecentPhoto, deleteRecentPhoto, getRecentPhoto, listRecentPhotos, ty
 import { roomWallCorners, WALL_ROOMS, type WallRoom } from "@/lib/wall-studio/rooms";
 import { composeSceneSnapshot, loadExportImage, type SceneWallLayer } from "@/lib/wall-studio/snapshot";
 import { SURFACE_W } from "@/lib/wall-studio/constants";
-import { drawnTilePx, tileInches, tileSrc } from "@/lib/wall-studio/tiles";
+import { colorMatchSvg, isColorMatchSlug, paintedName } from "@/lib/wall-studio/color-match";
+import { drawnTilePx, tileDataUri, tileInches, tileSrc } from "@/lib/wall-studio/tiles";
 import type { Corner, InstallFactors, PricingRules, WsProduct } from "@/lib/wall-studio/types";
 import {
   activeWall,
@@ -46,6 +47,10 @@ export type Design = {
   product: WsProduct | null;
   /** Real width of one tile in inches (lib/wall-studio/tiles tileInches), or null. */
   tileInches: number | null;
+  /** A color-match design: the shopper can paint it any colour. */
+  colorMatch: boolean;
+  /** The custom colour in use (#rrggbb), or null for the design's own. */
+  paint: string | null;
 };
 
 export type CustomDesign = { id: string; name: string; src: string };
@@ -171,15 +176,26 @@ export function useWallEditor(opts: {
 
   // ── Designs ──
   const [customDesigns, setCustomDesigns] = useState<CustomDesign[]>([]);
+  const paintedTiles = useRef(new Map<string, string>());
   const designOf = useCallback(
     (w: Wall | undefined | null): Design | null => {
       if (!w?.designId) return null;
       if (w.designId.startsWith("ai:")) {
         const c = customDesigns.find((d) => d.id === w.designId);
-        return c ? { id: c.id, name: c.name, src: c.src, repeat: true, blend: "multiply", accent: "#6d28d9", product: null, tileInches: null } : null;
+        return c ? { id: c.id, name: c.name, src: c.src, repeat: true, blend: "multiply", accent: "#6d28d9", product: null, tileInches: null, colorMatch: false, paint: null } : null;
       }
       const p = productsById[w.designId];
-      return p ? { id: p.id, name: p.name, src: tileSrc(p), repeat: p.repeat_pattern, blend: p.blend_mode, accent: p.accent_hex, product: p, tileInches: tileInches(p.tile_svg) } : null;
+      if (!p) return null;
+      const colorMatch = isColorMatchSlug(p.slug);
+      const base: Design = { id: p.id, name: p.name, src: tileSrc(p), repeat: p.repeat_pattern, blend: p.blend_mode, accent: p.accent_hex, product: p, tileInches: tileInches(p.tile_svg), colorMatch, paint: null };
+      if (!colorMatch || !w.paint) return base;
+      // Redrawn in the shopper's colour (cached: designOf runs every render).
+      let src = paintedTiles.current.get(w.paint);
+      if (!src) {
+        src = tileDataUri(colorMatchSvg(w.paint));
+        paintedTiles.current.set(w.paint, src);
+      }
+      return { ...base, name: paintedName(p.name, w.paint), src, accent: w.paint, paint: w.paint, tileInches: 24 };
     },
     [customDesigns, productsById],
   );
