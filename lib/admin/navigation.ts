@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  Handshake,
   Bot,
   Boxes,
   Building2,
@@ -61,6 +62,7 @@ export const adminNavGroups: readonly {
       ["Production", Boxes, "/admin/production"],
       ["Bookings", CalendarCheck, "/admin/bookings"],
       ["Designers", Palette, "/admin/designers"],
+      ["Affiliates", Handshake, "/admin/affiliates"],
       ["Payments", CircleDollarSign, "/admin/payments"],
       ["Communications", Phone, "/admin/communications"],
       ["Customers", Users, "/admin/customers"],

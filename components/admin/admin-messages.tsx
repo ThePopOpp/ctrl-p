@@ -29,6 +29,7 @@ import {
   type DashMessage,
 } from "@/components/admin/messages/messages-collections";
 import { runEach } from "@/components/admin/content/collection-utils";
+import { ContactSubmissionDetails, FormTypeBadge } from "@/components/admin/contact-submission-details";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -795,7 +796,10 @@ function ContactSubmissionSheet({
                 {submission.company ? `${submission.company} · ` : ""}{submission.email}
               </SheetDescription>
             </div>
-            <Badge className={currentStatus.color}>{currentStatus.label}</Badge>
+            <div className="flex flex-col items-end gap-1.5">
+              <Badge className={currentStatus.color}>{currentStatus.label}</Badge>
+              {submission.form_type && submission.form_type !== "general" && <FormTypeBadge type={submission.form_type} />}
+            </div>
           </div>
         </SheetHeader>
 
@@ -869,6 +873,8 @@ function ContactSubmissionSheet({
             {submission.message}
           </div>
         </div>
+
+        <ContactSubmissionDetails submission={submission} />
 
         {/* Status update */}
         <div className="mt-5">

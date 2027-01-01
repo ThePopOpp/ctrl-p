@@ -1,15 +1,20 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { FORM_TYPE_LABEL } from "@/lib/contact/forms";
+
+const COLUMNS = "id, form_type, first_name, last_name, email, phone, company, subject, message, details, attachments, status, created_at";
 
 export async function GET(request: Request) {
   const verified = await verifyAdminRequest(request);
   if (verified.error) return verified.error;
 
-  const result = await verified.adminClient
-    .from("contact_submissions")
-    .select("id, first_name, last_name, email, phone, company, subject, message, status, created_at")
-    .order("created_at", { ascending: false });
+  // ?type=affiliate (new_client, existing_client, designer, general) narrows the list.
+  const type = new URL(request.url).searchParams.get("type");
+  if (type && !(type in FORM_TYPE_LABEL)) return jsonError("Unknown form type.", 400);
+  let query = verified.adminClient.from("contact_submissions").select(COLUMNS).order("created_at", { ascending: false });
+  if (type) query = query.eq("form_type", type);
+  const result = await query;
 
   if (result.error) return jsonError(result.error.message, 400);
   return NextResponse.json({ submissions: result.data ?? [] });
@@ -29,7 +34,7 @@ export async function PATCH(request: Request) {
     .from("contact_submissions")
     .update({ status: body.status })
     .eq("id", body.id)
-    .select("id, first_name, last_name, email, phone, company, subject, message, status, created_at")
+    .select(COLUMNS)
     .single();
 
   if (result.error) return jsonError(result.error.message, 400);

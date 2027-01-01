@@ -518,7 +518,31 @@
         "id",
         "status"
       ],
-      "query_params": [],
+      "query_params": [
+        "type"
+      ],
+      "tables": [
+        "contact_submissions"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/contact-submissions/files",
+      "file": "app/api/admin/contact-submissions/files/route.ts",
+      "domain": "communications",
+      "description": "GET ?id=<submission id>: short-lived download links for the files sent with a contact form. The bucket is private; links last 10 minutes and download rather than open in the browser.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET ?id=<submission id>: short-lived download links for the files sent with a contact form. The bucket is private; links last 10 minutes and download rather than open in the browser."
+        }
+      },
+      "body_fields": [],
+      "query_params": [
+        "id"
+      ],
       "tables": [
         "contact_submissions"
       ],

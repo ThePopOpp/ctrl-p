@@ -17,6 +17,7 @@ export const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
   "/api/admin/communications/submissions": () => import("@/app/api/admin/communications/submissions/route"),
   "/api/admin/communications/transcribe": () => import("@/app/api/admin/communications/transcribe/route"),
   "/api/admin/contact-submissions": () => import("@/app/api/admin/contact-submissions/route"),
+  "/api/admin/contact-submissions/files": () => import("@/app/api/admin/contact-submissions/files/route"),
   "/api/admin/contacts/phone-import": () => import("@/app/api/admin/contacts/phone-import/route"),
   "/api/admin/content": () => import("@/app/api/admin/content/route"),
   "/api/admin/coupons": () => import("@/app/api/admin/coupons/route"),

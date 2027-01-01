@@ -20,6 +20,8 @@ import { Button } from "@/components/ui/button";
 import type { AdminDashboardData } from "@/lib/admin/types";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
+import { FormTypeBadge } from "@/components/admin/contact-submission-details";
+import { FORM_TYPE_LABEL, type StoredFormType } from "@/lib/contact/forms";
 
 // The Messages page's lists as CollectionViews: every message (beside the
 // inbox), contact-page submissions and booking templates.
@@ -51,7 +53,18 @@ export type ContactSubmission = {
   message: string;
   status: "new" | "read" | "replied" | "archived";
   created_at: string;
+  /** Which contact-page form sent it; "general" for the old single form. */
+  form_type?: StoredFormType | null;
+  details?: Record<string, unknown> | null;
+  attachments?: unknown[] | null;
 };
+
+const FORM_TYPES = Object.keys(FORM_TYPE_LABEL) as StoredFormType[];
+const formTypeOf = (s: ContactSubmission): StoredFormType => (s.form_type && s.form_type in FORM_TYPE_LABEL ? s.form_type : "general");
+const detailText = (s: ContactSubmission) =>
+  Object.values(s.details ?? {})
+    .map((v) => (Array.isArray(v) ? v.join(" ") : String(v ?? "")))
+    .join(" ");
 
 function ChannelBadge({ channel }: { channel: string }) {
   const tone =
@@ -261,6 +274,9 @@ export function ContactSubmissionsCollection({
   onOpen,
   onReply,
   setStatus,
+  storageKey = "admin-messages-contact",
+  urlPrefix = "contact_",
+  showType = true,
 }: {
   items: ContactSubmission[];
   loading: boolean;
@@ -268,6 +284,10 @@ export function ContactSubmissionsCollection({
   onOpen: (submission: ContactSubmission) => void;
   onReply: (submission: ContactSubmission) => void;
   setStatus: (rows: ContactSubmission[], status: ContactSubmission["status"]) => Promise<CollectionMessage>;
+  storageKey?: string;
+  urlPrefix?: string;
+  /** Show the form type column, filters and board (off on a one-type page). */
+  showType?: boolean;
 }) {
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -285,6 +305,9 @@ export function ContactSubmissionsCollection({
       ),
     },
     { id: "subject", label: "Subject", sort: (s) => s.subject?.toLowerCase() ?? null, className: "max-w-[18rem]", cell: (s) => <div className="min-w-0"><p className="truncate">{s.subject || "No subject"}</p><p className="line-clamp-1 text-[11px] text-muted-foreground">{s.message}</p></div> },
+    ...(showType
+      ? [{ id: "type", label: "Form", sort: (s: ContactSubmission) => FORM_TYPES.indexOf(formTypeOf(s)), cell: (s: ContactSubmission) => <FormTypeBadge type={formTypeOf(s)} /> }]
+      : []),
     { id: "phone", label: "Phone", sort: (s) => s.phone, className: "whitespace-nowrap", cell: (s) => s.phone || muted("—") },
     { id: "company", label: "Company", sort: (s) => s.company?.toLowerCase() ?? null, cell: (s) => s.company || muted("—") },
     { id: "status", label: "Status", sort: (s) => CONTACT_STATUSES.findIndex((x) => x.value === s.status), cell: (s) => <ContactStatusBadge status={s.status} /> },
@@ -293,6 +316,8 @@ export function ContactSubmissionsCollection({
 
   const filters: CollectionFilter<ContactSubmission>[] = [
     ...CONTACT_STATUSES.map((s) => ({ id: `status-${s.value}`, label: s.label, group: "Status", test: (row: ContactSubmission) => row.status === s.value })),
+    ...(showType ? FORM_TYPES.map((t) => ({ id: `type-${t}`, label: FORM_TYPE_LABEL[t], group: "Form", test: (row: ContactSubmission) => formTypeOf(row) === t })) : []),
+    { id: "has-files", label: "Has files", test: (s) => Array.isArray(s.attachments) && s.attachments.length > 0 },
     { id: "week", label: "Last 7 days", icon: CalendarDays, test: (s) => s.created_at >= weekAgo },
     { id: "has-phone", label: "Has phone", icon: Phone, test: (s) => Boolean(s.phone) },
     { id: "has-company", label: "Has company", test: (s) => Boolean(s.company) },
@@ -341,8 +366,10 @@ export function ContactSubmissionsCollection({
             ["email", (s) => s.email],
             ["phone", (s) => s.phone],
             ["company", (s) => s.company],
+            ["form", (s) => FORM_TYPE_LABEL[formTypeOf(s)]],
             ["subject", (s) => s.subject],
             ["message", (s) => s.message],
+            ["details", (s) => (s.details && Object.keys(s.details).length ? JSON.stringify(s.details) : "")],
             ["status", (s) => s.status],
           ]),
         );
@@ -363,10 +390,15 @@ export function ContactSubmissionsCollection({
         <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold", s.status === "new" ? "bg-blue-500 text-white" : "bg-primary/15 text-primary")}>{initialsOf(s)}</span>
       )}
       badge={(s) => <ContactStatusBadge status={s.status} />}
-      meta={(s) => <span className="whitespace-nowrap">{fmtDate(s.created_at)}</span>}
+      meta={(s) => (
+        <span className="inline-flex items-center gap-2 whitespace-nowrap">
+          {showType && formTypeOf(s) !== "general" && <FormTypeBadge type={formTypeOf(s)} />}
+          {fmtDate(s.created_at)}
+        </span>
+      )}
       columns={columns}
       defaultSort={{ id: "created", dir: "desc" }}
-      searchText={(s) => [s.first_name, s.last_name, s.email, s.phone, s.company, s.subject, s.message].filter(Boolean).join(" ")}
+      searchText={(s) => [s.first_name, s.last_name, s.email, s.phone, s.company, s.subject, s.message, FORM_TYPE_LABEL[formTypeOf(s)], detailText(s)].filter(Boolean).join(" ")}
       filters={filters}
       boards={[
         {
@@ -376,13 +408,16 @@ export function ContactSubmissionsCollection({
           lane: (s) => s.status,
           onMove: (rows, lane) => setStatus(rows.filter((r) => r.status !== lane), lane as ContactSubmission["status"]),
         },
+        ...(showType
+          ? [{ id: "form", label: "Form", lanes: FORM_TYPES.map((t) => ({ id: t, label: <FormTypeBadge type={t} />, droppable: false })), lane: (s: ContactSubmission) => formTypeOf(s) }]
+          : []),
       ]}
       dates={[{ id: "created", label: "Submitted", get: (s) => s.created_at }]}
       stats={stats}
       actions={actions}
       onOpen={onOpen}
-      storageKey="admin-messages-contact"
-      urlPrefix="contact_"
+      storageKey={storageKey}
+      urlPrefix={urlPrefix}
       defaultView="table"
       views={["list", "table", "cards", "board", "calendar"]}
       noun={["submission", "submissions"]}

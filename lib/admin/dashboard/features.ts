@@ -19,6 +19,7 @@ const WHAT: Record<string, string> = {
   "/admin/production": "Jobs on the shop floor, by station and status.",
   "/admin/bookings": "Installs, consultations and other bookings.",
   "/admin/designers": "Designer profiles and design requests.",
+  "/admin/affiliates": "Affiliate program sign-ups from the contact page.",
   "/admin/payments": "Payments, invoices, payment links and refunds.",
   "/admin/communications": "Calls, texts, email, messages, reviews and form submissions.",
   "/admin/customers": "Customer accounts and their history.",
