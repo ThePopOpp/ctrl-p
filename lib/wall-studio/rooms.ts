@@ -51,7 +51,7 @@ export const WALL_ROOMS: WallRoom[] = [
     // x 81 → right edge, y 49 → 1227
     wall: { left: 2.98, top: 3.2, right: 0, bottom: 19.8 },
     feet: { w: 20, h: 9 },
-    suggest: "eucalyptus-watercolor",
+    suggest: "navy-gold-geometric",
   },
   {
     id: "meeting-room",
@@ -63,7 +63,7 @@ export const WALL_ROOMS: WallRoom[] = [
     // x 220 → 2585, y 78 → 1184
     wall: { left: 8.09, top: 5.1, right: 4.96, bottom: 22.61 },
     feet: { w: 20, h: 9.5 },
-    suggest: "navy-gold-geometric",
+    suggest: "eucalyptus-watercolor",
   },
   {
     id: "gym",
