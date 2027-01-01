@@ -8,7 +8,7 @@ import { buildMaskUrl } from "@/lib/wall-studio/cutouts";
 import { muralRect, patternLayout, quadOutline } from "@/lib/wall-studio/editor-geometry";
 import { matrix3dString, projection } from "@/lib/wall-studio/homography";
 import { drawnTilePx } from "@/lib/wall-studio/tiles";
-import { wallDims, type Wall } from "@/lib/wall-studio/walls";
+import { coveredCorners, coveredDims, type Wall } from "@/lib/wall-studio/walls";
 
 /**
  * One wall's design, live: a SURFACE_W × SURFACE_H surface projected onto the
@@ -30,9 +30,11 @@ export const WallSurface = memo(function WallSurface({
   H: number;
   muralAspect?: number;
 }) {
-  const Hm = useMemo(() => projection(SURFACE_W, SURFACE_H, wall.corners.map((c) => ({ x: c.x * W, y: c.y * H }))), [wall.corners, W, H]);
+  // A design that only runs partway up (cladding, wainscot) is drawn on the covered part alone.
+  const corners = useMemo(() => coveredCorners(wall), [wall]);
+  const Hm = useMemo(() => projection(SURFACE_W, SURFACE_H, corners.map((c) => ({ x: c.x * W, y: c.y * H }))), [corners, W, H]);
   const mask = useMemo(() => buildMaskUrl(Hm, W, H, wall.cutouts), [Hm, W, H, wall.cutouts]);
-  const dims = wallDims(wall);
+  const dims = coveredDims(wall);
   const L = patternLayout(dims.h > 0 ? dims.w / dims.h : 1, SURFACE_W, SURFACE_H);
   const a = wall.adjust;
 
@@ -86,7 +88,7 @@ export const WallSurface = memo(function WallSurface({
 export function wallClipPath(wall: Wall, W: number, H: number): string {
   const poly = (pts: { x: number; y: number }[]) =>
     "M" + pts.map((p) => `${(p.x * W).toFixed(1)} ${(p.y * H).toFixed(1)}`).join(" L") + " Z";
-  return [poly(quadOutline(wall.corners)), ...wall.cutouts.map((c) => poly(c.pts))].join(" ");
+  return [poly(quadOutline(coveredCorners(wall))), ...wall.cutouts.map((c) => poly(c.pts))].join(" ");
 }
 
 /** "Match room lighting": the photo's own shading multiplied over the wall. */

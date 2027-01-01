@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Copy, Lightbulb, Plus, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
 
+import { MultiSelect } from "@/components/wall-studio/editor/multi-select";
 import { PaintPicker } from "@/components/wall-studio/editor/panels/PaintPicker";
 import { btn, Hint, inputCls, optBtn, RangeRow, Section } from "@/components/wall-studio/editor/ui";
 import type { Editor } from "@/components/wall-studio/editor/use-wall-editor";
@@ -14,33 +15,44 @@ import { drawnTilePx, REAL_SIZE_SCALE } from "@/lib/wall-studio/tiles";
 import { money } from "@/lib/wall-studio/pricing";
 import { tileSrc } from "@/lib/wall-studio/tiles";
 import { WS_CATEGORIES, WS_CATEGORY_LABEL, WS_STYLES, type WsCategory } from "@/lib/wall-studio/types";
-import { DEFAULT_ADJUST, MAX_WALLS, wallDims, type WallAdjust } from "@/lib/wall-studio/walls";
+import { formatFeet } from "@/lib/wall-studio/calibration";
+import { COVER_PRESETS, coveredDims, DEFAULT_ADJUST, MAX_WALLS, wallDims, type WallAdjust } from "@/lib/wall-studio/walls";
 
-export function DesignsPanel({ ed }: { ed: Editor }) {
+/** `onPicked` runs after a design is put on the wall (the desktop editor slides out Adjust). */
+export function DesignsPanel({ ed, onPicked }: { ed: Editor; onPicked?: () => void }) {
   const [q, setQ] = useState("");
-  const [cat, setCat] = useState<WsCategory | "all">("all");
-  const [style, setStyle] = useState<string>("all");
-  // Only offer chips that have designs behind them.
-  const cats = useMemo(() => WS_CATEGORIES.filter((c) => ed.products.some((p) => p.category === c.value)), [ed.products]);
-  const styles = useMemo(
-    () => WS_STYLES.filter((s) => ed.products.some((p) => p.style === s && (cat === "all" || p.category === cat))),
-    [ed.products, cat],
+  // Multi-select filters: nothing chosen = everything.
+  const [cats, setCats] = useState<WsCategory[]>([]);
+  const [styles, setStyles] = useState<string[]>([]);
+  // Only offer options that have designs behind them.
+  const typeOptions = useMemo(
+    () =>
+      WS_CATEGORIES.map((c) => ({ value: c.value, label: c.label, hint: c.blurb, count: ed.products.filter((p) => p.category === c.value).length })).filter((o) => o.count > 0),
+    [ed.products],
   );
+  const styleOptions = useMemo(
+    () =>
+      WS_STYLES.map((s) => ({ value: s, label: s, count: ed.products.filter((p) => p.style === s && (cats.length === 0 || cats.includes(p.category))).length })).filter((o) => o.count > 0),
+    [ed.products, cats],
+  );
+  // A style stays chosen only while the chosen types still have it.
+  const activeStyles = useMemo(() => styles.filter((s) => styleOptions.some((o) => o.value === s)), [styles, styleOptions]);
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return ed.products.filter(
       (p) =>
-        (cat === "all" || p.category === cat) &&
-        (style === "all" || p.style === style) &&
+        (cats.length === 0 || cats.includes(p.category)) &&
+        (activeStyles.length === 0 || (p.style != null && activeStyles.includes(p.style))) &&
         (!needle || [p.name, p.style, p.description, WS_CATEGORY_LABEL[p.category]].some((t) => t?.toLowerCase().includes(needle))),
     );
-  }, [ed.products, q, cat, style]);
+  }, [ed.products, q, cats, activeStyles]);
   const current = ed.wall.designId;
   const design = ed.designOf(ed.wall);
   const paintRef = useRef<HTMLDivElement>(null);
 
   function apply(id: string) {
     ed.act({ type: "setDesign", id: ed.wall.id, designId: id });
+    onPicked?.();
     // Color-match designs take any paint colour: bring the picker into view.
     if (isColorMatchSlug(ed.productsById[id]?.slug)) {
       requestAnimationFrame(() => paintRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
@@ -81,46 +93,12 @@ export function DesignsPanel({ ed }: { ed: Editor }) {
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" aria-hidden />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search designs" aria-label="Search designs" className={cn(inputCls, "pl-8")} />
         </div>
-        <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="Filter by type">
-          <button type="button" aria-pressed={cat === "all"} onClick={() => setCat("all")} className={optBtn(cat === "all")}>
-            All
-          </button>
-          {cats.map((c) => (
-            <button
-              key={c.value}
-              type="button"
-              title={c.blurb}
-              aria-pressed={cat === c.value}
-              onClick={() => {
-                setCat(c.value);
-                setStyle("all");
-              }}
-              className={optBtn(cat === c.value)}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
-        {styles.length > 1 && (
-          <div className="mb-3 flex flex-wrap items-center gap-1" role="group" aria-label="Filter by style">
-            <span className="mr-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-zinc-400">Style</span>
-            {["all", ...styles].map((s) => (
-              <button
-                key={s}
-                type="button"
-                aria-pressed={style === s}
-                onClick={() => setStyle(s)}
-                className={cn(
-                  "rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
-                  style === s
-                    ? "border-[color:var(--ws-accent)] bg-[color:var(--ws-accent)] text-white"
-                    : "border-zinc-200 text-zinc-600 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-300",
-                )}
-              >
-                {s === "all" ? "Any" : s}
-              </button>
-            ))}
-          </div>
+        <MultiSelect className="mb-2" label="Type" placeholder="All types" options={typeOptions} value={cats} onChange={(v) => setCats(v as WsCategory[])} />
+        {styleOptions.length > 1 && <MultiSelect className="mb-3" label="Style" placeholder="Any style" options={styleOptions} value={activeStyles} onChange={setStyles} />}
+        {(cats.length > 0 || activeStyles.length > 0 || q) && (
+          <p className="-mt-1 mb-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+            {list.length} design{list.length === 1 ? "" : "s"}
+          </p>
         )}
         {list.length === 0 ? (
           <Hint>No designs match.</Hint>
@@ -279,13 +257,40 @@ export function AdjustPanel({ ed }: { ed: Editor }) {
         </Section>
       ) : (
         <>
+          <Section title="Height on the wall">
+            <div className="mb-2 grid grid-cols-4 gap-1.5" role="group" aria-label="How far up the wall the design runs">
+              {COVER_PRESETS.map((c) => (
+                <button
+                  key={c.label}
+                  type="button"
+                  aria-pressed={Math.abs(a.cover - c.value) < 0.01}
+                  className={cn(optBtn(Math.abs(a.cover - c.value) < 0.01), "justify-center")}
+                  onClick={() => ed.act({ type: "setAdjust", id: w.id, patch: { cover: c.value } })}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            <RangeRow
+              label="Runs up from the floor"
+              min={10}
+              max={100}
+              value={Math.round(a.cover * 100)}
+              display={a.cover >= 1 ? `Full height · ${formatFeet(dims.h)}` : `${formatFeet(coveredDims(w).h)} of ${formatFeet(dims.h)}`}
+              onStart={ed.beginGesture}
+              onLive={(v) => ed.actLive({ type: "setAdjust", id: w.id, patch: { cover: v / 100 } })}
+              onEnd={ed.endGesture}
+            />
+            <Hint>For cladding, slats or a wainscot that stops partway up. The price follows the covered height.</Hint>
+          </Section>
+
           <Section
             title="Size & position"
             action={
               <button
                 type="button"
                 className="inline-flex items-center gap-1 text-[11.5px] font-medium text-zinc-700 dark:text-zinc-300"
-                onClick={() => ed.act({ type: "setAdjust", id: w.id, patch: { ...DEFAULT_ADJUST, opacity: a.opacity, lighting: a.lighting, brightness: a.brightness } })}
+                onClick={() => ed.act({ type: "setAdjust", id: w.id, patch: { ...DEFAULT_ADJUST, opacity: a.opacity, lighting: a.lighting, brightness: a.brightness, cover: a.cover } })}
               >
                 <RotateCcw className="h-3 w-3" aria-hidden /> Reset
               </button>

@@ -13,7 +13,7 @@
 
 import { solveCalibration } from "@/lib/wall-studio/calibration";
 import { estimatedDims, quadArea } from "@/lib/wall-studio/geometry";
-import { newWallCorners, translatePoints } from "@/lib/wall-studio/editor-geometry";
+import { newWallCorners, translatePoints, wallPoint } from "@/lib/wall-studio/editor-geometry";
 import { billedSqft, computeInstall, rawSqft } from "@/lib/wall-studio/pricing";
 import { normalizeHex } from "@/lib/wall-studio/color-match";
 import { REAL_SIZE_SCALE } from "@/lib/wall-studio/tiles";
@@ -35,6 +35,8 @@ export type WallAdjust = {
   brightness: number;
   /** "Match room lighting" strength, 0 … 1. */
   lighting: number;
+  /** Share of the wall's height the design covers, up from the floor (1 = the whole wall; ½ = wainscot). */
+  cover: number;
 };
 
 export const DEFAULT_ADJUST: WallAdjust = {
@@ -46,6 +48,7 @@ export const DEFAULT_ADJUST: WallAdjust = {
   opacity: 0.92,
   brightness: 0,
   lighting: 0,
+  cover: 1,
 };
 
 export const ADJUST_LIMITS: Record<keyof WallAdjust, [number, number]> = {
@@ -57,6 +60,7 @@ export const ADJUST_LIMITS: Record<keyof WallAdjust, [number, number]> = {
   opacity: [0.3, 1],
   brightness: [-0.5, 0.5],
   lighting: [0, 1],
+  cover: [0.1, 1],
 };
 
 export function clampAdjust(a: Partial<WallAdjust>, base: WallAdjust = DEFAULT_ADJUST): WallAdjust {
@@ -153,12 +157,40 @@ export function wallDims(wall: Wall): { w: number; h: number } {
   return estimatedDims(quadArea(wall.corners), wall.calibArea, wall.dims);
 }
 
+/** Cover presets shown in the editor (share of the wall's height, up from the floor). */
+export const COVER_PRESETS: Array<{ value: number; label: string }> = [
+  { value: 1, label: "Full" },
+  { value: 2 / 3, label: "⅔" },
+  { value: 1 / 2, label: "½" },
+  { value: 1 / 3, label: "⅓" },
+];
+
+const coverOf = (wall: Wall) => (wall.adjust.cover > 0 && wall.adjust.cover < 1 ? wall.adjust.cover : 1);
+
 /**
- * Real sq ft now: width × height (each rounded to 0.1 ft), exactly what the
+ * The part of the wall the design covers: the full quad, or its lower share
+ * when the design only runs partway up (perspective-correct, on the wall's own plane).
+ */
+export function coveredCorners(wall: Wall): Corner[] {
+  const cover = coverOf(wall);
+  if (cover === 1) return wall.corners;
+  const c = wall.corners;
+  return [wallPoint(c, 0, 1 - cover), wallPoint(c, 1, 1 - cover), c[2], c[3]];
+}
+
+/** Real size of the covered part (ft): full width × the covered share of the height (0.1 ft). */
+export function coveredDims(wall: Wall): { w: number; h: number } {
+  const d = wallDims(wall);
+  const cover = coverOf(wall);
+  return cover === 1 ? d : { w: d.w, h: Math.max(0.1, Math.round(d.h * cover * 10) / 10) };
+}
+
+/**
+ * Real sq ft now: width × covered height (each rounded to 0.1 ft), exactly what the
  * cart and checkout bill for this wall (before the per-panel minimum).
  */
 export function wallSqft(wall: Wall): number {
-  const d = wallDims(wall);
+  const d = coveredDims(wall);
   return rawSqft(d.w, d.h);
 }
 
@@ -402,7 +434,7 @@ export type WallQuote = {
 export type DocQuote = { walls: WallQuote[]; sqft: number; materials: number; install: number };
 
 export function quoteWall(wall: Wall, product: WsProduct | null, rules: PricingRules): WallQuote {
-  const d = wallDims(wall);
+  const d = coveredDims(wall);
   const sqft = rawSqft(d.w, d.h);
   const billed = billedSqft(d.w, d.h, rules);
   return {

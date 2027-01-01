@@ -2,8 +2,10 @@
 
 // The full-screen Wall Studio editor, laid out like the online designer
 // (public/designer.html): a dark top bar, a tool rail on the left, the canvas,
-// and a context panel on the right. On phones the rail becomes a bottom tool
-// bar and the panel a sheet above it.
+// and the Designs panel on the right, always in view. Every other tool's
+// settings (Adjust, Measure, Cutouts…) slide out between the rail and the
+// canvas, so designs and their settings can be used side by side. On phones
+// the rail becomes a bottom tool bar and the panel a sheet above it.
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState } from "react";
@@ -18,6 +20,7 @@ import {
   Keyboard,
   Loader2,
   MoreHorizontal,
+  PanelLeftClose,
   Palette,
   Redo2,
   RotateCcw,
@@ -200,6 +203,18 @@ export function WallEditor() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open, ed]);
 
+  // Desktop: Designs lives in the right column, so it never needs the flyout.
+  const flyoutOpen = ed.tool !== "designs";
+  // While it slides shut, keep showing the panel it had.
+  const [lastFlyout, setLastFlyout] = useState<ToolId>("adjust");
+  if (flyoutOpen && lastFlyout !== ed.tool) setLastFlyout(ed.tool);
+  const flyoutTool = flyoutOpen ? ed.tool : lastFlyout;
+
+  /** After a design is picked (desktop), slide out its Adjust settings beside the canvas. */
+  function openAdjust() {
+    if (ed.tool === "designs" && window.matchMedia("(min-width: 768px)").matches) ed.setTool("adjust");
+  }
+
   const design = ed.designOf(ed.wall);
   const accent = design?.accent ?? selected?.accent_hex ?? "#2f6b4f";
   const pricedCount = ed.quote.walls.filter((w) => w.product).length;
@@ -229,7 +244,10 @@ export function WallEditor() {
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => e.preventDefault()}
           onEscapeKeyDown={(e) => {
-            if (ed.mode !== "edit") {
+            // A filter list is open: Escape closes only that (it handles the key itself).
+            if (rootRef.current?.querySelector("[data-ws-popover]")) {
+              e.preventDefault();
+            } else if (ed.mode !== "edit") {
               e.preventDefault();
               ed.setMode("edit");
             } else if (ed.compare.on) {
@@ -244,7 +262,7 @@ export function WallEditor() {
 
           <div className="flex min-h-0 flex-1">
             {/* Tool rail (desktop) */}
-            <nav aria-label="Tools" className="hidden w-[76px] shrink-0 flex-col items-stretch gap-0.5 overflow-y-auto border-r border-zinc-200 bg-white py-2 dark:border-zinc-800 dark:bg-zinc-900 md:flex">
+            <nav aria-label="Tools" className="relative z-30 hidden w-[76px] shrink-0 flex-col items-stretch gap-0.5 overflow-y-auto border-r border-zinc-200 bg-white py-2 dark:border-zinc-800 dark:bg-zinc-900 md:flex">
               {TOOLS.map((t, i) => {
                 const on = ed.tool === t.id;
                 const Icon = t.icon;
@@ -267,20 +285,51 @@ export function WallEditor() {
               })}
             </nav>
 
+            {/* Settings flyout (desktop): the active tool's panel slides out beside the rail.
+                Wide screens make room for it; narrower ones lay it over the canvas. */}
+            <div className={cn("relative hidden shrink-0 transition-[width] duration-200 ease-out md:block", flyoutOpen ? "w-[300px] max-lg:w-0" : "w-0")}>
+              <aside
+                aria-label={PANEL_TITLES[flyoutTool]}
+                aria-hidden={!flyoutOpen}
+                inert={!flyoutOpen}
+                className={cn(
+                  "absolute inset-y-0 left-0 z-20 flex w-[300px] flex-col border-r border-zinc-200 bg-white transition-transform duration-200 ease-out dark:border-zinc-800 dark:bg-zinc-900",
+                  flyoutOpen ? "translate-x-0 max-lg:shadow-2xl" : "-translate-x-full",
+                )}
+              >
+                <header className="flex h-11 shrink-0 items-center border-b border-zinc-100 pl-4 pr-1.5 dark:border-zinc-800">
+                  <h2 className="text-[13px] font-semibold">{PANEL_TITLES[flyoutTool]}</h2>
+                  <span className="ml-auto truncate pl-2 text-[11.5px] text-zinc-500">{ed.wall.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => ed.setTool("designs")}
+                    aria-label={`Close ${PANEL_TITLES[flyoutTool]}`}
+                    title="Close"
+                    className="ml-1 grid h-8 w-8 shrink-0 place-items-center rounded-md text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                  >
+                    <PanelLeftClose className="h-4 w-4" aria-hidden />
+                  </button>
+                </header>
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  <ToolPanel ed={ed} ai={ai} tool={flyoutTool} />
+                </div>
+              </aside>
+            </div>
+
             {/* Canvas */}
             <main className="relative min-h-0 min-w-0 flex-1" aria-label="Wall preview">
               <EditorCanvas ed={ed} />
               {hints && <FirstRunHints onDone={dismissHints} onPhoto={() => pickTool("scenes")} />}
             </main>
 
-            {/* Context panel (desktop) */}
-            <aside aria-label={PANEL_TITLES[ed.tool]} className="hidden w-[340px] shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 md:flex">
+            {/* Designs (desktop): always in view */}
+            <aside aria-label="Designs" className="hidden w-[340px] shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 md:flex">
               <header className="flex h-11 shrink-0 items-center border-b border-zinc-100 px-4 dark:border-zinc-800">
-                <h2 className="text-[13px] font-semibold">{PANEL_TITLES[ed.tool]}</h2>
+                <h2 className="text-[13px] font-semibold">Designs</h2>
                 <span className="ml-auto truncate pl-2 text-[11.5px] text-zinc-500">{ed.wall.name}</span>
               </header>
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <ToolPanel ed={ed} ai={ai} />
+                <DesignsPanel ed={ed} onPicked={openAdjust} />
               </div>
               <SummaryFooter ed={ed} onCart={() => setCartOpen(true)} />
             </aside>
@@ -370,8 +419,8 @@ export function WallEditor() {
   );
 }
 
-function ToolPanel({ ed, ai }: { ed: Editor; ai: ReturnType<typeof useWallAi> }) {
-  switch (ed.tool) {
+function ToolPanel({ ed, ai, tool = ed.tool }: { ed: Editor; ai: ReturnType<typeof useWallAi>; tool?: ToolId }) {
+  switch (tool) {
     case "scenes":
       return <ScenesPanel ed={ed} />;
     case "photos":

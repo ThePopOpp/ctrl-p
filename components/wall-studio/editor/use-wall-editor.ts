@@ -27,6 +27,8 @@ import {
   docReducer,
   makeWall,
   quoteDoc,
+  coveredCorners,
+  coveredDims,
   wallDims,
   type DocAction,
   type EditorDoc,
@@ -480,12 +482,12 @@ export function useWallEditor(opts: {
         } catch {
           continue;
         }
-        const dims = wallDims(w);
+        const dims = coveredDims(w);
         layers.push({
           image,
           repeat: d.repeat,
           blend: d.blend,
-          corners: w.corners,
+          corners: coveredCorners(w),
           cutouts: w.cutouts,
           adjust: { ...w.adjust, scale: drawnTilePx(w.adjust.scale, d.tileInches, dims.w, SURFACE_W) },
           wallAspect: dims.h > 0 ? dims.w / dims.h : 1,

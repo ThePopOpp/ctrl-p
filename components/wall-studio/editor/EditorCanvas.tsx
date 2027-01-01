@@ -23,7 +23,7 @@ import { adj, projection, projectPoint } from "@/lib/wall-studio/homography";
 import { money } from "@/lib/wall-studio/pricing";
 import { roomLayer } from "@/lib/wall-studio/rooms";
 import type { Corner, Cutout } from "@/lib/wall-studio/types";
-import { quoteWall, uid, wallDims, MAX_WALLS, type Wall } from "@/lib/wall-studio/walls";
+import { coveredCorners, coveredDims, quoteWall, uid, wallDims, MAX_WALLS, type Wall } from "@/lib/wall-studio/walls";
 
 const CORNER_LABELS = ["Top-left", "Top-right", "Bottom-left", "Bottom-right"];
 const STAGE_SIZES = "100vw";
@@ -50,6 +50,8 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
   const [draftRect, setDraftRect] = useState<{ a: Corner; b: Corner } | null>(null);
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
+  // The cutout under the pointer (shows its remove button).
+  const [hoverCut, setHoverCut] = useState<number | null>(null);
   const drag = useRef<Drag | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
 
@@ -222,7 +224,7 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
   function priceTip(w: Wall, at: Corner) {
     const d = ed.designOf(w);
     const q = quoteWall(w, d?.product ?? null, ed.rules);
-    const dims = wallDims(w);
+    const dims = coveredDims(w);
     setTip({
       x: at.x * W,
       y: at.y * H,
@@ -272,10 +274,11 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
 
   function startDesignDrag(e: React.PointerEvent, p0: Corner) {
     const w = wall;
-    const Hm = projection(SURFACE_W, SURFACE_H, w.corners.map((c) => ({ x: c.x * W, y: c.y * H })));
+    // Same surface the design is drawn on (the covered part, for part-height designs).
+    const Hm = projection(SURFACE_W, SURFACE_H, coveredCorners(w).map((c) => ({ x: c.x * W, y: c.y * H })));
     const inv = adj(Hm);
     const s0 = projectPoint(inv, p0.x * W, p0.y * H);
-    const dims = wallDims(w);
+    const dims = coveredDims(w);
     const L = patternLayout(dims.h > 0 ? dims.w / dims.h : 1, SURFACE_W, SURFACE_H);
     const o0 = { x: w.adjust.offsetX, y: w.adjust.offsetY };
     ed.beginGesture();
@@ -659,10 +662,18 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
                       strokeDasharray={`${sw(7)} ${sw(5)}`}
                       strokeOpacity={on ? 1 : 0.7}
                     />
+                    {w.adjust.cover < 1 && ed.designOf(w) && (() => {
+                      // Where a part-height design (cladding, wainscot) stops.
+                      const [a, b] = coveredCorners(w);
+                      return <line x1={a.x * W} y1={a.y * H} x2={b.x * W} y2={b.y * H} stroke="#fff" strokeWidth={sw(on ? 1.75 : 1.25)} strokeOpacity={on ? 0.95 : 0.6} />;
+                    })()}
                     {w.cutouts.map((c, i) => (
                       <polygon
                         key={i}
                         data-cutout={on ? i : undefined}
+                        onPointerEnter={on ? () => setHoverCut(i) : undefined}
+                        onPointerLeave={on ? () => setHoverCut((h) => (h === i ? null : h)) : undefined}
+                        onPointerDown={on ? () => setHoverCut(i) : undefined}
                         points={ptsAttr(c.pts)}
                         fill="rgba(255,255,255,.08)"
                         stroke="#fff"
@@ -783,6 +794,7 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
               const x = ((tl.x + tr.x) / 2) * W;
               const y = ((tl.y + tr.y) / 2) * H;
               const d = wallDims(w);
+              const cov = w.adjust.cover < 1 && ed.designOf(w) ? coveredDims(w) : null;
               return (
                 <button
                   key={w.id}
@@ -796,29 +808,49 @@ export function EditorCanvas({ ed }: { ed: Editor }) {
                   style={{ left: x, top: y, transform: `${inv} translate(-50%, 35%)`, transformOrigin: "0 0" }}
                 >
                   {w.name} · {formatFeet(d.w)} × {formatFeet(d.h)}
+                  {cov && <span className="font-medium opacity-75"> · design {formatFeet(cov.h)} up</span>}
                 </button>
               );
             })}
 
-          {/* Cutout delete buttons (active wall) */}
+          {/* Cutout numbers (active wall); hover a cutout to get its remove button */}
           {!ed.compare.on &&
             (mode === "edit" || mode === "cut-rect" || mode === "cut-poly") &&
             draftPoly.length === 0 &&
             wall.cutouts.map((c, i) => {
               const ct = polyCentroid(c.pts.map((p) => ({ x: p.x * W, y: p.y * H })));
+              const shown = hoverCut === i;
               return (
-                <button
+                <div
                   key={i}
-                  data-ui
-                  type="button"
-                  aria-label={`Remove cutout ${i + 1}`}
-                  title="Remove cutout"
-                  onClick={() => ed.act({ type: "removeCutout", id: wall.id, index: i })}
-                  className="absolute z-[8] grid h-6 w-6 place-items-center rounded-full bg-zinc-900 text-white shadow focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                  // Pointer events fall through to the cutout (so it can be dragged by its number), except on the remove button.
+                  className="pointer-events-none absolute z-[8]"
                   style={{ left: ct.x, top: ct.y, transform: `${inv} translate(-50%, -50%)`, transformOrigin: "0 0" }}
                 >
-                  <X className="h-3.5 w-3.5" aria-hidden />
-                </button>
+                  <span
+                    aria-hidden
+                    className="pointer-events-none grid h-6 min-w-6 place-items-center rounded-full bg-zinc-900 px-1.5 text-[11.5px] font-bold tabular-nums text-white shadow ring-2 ring-white/80"
+                  >
+                    {i + 1}
+                  </span>
+                  <button
+                    data-ui
+                    type="button"
+                    onPointerEnter={() => setHoverCut(i)}
+                    onPointerLeave={() => setHoverCut((h) => (h === i ? null : h))}
+                    aria-label={`Remove cutout ${i + 1}`}
+                    title={`Remove cutout ${i + 1}`}
+                    onClick={() => {
+                      ed.act({ type: "removeCutout", id: wall.id, index: i });
+                      setHoverCut(null);
+                    }}
+                    className={`absolute -right-2 -top-2 grid h-[18px] w-[18px] place-items-center rounded-full bg-white text-zinc-900 shadow ring-1 ring-black/15 transition-opacity hover:bg-red-600 hover:text-white focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${
+                      shown ? "pointer-events-auto opacity-100" : "opacity-0"
+                    }`}
+                  >
+                    <X className="h-3 w-3" aria-hidden strokeWidth={3} />
+                  </button>
+                </div>
               );
             })}
 

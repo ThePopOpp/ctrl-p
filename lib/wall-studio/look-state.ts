@@ -20,7 +20,7 @@ import {
   MAX_WALLS,
   quoteWall,
   uid,
-  wallDims,
+  coveredDims,
   wallSqft,
   type EditorDoc,
   type SceneRef,
@@ -201,7 +201,7 @@ export function docToEnvelope(doc: EditorDoc, rules?: PricingRules): LookEnvelop
     adjust: w.adjust,
   }));
   const summary = doc.walls.map((w) => {
-    const d = wallDims(w);
+    const d = coveredDims(w);
     const sqft = rules ? quoteWall(w, null, rules).sqft : wallSqft(w);
     return { name: w.name, w: d.w, h: d.h, sqft };
   });
