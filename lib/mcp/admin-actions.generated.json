@@ -3070,7 +3070,7 @@
         "PATCH": {
           "risk": "write",
           "reason": "changes data",
-          "note": "PATCH: update a design ({target:'product'}) or a pricing rule ({target:'rule'})."
+          "note": "PATCH: update a design ({target:'product'}) or a pricing rule ({target:'rule'}). Office staff may edit a design's name, look and active flag; prices (per-sq-ft rates and pricing rules) are FINANCE_ROLES only."
         }
       },
       "body_fields": [
