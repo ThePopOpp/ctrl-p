@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CalendarClock, Download, Pencil, Plus, Power, RefreshCw, Tag, Trash2 } from "lucide-react";
+import { CalendarClock, CalendarOff, CheckCircle2, Copy, Download, Hash, Pencil, Plus, Power, RefreshCw, Tag, Trash2, TrendingUp } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 
 import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
@@ -22,11 +22,11 @@ import {
   type CollectionDate,
   type CollectionFilter,
   type CollectionMessage,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { DetailList, IconTile } from "@/components/admin/collection/kit";
 import { exportCsv, runEach, withinDays } from "@/components/admin/orders/collection-helpers";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
@@ -195,6 +195,12 @@ function stateOf(coupon: Coupon): CouponState {
   if (isExhausted(coupon)) return "exhausted";
   return coupon.active ? "active" : "inactive";
 }
+/** Coupons run to the end of the chosen day (like the editor's expiry date). */
+function endOfLocalDay(iso: string) {
+  const day = new Date(iso);
+  day.setHours(23, 59, 59, 0);
+  return day.toISOString();
+}
 const discountText = (coupon: Coupon) => (coupon.discount_type === "percentage" ? `${coupon.discount_value}% off` : `${money.format(Number(coupon.discount_value))} off`);
 
 function StateBadge({ state }: { state: CouponState }) {
@@ -300,7 +306,14 @@ export function AdminCoupons() {
     setMessage(await setActive([coupon], !coupon.active));
   }
 
-  const activeCoupons = coupons.filter((c) => c.active);
+  // One field for many coupons (expiry, max uses): the PATCH route takes one coupon per call.
+  const patchCoupons = async (targets: CouponRow[], patch: Partial<Coupon>, verb: string) => {
+    try {
+      return await runEach(targets, (coupon) => apiFetch("/api/admin/coupons", { method: "PATCH", body: JSON.stringify({ id: coupon.id, ...patch }) }), { verb, noun: ["coupon", "coupons"], label: (coupon) => coupon.code });
+    } finally {
+      await data.reload();
+    }
+  };
 
   const columns: CollectionColumn<CouponRow>[] = [
     {
@@ -406,6 +419,14 @@ export function AdminCoupons() {
     { id: "created", label: "Created", get: (coupon) => coupon.created_at },
   ];
 
+  const stats: CollectionStat<CouponRow>[] = [
+    { id: "active", label: "Active", icon: CheckCircle2, tone: "good", filter: "state-active", value: (shown) => shown.filter((c) => c.state === "active").length, hint: (_shown, all) => `${all.length} coupons in all` },
+    { id: "expiring", label: "Expiring in 30 days", icon: CalendarClock, tone: "warn", filter: "expiring", value: (shown) => shown.filter((c) => !isExpired(c) && withinDays(c.expires_at, 30)).length },
+    { id: "expired", label: "Expired", icon: CalendarOff, tone: "bad", filter: "state-expired", value: (shown) => shown.filter((c) => c.state === "expired").length },
+    { id: "used-up", label: "Used up", icon: Hash, filter: "state-exhausted", value: (shown) => shown.filter((c) => c.state === "exhausted").length, hint: () => "Reached max uses" },
+    { id: "uses", label: "Total uses", icon: TrendingUp, value: (shown) => shown.reduce((sum, c) => sum + (c.uses_count || 0), 0), hint: (shown) => `${shown.filter((c) => !c.uses_count).length} never used` },
+  ];
+
   const actions: CollectionAction<CouponRow>[] = [
     { label: "Edit", icon: Pencil, single: true, run: (targets) => openEditor(targets[0]) },
     {
@@ -416,6 +437,41 @@ export function AdminCoupons() {
         { value: "inactive", label: "Deactivate" },
       ],
       pick: (targets, value) => setActive(targets, value === "active"),
+    },
+    {
+      label: "Set expiry",
+      icon: CalendarClock,
+      when: { submit: "Set expiry", mode: "date", future: true, onSubmit: (targets, iso) => patchCoupons(targets, { expires_at: endOfLocalDay(iso) }, "Set expiry on") },
+    },
+    {
+      label: "Max uses",
+      icon: Hash,
+      more: true,
+      input: {
+        placeholder: "Blank = unlimited",
+        submit: "Set max uses",
+        type: "number",
+        min: 0,
+        step: 1,
+        validate: (value) => (!value.trim() || (Number.isInteger(Number(value)) && Number(value) > 0) ? null : "A whole number above zero, or blank for unlimited."),
+        onSubmit: (targets, value) => patchCoupons(targets, { max_uses: value.trim() ? Number(value) : null }, value.trim() ? `Set max uses to ${value} on` : "Removed the use limit on"),
+      },
+    },
+    {
+      label: "Never expire",
+      icon: CalendarOff,
+      more: true,
+      show: (targets) => targets.some((c) => c.expires_at),
+      run: (targets) => patchCoupons(targets.filter((c) => c.expires_at), { expires_at: null }, "Removed the expiry on"),
+    },
+    {
+      label: "Copy codes",
+      icon: Copy,
+      more: true,
+      run: async (targets) => {
+        await navigator.clipboard.writeText(targets.map((c) => c.code).join(", "));
+        return `Copied ${targets.length} code${targets.length === 1 ? "" : "s"}.`;
+      },
     },
     {
       label: "Export CSV",
@@ -477,16 +533,6 @@ export function AdminCoupons() {
                 </div>
               </div>
 
-              <StatCards
-                pageKey="coupons"
-                className="mb-4"
-                gridClassName="md:grid-cols-3"
-                items={[
-                  { label: "Total coupons", value: coupons.length, loading: data.loading && !coupons.length },
-                  { label: "Active", value: activeCoupons.length, loading: data.loading && !coupons.length },
-                  { label: "Total uses", value: coupons.reduce((s, c) => s + (c.uses_count || 0), 0), loading: data.loading && !coupons.length },
-                ]}
-              />
 
               <CollectionView<CouponRow>
                 {...data.collection}
@@ -501,6 +547,7 @@ export function AdminCoupons() {
                 defaultSort={{ id: "created", dir: "desc" }}
                 searchText={(coupon) => [coupon.code, coupon.description, coupon.discount_type, coupon.state].filter(Boolean).join(" ")}
                 filters={filters}
+                stats={stats}
                 boards={boards}
                 dates={dates}
                 actions={actions}

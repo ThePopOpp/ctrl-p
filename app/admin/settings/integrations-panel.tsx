@@ -61,10 +61,17 @@ function ConnectionPanel({ provider, service, state, readOnly, onChanged }: { pr
   const ready = serviceConfigured(service, state.keys);
   const name = provider === "google" ? "Google" : "Microsoft";
 
-  const connect = () =>
+  // Google Business Profile (review sync and replies) is optional extra access. Google keeps
+  // earlier grants (include_granted_scopes), so a plain reconnect doesn't drop it.
+  const reviewsAccess = provider === "google" && Boolean(connection?.scopes?.includes("https://www.googleapis.com/auth/business.manage"));
+  const connect = (extras: string[] = []) =>
     start(async () => {
       try {
-        const res = await adminFetch(`/api/admin/integrations/oauth/${provider}/start`, { method: "POST" });
+        const res = await adminFetch(`/api/admin/integrations/oauth/${provider}/start`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ extras }),
+        });
         const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
         if (!res.ok || !body.url) return setMsg({ error: body.error || "Couldn't start connecting." });
         window.location.href = body.url;
@@ -115,9 +122,14 @@ function ConnectionPanel({ provider, service, state, readOnly, onChanged }: { pr
 
       {!readOnly && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" disabled={pending || !ready || state.encryption !== "ok" || !state.tableReady} onClick={connect}>
+          <Button size="sm" disabled={pending || !ready || state.encryption !== "ok" || !state.tableReady} onClick={() => connect()}>
             <Link2 className="mr-1.5 h-3.5 w-3.5" /> {connection ? `Reconnect ${name}` : `Connect ${name}`}
           </Button>
+          {provider === "google" && (
+            <Button size="sm" variant="outline" disabled={pending || !ready || state.encryption !== "ok" || !state.tableReady} onClick={() => connect(["reviews"])} title="Also allow reading and replying to Google Business Profile reviews">
+              {reviewsAccess ? "Reviews access on · reconnect" : "Connect with reviews access"}
+            </Button>
+          )}
           {connection && (confirm ? (
             <>
               <Button size="sm" variant="destructive" disabled={pending} onClick={disconnect}>Disconnect</Button>

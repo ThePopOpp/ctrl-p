@@ -4,24 +4,44 @@
 // and offered as examples in the designer. Edit details, colors, sample words
 // and logos here; scripts/plan-showcase.mjs and the product editor's Showcase
 // card decide which product shows which brand.
+//
+// Built on CollectionView: list, table, cards (logo-forward, the default),
+// board (status, industry, accent), calendar (updated / created) and a map of
+// brand addresses, with stats, filters and bulk Activate / Hide.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ImageUp, Loader2, Phone, RefreshCw, Globe, X } from "lucide-react";
+import { Download, Droplet, Eye, EyeOff, Globe, ImageIcon, ImageUp, Layers, Loader2, MapPin, Palette, Pencil, Phone, RefreshCw, ShoppingBag, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
+import {
+  CollectionView,
+  errorText,
+  type CollectionAction,
+  type CollectionBoard,
+  type CollectionColumn,
+  type CollectionDate,
+  type CollectionFilter,
+  type CollectionMessage,
+  type CollectionStat,
+} from "@/components/admin/collection/collection-view";
+import { DetailList, muted } from "@/components/admin/collection/kit";
+import { exportCsv, runEach } from "@/components/admin/orders/collection-helpers";
 
 import { ChipPicker } from "./chip-picker";
 import { designFetch, KIND_NAMES, loadDesignLibrary, readFileAsDataUrl, type AdminBrand, type DesignLibrary } from "./design-api";
 
 const SWATCHES = ["primary", "secondary", "accent", "ink", "paper"] as const;
+const NOUN: [string, string] = ["brand kit", "brand kits"];
+const NO_INDUSTRY = "__none";
+
+type BrandRow = AdminBrand & { uses: number };
 
 type Draft = {
   name: string;
@@ -78,6 +98,25 @@ const fromDraft = (d: Draft) => ({
   active: d.active,
 });
 
+// ─── Small pieces ─────────────────────────────────────────────────────────────
+
+const logoOf = (b: AdminBrand) => b.logo_url || b.logo_dark_url || null;
+const isLime = (b: AdminBrand) => b.accent_family === "lime";
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** Filter ids go in the URL (comma-separated), so keep them to letters, digits and dashes. */
+const slugify = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+/** The tile behind a logo: the brand's paper color, or dark when only the dark-background logo exists. */
+function logoBackground(b: AdminBrand) {
+  if (!b.logo_url && b.logo_dark_url) return b.palette?.ink || "#18181b";
+  return b.palette?.paper || "#ffffff";
+}
+
+function formatDate(value: string | null | undefined) {
+  if (!value) return null;
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(value));
+}
+
 function Field({ label, hint, children, className }: { label: string; hint?: string; children: React.ReactNode; className?: string }) {
   return (
     <label className={cn("block space-y-1.5", className)}>
@@ -85,6 +124,58 @@ function Field({ label, hint, children, className }: { label: string; hint?: str
       {children}
       {hint && <span className="block text-[11px] text-muted-foreground">{hint}</span>}
     </label>
+  );
+}
+
+function Swatches({ brand, size = "h-4 w-4" }: { brand: AdminBrand; size?: string }) {
+  const colors = SWATCHES.filter((k) => brand.palette?.[k]);
+  if (!colors.length) return muted("No colors");
+  return (
+    <span className="inline-flex gap-1">
+      {colors.map((k) => <span key={k} title={`${k} ${brand.palette?.[k]}`} className={cn("shrink-0 rounded-full border", size)} style={{ background: brand.palette?.[k] }} />)}
+    </span>
+  );
+}
+
+/** Small logo tile for list rows, the board and the preview header. */
+function BrandThumb({ brand }: { brand: AdminBrand }) {
+  const logo = logoOf(brand);
+  return (
+    <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-lg border p-1" style={{ background: logoBackground(brand) }}>
+      {logo ? (
+        <img src={logo} alt="" className="max-h-full max-w-full object-contain" loading="lazy" />
+      ) : (
+        <span className="text-sm font-semibold" style={{ color: brand.palette?.ink || brand.palette?.primary || "#111" }}>{brand.name.slice(0, 1).toUpperCase()}</span>
+      )}
+    </span>
+  );
+}
+
+/** Big logo across the top of a card, with the palette as a strip along the bottom. */
+function BrandCardMedia({ brand }: { brand: AdminBrand }) {
+  const logo = logoOf(brand);
+  const colors = SWATCHES.filter((k) => brand.palette?.[k]);
+  return (
+    <div className={cn("relative grid h-full w-full place-items-center p-6", !brand.active && "opacity-60")} style={{ background: logoBackground(brand) }}>
+      {logo ? (
+        <img src={logo} alt={`${brand.name} logo`} className="max-h-full max-w-[80%] object-contain" loading="lazy" />
+      ) : (
+        <span className="px-2 text-center text-xl font-semibold" style={{ color: brand.palette?.ink || brand.palette?.primary || "#111" }}>{brand.name}</span>
+      )}
+      {colors.length > 0 && (
+        <div className="absolute inset-x-0 bottom-0 flex h-2">
+          {colors.map((k) => <span key={k} className="flex-1" style={{ background: brand.palette?.[k] }} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StatusBadge({ brand }: { brand: AdminBrand }) {
+  return brand.active ? (
+    <Badge className="border border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">Active</Badge>
+  ) : (
+    <Badge variant="secondary">Hidden</Badge>
   );
 }
 
@@ -106,50 +197,71 @@ function LogoSlot({ label, url, dark, busy, onPick, onClear }: { label: string; 
   );
 }
 
+// ─── The page ─────────────────────────────────────────────────────────────────
+
 export function BrandKits() {
   const [lib, setLib] = useState<DesignLibrary | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<AdminBrand | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [logoBusy, setLogoBusy] = useState<"light" | "dark" | null>(null);
+  /** A message for the collection's bar (e.g. after Hide / Activate in the preview). */
+  const [notice, setNotice] = useState<CollectionMessage | null>(null);
 
   const reload = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
       setLib(await loadDesignLibrary());
+      setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't load brand kits.");
+      setError(errorText(e) || "Couldn't load brand kits.");
     } finally {
       setLoading(false);
     }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
 
+  const rows: BrandRow[] = useMemo(() => (lib?.brands ?? []).map((b) => ({ ...b, uses: lib?.usage.brands[b.id] ?? 0 })), [lib]);
+  const editing = editingId ? rows.find((b) => b.id === editingId) ?? null : null;
+
+  const styleNames = useMemo(() => new Map((lib?.styles ?? []).map((s) => [s.slug, s.name])), [lib]);
   const styleOptions = useMemo(() => (lib?.styles ?? []).filter((s) => !s.artwork_only).map((s) => ({ value: s.slug, label: s.name })), [lib]);
   const kindOptions = Object.entries(KIND_NAMES).filter(([k]) => k !== "art").map(([value, label]) => ({ value, label }));
 
-  const open = (b: AdminBrand) => { setEditing(b); setDraft(toDraft(b)); setMessage(null); };
+  /** Put a saved brand back in the list (keeps fields the route didn't send). */
+  const replaceBrand = useCallback((brand: AdminBrand) => {
+    setLib((l) => (l ? { ...l, brands: l.brands.map((b) => (b.id === brand.id ? { ...b, ...brand } : b)) } : l));
+  }, []);
+
+  const patchBrand = useCallback(
+    async (id: string, body: Record<string, unknown>) => {
+      const { brand } = await designFetch<{ brand: AdminBrand }>(`/api/admin/design/brands/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+      replaceBrand(brand);
+      return brand;
+    },
+    [replaceBrand],
+  );
+
+  const patchMany = (targets: BrandRow[], body: Record<string, unknown>, verb: string) =>
+    runEach(targets, (b) => patchBrand(b.id, body), { verb, noun: NOUN, label: (b) => b.name });
+
+  const openEditor = (b: AdminBrand) => { setEditingId(b.id); setDraft(toDraft(b)); setMessage(null); };
+  const closeEditor = () => { setEditingId(null); setDraft(null); };
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => (d ? { ...d, [key]: value } : d));
-  const replaceBrand = (brand: AdminBrand) => {
-    setLib((l) => (l ? { ...l, brands: l.brands.map((b) => (b.id === brand.id ? brand : b)) } : l));
-    setEditing(brand);
-  };
 
   const save = async () => {
     if (!editing || !draft) return;
     setSaving(true);
     setMessage(null);
     try {
-      const { brand } = await designFetch<{ brand: AdminBrand }>(`/api/admin/design/brands/${editing.id}`, { method: "PATCH", body: JSON.stringify(fromDraft(draft)) });
-      replaceBrand(brand);
+      const brand = await patchBrand(editing.id, fromDraft(draft));
       setDraft(toDraft(brand));
       setMessage({ tone: "ok", text: "Saved. New product photos and designer examples use these details." });
     } catch (e) {
-      setMessage({ tone: "error", text: e instanceof Error ? e.message : "Couldn't save." });
+      setMessage({ tone: "error", text: errorText(e) || "Couldn't save." });
     } finally {
       setSaving(false);
     }
@@ -165,13 +277,160 @@ export function BrandKits() {
       replaceBrand(brand);
       setMessage({ tone: "ok", text: file ? "Logo saved." : "Logo removed." });
     } catch (e) {
-      setMessage({ tone: "error", text: e instanceof Error ? e.message : "Couldn't save the logo." });
+      setMessage({ tone: "error", text: errorText(e) || "Couldn't save the logo." });
     } finally {
       setLogoBusy(null);
     }
   };
 
-  const brands = lib?.brands ?? [];
+  // ─── Collection setup ───────────────────────────────────────────────────────
+
+  const industries = useMemo(() => [...new Set(rows.map((b) => b.industry?.trim()).filter((v): v is string => Boolean(v)))].sort((a, b) => a.localeCompare(b)), [rows]);
+  const presentKinds = useMemo(() => Object.keys(KIND_NAMES).filter((k) => rows.some((b) => (b.kinds ?? []).includes(k))), [rows]);
+
+  const columns: CollectionColumn<BrandRow>[] = [
+    { id: "logo", label: "Logo", hideLabel: true, className: "w-12", cell: (b) => <BrandThumb brand={b} /> },
+    {
+      id: "name",
+      label: "Brand",
+      sort: (b) => b.name.toLowerCase(),
+      className: "min-w-[12rem]",
+      cell: (b) => (
+        <div className="min-w-0">
+          <div className="truncate font-medium">{b.name}</div>
+          <div className="truncate text-xs text-muted-foreground">{b.tagline || b.slug}</div>
+        </div>
+      ),
+    },
+    { id: "industry", label: "Industry", sort: (b) => b.industry?.toLowerCase(), cell: (b) => b.industry || muted("Not set") },
+    { id: "colors", label: "Colors", cell: (b) => <Swatches brand={b} /> },
+    { id: "products", label: "Products", sort: (b) => b.uses, className: "text-right tabular-nums", cell: (b) => b.uses },
+    {
+      id: "kinds",
+      label: "Suits",
+      sort: (b) => (b.kinds ?? []).length,
+      cell: (b) => <span className="line-clamp-1 text-xs text-muted-foreground">{(b.kinds ?? []).map((k) => KIND_NAMES[k] ?? k).join(", ") || "—"}</span>,
+    },
+    { id: "phone", label: "Phone", sort: (b) => b.phone, className: "whitespace-nowrap", cell: (b) => b.phone || muted("—") },
+    { id: "website", label: "Website", sort: (b) => b.website, cell: (b) => b.website || muted("—") },
+    { id: "address", label: "Address", sort: (b) => b.address, cell: (b) => <span className="line-clamp-1 text-xs text-muted-foreground">{b.address || "—"}</span> },
+    { id: "lime", label: "Accent", sort: (b) => (isLime(b) ? 0 : 1), cell: (b) => (isLime(b) ? <Badge variant="outline">Lime</Badge> : muted("—")) },
+    { id: "status", label: "Status", sort: (b) => (b.active ? 0 : 1), cell: (b) => <StatusBadge brand={b} /> },
+    { id: "updated", label: "Updated", sort: (b) => b.updated_at, className: "whitespace-nowrap text-muted-foreground", cell: (b) => formatDate(b.updated_at) ?? "—" },
+  ];
+
+  const filters: CollectionFilter<BrandRow>[] = [
+    { id: "active", label: "Active", group: "Status", test: (b) => b.active },
+    { id: "hidden", label: "Hidden", group: "Status", test: (b) => !b.active },
+    { id: "has-logo", label: "Has logo", group: "Logo", icon: ImageIcon, test: (b) => Boolean(logoOf(b)) },
+    { id: "no-logo", label: "No logo", group: "Logo", test: (b) => !logoOf(b) },
+    { id: "used", label: "On products", group: "Products", icon: ShoppingBag, test: (b) => b.uses > 0 },
+    { id: "unused", label: "Not on any product", group: "Products", test: (b) => b.uses === 0 },
+    { id: "lime", label: "Lime accent", icon: Droplet, test: isLime },
+    { id: "has-address", label: "Has address", icon: MapPin, test: (b) => Boolean(b.address) },
+    ...industries.map((industry) => ({ id: `industry-${slugify(industry)}`, label: industry, group: "Industry", test: (b: BrandRow) => b.industry?.trim() === industry })),
+    ...presentKinds.map((kind) => ({ id: `kind-${kind}`, label: KIND_NAMES[kind] ?? kind, group: "Suits", test: (b: BrandRow) => (b.kinds ?? []).includes(kind) })),
+  ];
+
+  const stats: CollectionStat<BrandRow>[] = [
+    { id: "total", label: "Brand kits", icon: Layers, value: (shown) => shown.length, hint: (shown, all) => (shown.length === all.length ? "All brands" : `of ${all.length}`) },
+    { id: "active", label: "Active", icon: Eye, tone: "good", filter: "active", value: (shown) => shown.filter((b) => b.active).length, hint: (shown) => `${shown.filter((b) => !b.active).length} hidden` },
+    { id: "logo", label: "With logo", icon: ImageIcon, filter: "has-logo", value: (shown) => shown.filter((b) => logoOf(b)).length, hint: (shown) => `${shown.filter((b) => !logoOf(b)).length} missing` },
+    { id: "products", label: "Products showcased", icon: ShoppingBag, value: (shown) => shown.reduce((sum, b) => sum + b.uses, 0), hint: (shown) => `on ${plural(shown.filter((b) => b.uses > 0).length, "brand")}` },
+    { id: "lime", label: "Lime accent", icon: Droplet, filter: "lime", value: (shown) => shown.filter(isLime).length, hint: () => "never side by side" },
+    { id: "unused", label: "Not on a product", icon: Palette, tone: "warn", filter: "unused", value: (shown) => shown.filter((b) => b.uses === 0).length, hint: () => "no showcase photos yet" },
+  ];
+
+  const boards: CollectionBoard<BrandRow>[] = [
+    {
+      id: "status",
+      label: "Status",
+      lanes: [
+        { id: "active", label: "Active", tone: "text-emerald-700 dark:text-emerald-300" },
+        { id: "hidden", label: "Hidden", tone: "text-muted-foreground" },
+      ],
+      lane: (b) => (b.active ? "active" : "hidden"),
+      onMove: (targets, lane) => patchMany(targets, { active: lane === "active" }, lane === "active" ? "Activated" : "Hid"),
+    },
+    {
+      id: "industry",
+      label: "Industry",
+      lanes: [...industries.map((industry) => ({ id: industry, label: industry })), { id: NO_INDUSTRY, label: "No industry" }],
+      lane: (b) => b.industry?.trim() || NO_INDUSTRY,
+      onMove: (targets, lane) => patchMany(targets, { industry: lane === NO_INDUSTRY ? null : lane }, "Moved"),
+    },
+    {
+      id: "accent",
+      label: "Accent family",
+      lanes: [
+        { id: "lime", label: "Lime accent", tone: "text-lime-700 dark:text-lime-300" },
+        { id: "other", label: "Other colors" },
+      ],
+      lane: (b) => (isLime(b) ? "lime" : "other"),
+      onMove: (targets, lane) => patchMany(targets, { accent_family: lane === "lime" ? "lime" : null }, "Updated"),
+    },
+  ];
+
+  const dates: CollectionDate<BrandRow>[] = [
+    { id: "updated", label: "Updated", get: (b) => b.updated_at ?? null },
+    { id: "created", label: "Created", get: (b) => b.created_at ?? null },
+  ];
+
+  const actions: CollectionAction<BrandRow>[] = [
+    { label: "Edit", icon: Pencil, single: true, run: (targets) => openEditor(targets[0]) },
+    { label: "Activate", icon: Eye, show: (targets) => targets.some((b) => !b.active), run: (targets) => patchMany(targets.filter((b) => !b.active), { active: true }, "Activated") },
+    {
+      label: "Hide",
+      icon: EyeOff,
+      show: (targets) => targets.some((b) => b.active),
+      confirm: {
+        title: (targets) => (targets.length === 1 ? `Hide ${targets[0].name}?` : `Hide ${targets.length} brand kits?`),
+        description: "Hidden brands aren't offered as designer examples or picked by the planner. Product photos already made stay as they are.",
+        confirmLabel: "Hide",
+      },
+      run: (targets) => patchMany(targets.filter((b) => b.active), { active: false }, "Hid"),
+    },
+    {
+      label: "Lime accent",
+      icon: Droplet,
+      more: true,
+      options: [
+        { value: "lime", label: "Mark as lime accent" },
+        { value: "none", label: "Not lime" },
+      ],
+      pick: (targets, value) => patchMany(targets, { accent_family: value === "lime" ? "lime" : null }, "Updated"),
+    },
+    {
+      label: "Export CSV",
+      icon: Download,
+      more: true,
+      run: (targets) =>
+        exportCsv(
+          "brand-kits",
+          targets,
+          [
+            ["name", (b) => b.name],
+            ["slug", (b) => b.slug],
+            ["industry", (b) => b.industry],
+            ["tagline", (b) => b.tagline],
+            ["phone", (b) => b.phone],
+            ["website", (b) => b.website],
+            ["address", (b) => b.address],
+            ["primary", (b) => b.palette?.primary],
+            ["secondary", (b) => b.palette?.secondary],
+            ["accent", (b) => b.palette?.accent],
+            ["accent_family", (b) => b.accent_family],
+            ["kinds", (b) => (b.kinds ?? []).join(" ")],
+            ["styles", (b) => (b.styles ?? []).join(" ")],
+            ["products", (b) => b.uses],
+            ["active", (b) => b.active],
+            ["updated_at", (b) => b.updated_at],
+          ],
+          NOUN,
+        ),
+    },
+  ];
+
   const sampleKinds = draft ? ["default", ...draft.kinds] : [];
 
   return (
@@ -188,54 +447,82 @@ export function BrandKits() {
         </Button>
       </div>
 
-      {error && <Card className="mb-4 border-red-500/30"><CardContent className="p-4 text-sm text-red-600 dark:text-red-300">{error}</CardContent></Card>}
-      {!lib && loading && <div className="text-sm text-muted-foreground">Loading brand kits…</div>}
+      <CollectionView<BrandRow>
+        items={rows}
+        loading={loading}
+        error={error}
+        onRetry={() => void reload()}
+        storageKey="admin-design-brands"
+        noun={NOUN}
+        getId={(b) => b.id}
+        title={(b) => b.name}
+        subtitle={(b) => b.industry || b.tagline || b.slug}
+        media={(b) => <BrandThumb brand={b} />}
+        cardMedia={(b) => <BrandCardMedia brand={b} />}
+        badge={(b) => (
+          <>
+            {!b.active && <Badge variant="secondary">Hidden</Badge>}
+            {isLime(b) && <Badge variant="outline">Lime</Badge>}
+          </>
+        )}
+        meta={(b) => (
+          <span className="flex items-center justify-between gap-2">
+            <Swatches brand={b} size="h-3.5 w-3.5" />
+            <span className="inline-flex items-center gap-1 whitespace-nowrap"><ShoppingBag className="h-3 w-3" />{plural(b.uses, "product")}</span>
+          </span>
+        )}
+        searchText={(b) =>
+          [b.name, b.slug, b.tagline, b.industry, b.description, b.phone, b.website, b.address, b.palette?.describe, ...(b.kinds ?? []).map((k) => KIND_NAMES[k] ?? k), ...(b.styles ?? []).map((s) => styleNames.get(s) ?? s)]
+            .filter(Boolean)
+            .join(" ")
+        }
+        columns={columns}
+        sorts={[
+          { id: "order", label: "Planner order", get: (b) => b.sort ?? Number.MAX_SAFE_INTEGER },
+          { id: "created", label: "Created", get: (b) => b.created_at },
+        ]}
+        defaultSort={{ id: "order", dir: "asc" }}
+        filters={filters}
+        stats={stats}
+        boards={boards}
+        dates={dates}
+        map={{
+          getLocation: (b) => (b.address ? { address: b.address } : null),
+          color: (b) => (!b.active ? "#64748b" : /^#[0-9a-f]{6}$/i.test(b.palette?.primary ?? "") ? b.palette?.primary : undefined),
+        }}
+        actions={actions}
+        message={notice}
+        defaultView="cards"
+        empty="No brand kits yet."
+        preview={(b) => <BrandPreview brand={b} styleNames={styleNames} />}
+        previewActions={(b, close) => (
+          <>
+            <Button
+              variant="outline"
+              onClick={async () => {
+                try {
+                  await patchBrand(b.id, { active: !b.active });
+                  setNotice({ text: b.active ? `${b.name} is hidden.` : `${b.name} is active.` });
+                } catch (e) {
+                  setNotice({ text: errorText(e), error: true });
+                }
+              }}
+            >
+              {b.active ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              {b.active ? "Hide" : "Activate"}
+            </Button>
+            <Button onClick={() => { close(); openEditor(b); }}><Pencil className="h-4 w-4" />Edit</Button>
+          </>
+        )}
+      />
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {brands.map((b) => {
-          const uses = lib?.usage.brands[b.id] ?? 0;
-          return (
-            <button key={b.id} type="button" onClick={() => open(b)} className="group text-left">
-              <Card className={cn("h-full overflow-hidden transition-shadow group-hover:shadow-md", !b.active && "opacity-60")}>
-                <div className="grid h-28 place-items-center overflow-hidden border-b p-4" style={{ background: b.palette?.paper || "#fff" }}>
-                  {b.logo_url || b.logo_dark_url ? (
-                    <img src={(b.logo_url || b.logo_dark_url)!} alt={`${b.name} logo`} className="max-h-20 max-w-[80%] object-contain" />
-                  ) : (
-                    <span className="text-lg font-semibold" style={{ color: b.palette?.ink || b.palette?.primary || "#111" }}>{b.name}</span>
-                  )}
-                </div>
-                <CardContent className="space-y-2 p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="truncate font-semibold">{b.name}</div>
-                      <div className="truncate text-xs text-muted-foreground">{b.industry || b.tagline || "—"}</div>
-                    </div>
-                    <div className="flex shrink-0 gap-1">
-                      {!b.active && <Badge variant="secondary">Hidden</Badge>}
-                      <Badge variant="outline">{uses} product{uses === 1 ? "" : "s"}</Badge>
-                    </div>
-                  </div>
-                  <div className="flex gap-1">
-                    {SWATCHES.map((k) => b.palette?.[k] && <span key={k} title={`${k} ${b.palette[k]}`} className="h-5 w-5 rounded-full border" style={{ background: b.palette[k] }} />)}
-                  </div>
-                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    {b.phone && <span className="inline-flex items-center gap-1"><Phone className="h-3 w-3" />{b.phone}</span>}
-                    {b.website && <span className="inline-flex items-center gap-1"><Globe className="h-3 w-3" />{b.website}</span>}
-                  </div>
-                </CardContent>
-              </Card>
-            </button>
-          );
-        })}
-      </div>
-
-      <Sheet open={!!editing} onOpenChange={(o) => { if (!o) { setEditing(null); setDraft(null); } }}>
+      <Sheet open={!!editing} onOpenChange={(o) => { if (!o) closeEditor(); }}>
         <SheetContent className="overflow-y-auto sm:max-w-[640px]">
           {editing && draft && (
             <>
               <SheetHeader>
                 <SheetTitle>{editing.name}</SheetTitle>
-                <SheetDescription>Shown on {lib?.usage.brands[editing.id] ?? 0} product photos. Changes apply to photos generated after you save.</SheetDescription>
+                <SheetDescription>Shown on {plural(editing.uses, "product photo")}. Changes apply to photos generated after you save.</SheetDescription>
               </SheetHeader>
 
               <div className="mt-5 space-y-6 pb-24">
@@ -317,7 +604,7 @@ export function BrandKits() {
               <div className="sticky bottom-0 -mx-6 flex items-center justify-between gap-3 border-t bg-background px-6 py-3">
                 <span className={cn("text-xs", message?.tone === "error" ? "text-red-600 dark:text-red-300" : "text-muted-foreground")} role="status">{message?.text}</span>
                 <div className="flex shrink-0 gap-2">
-                  <Button variant="outline" onClick={() => { setEditing(null); setDraft(null); }}>Close</Button>
+                  <Button variant="outline" onClick={closeEditor}>Close</Button>
                   <Button onClick={() => void save()} disabled={saving}>{saving && <Loader2 className="h-4 w-4 animate-spin" />}Save</Button>
                 </div>
               </div>
@@ -326,5 +613,71 @@ export function BrandKits() {
         </SheetContent>
       </Sheet>
     </AdminShell>
+  );
+}
+
+/** What the side sheet shows when a brand is clicked (Edit opens the full editor). */
+function BrandPreview({ brand, styleNames }: { brand: BrandRow; styleNames: Map<string, string> }) {
+  const samples = Object.entries(brand.samples ?? {}).filter(([, s]) => s?.headline);
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="grid h-28 place-items-center overflow-hidden rounded-xl border bg-white p-3">
+          {brand.logo_url ? <img src={brand.logo_url} alt={`${brand.name} logo`} className="max-h-20 max-w-full object-contain" /> : <span className="text-xs text-zinc-500">No light logo</span>}
+        </div>
+        <div className="grid h-28 place-items-center overflow-hidden rounded-xl border bg-zinc-900 p-3">
+          {brand.logo_dark_url ? <img src={brand.logo_dark_url} alt={`${brand.name} logo for dark backgrounds`} className="max-h-20 max-w-full object-contain" /> : <span className="text-xs text-zinc-400">No dark logo</span>}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-3">
+        {SWATCHES.filter((k) => brand.palette?.[k]).map((k) => (
+          <div key={k} className="flex items-center gap-1.5 text-xs">
+            <span className="h-6 w-6 rounded-full border" style={{ background: brand.palette?.[k] }} />
+            <span>
+              <span className="block capitalize text-muted-foreground">{k}</span>
+              <span className="tabular-nums">{brand.palette?.[k]}</span>
+            </span>
+          </div>
+        ))}
+      </div>
+
+      <DetailList
+        rows={[
+          ["Status", <StatusBadge key="s" brand={brand} />],
+          ["Products", plural(brand.uses, "product photo")],
+          ["Industry", brand.industry],
+          ["Tagline", brand.tagline],
+          ["Phone", brand.phone ? <span className="inline-flex items-center gap-1"><Phone className="h-3 w-3" />{brand.phone}</span> : null],
+          ["Website", brand.website ? <span className="inline-flex items-center gap-1"><Globe className="h-3 w-3" />{brand.website}</span> : null],
+          ["Address", brand.address],
+          ["About", brand.description],
+          ["Colors in words", brand.palette?.describe],
+          ["Fonts", [brand.fonts?.display, brand.fonts?.body].filter(Boolean).join(" / ") || null],
+          ["Accent", isLime(brand) ? "Lime" : null],
+          ["Suits", (brand.kinds ?? []).map((k) => KIND_NAMES[k] ?? k).join(", ") || null],
+          ["Styles", (brand.styles ?? []).map((s) => styleNames.get(s) ?? s).join(", ") || null],
+          ["Updated", formatDate(brand.updated_at)],
+          ["Created", formatDate(brand.created_at)],
+        ]}
+      />
+
+      {samples.length > 0 && (
+        <div className="space-y-2">
+          <div className="text-sm font-semibold">Sample words</div>
+          <ul className="divide-y rounded-xl border text-sm">
+            {samples.map(([k, s]) => (
+              <li key={k} className="grid grid-cols-[7rem_1fr] gap-2 px-3 py-2">
+                <span className="text-muted-foreground">{k === "default" ? "Anything else" : KIND_NAMES[k] ?? k}</span>
+                <span>
+                  {s.headline}
+                  {s.sub && <span className="block text-xs text-muted-foreground">{s.sub}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }

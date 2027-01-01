@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
-import { buildAuthStart, exchangeCode, fetchAccount, readAuthState, redirectUri, siteOrigin } from "./oauth";
+import { buildAuthStart, exchangeCode, fetchAccount, GOOGLE_BUSINESS_SCOPE, hasGrantedScope, readAuthState, redirectUri, scopesFor, siteOrigin } from "./oauth";
 
 const KEY = randomBytes(32).toString("base64");
 const ORIGIN = "https://controlp.io";
@@ -62,5 +62,23 @@ describe("Connect Google / Microsoft", () => {
   it("uses the public site origin", () => {
     expect(siteOrigin({ PUBLIC_APP_URL: "https://controlp.io/" })).toBe("https://controlp.io");
     expect(siteOrigin({})).toBe("https://controlp.io");
+  });
+});
+
+describe("optional scopes (Google Business Profile reviews)", () => {
+  it("asks for business.manage only when reviews access is requested", () => {
+    expect(scopesFor("google")).not.toContain(GOOGLE_BUSINESS_SCOPE);
+    expect(scopesFor("google", ["reviews"])).toContain(GOOGLE_BUSINESS_SCOPE);
+    expect(scopesFor("google", ["reviews"])).toContain("https://www.googleapis.com/auth/calendar.events");
+    expect(scopesFor("google", ["nope"])).toEqual(scopesFor("google"));
+    expect(scopesFor("microsoft", ["reviews"])).toEqual(scopesFor("microsoft"));
+    const { url } = buildAuthStart("google", "fake-client", "user-1", { origin: ORIGIN, now: 0, encryptionKey: KEY, extras: ["reviews"] });
+    expect(new URL(url).searchParams.get("scope")).toContain(GOOGLE_BUSINESS_SCOPE);
+  });
+
+  it("reads a stored connection's granted scopes", () => {
+    expect(hasGrantedScope(["openid", GOOGLE_BUSINESS_SCOPE], GOOGLE_BUSINESS_SCOPE)).toBe(true);
+    expect(hasGrantedScope(["openid"], GOOGLE_BUSINESS_SCOPE)).toBe(false);
+    expect(hasGrantedScope(null, GOOGLE_BUSINESS_SCOPE)).toBe(false);
   });
 });

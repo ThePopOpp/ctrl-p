@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CircleDot, Download, ExternalLink, FileImage, FileText, Image as ImageIcon, Link2, Send, Sparkles, Upload } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleDot, Download, ExternalLink, FileImage, FileText, Hourglass, Image as ImageIcon, Link2, Send, ShoppingBag, Sparkles, Upload } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 
 import { getCurrentAdminProfile, loadAdminDashboardData, updateAdminArtworkReview, uploadAdminArtwork } from "@/lib/admin/admin-api";
@@ -23,11 +23,11 @@ import {
   type CollectionFilter,
   type CollectionMessage,
   type CollectionSort,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { DetailList } from "@/components/admin/collection/kit";
 import { bulkMessage, exportCsv, forEachRow } from "@/components/admin/production/csv";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 
 const reviewStatuses = ["waiting_for_file_review", "needs_changes", "proof_sent", "approved", "rejected", "in_production"];
 const draftStatuses = ["draft", "ready_for_review", "ordered", "in_production", "archived"];
@@ -233,17 +233,6 @@ export function AdminArtwork() {
                 <Button onClick={() => setUploadOpen(true)}><Upload className="h-4 w-4" /> Upload proof</Button>
               </div>
 
-              <StatCards
-                pageKey="artwork"
-                gridClassName="md:grid-cols-2 xl:grid-cols-5"
-                items={[
-                  { label: "Files", value: String(artworkFiles.length), hint: "Customer and admin uploads", loading: !data },
-                  { label: "Proofs", value: String(proofs.length), hint: "Approval documents", loading: !data },
-                  { label: "Needs review", value: String(artworkFiles.filter((item) => item.review_status === "waiting_for_file_review").length), hint: "Prepress queue", loading: !data },
-                  { label: "Design drafts", value: String(drafts.length), hint: "Online designer saves", loading: !data },
-                  { label: "Approved", value: String(artworkFiles.filter((item) => item.review_status === "approved").length + proofs.filter((item) => item.status === "approved").length), hint: "Ready for production", loading: !data },
-                ]}
-              />
 
               {/* Tab switcher */}
               <div className="mb-4 flex w-fit gap-1 rounded-lg border bg-muted/40 p-1">
@@ -443,12 +432,37 @@ function ArtworkCollection({
     [onSetStatus],
   );
 
+  const stats: CollectionStat<ArtworkRecord>[] = useMemo(
+    () => [
+      { id: "files", label: "Artwork files", icon: FileImage, filter: "kind-artwork", value: (shown) => shown.filter((r) => r.kind === "artwork").length, hint: () => "Customer and admin uploads" },
+      { id: "proofs", label: "Proofs", icon: FileText, filter: "kind-proof", value: (shown) => shown.filter((r) => r.kind === "proof").length, hint: () => "Approval documents" },
+      { id: "review", label: "Needs review", icon: Hourglass, tone: "warn", filter: "status-waiting_for_file_review", value: (shown) => shown.filter((r) => recordStatus(r) === "waiting_for_file_review").length, hint: () => "Prepress queue" },
+      { id: "changes", label: "Needs changes", icon: AlertTriangle, tone: "bad", filter: "status-needs_changes", value: (shown) => shown.filter((r) => recordStatus(r) === "needs_changes").length },
+      { id: "approved", label: "Approved", icon: CheckCircle2, tone: "good", filter: "status-approved", value: (shown) => shown.filter((r) => recordStatus(r) === "approved").length, hint: () => "Ready for production" },
+      { id: "low-dpi", label: "Under 300 DPI", icon: ImageIcon, filter: "low-dpi", value: (shown) => shown.filter((r) => r.kind === "artwork" && Boolean(r.artwork.dpi) && Number(r.artwork.dpi) < 300).length },
+    ],
+    [],
+  );
+
   const actions: CollectionAction<ArtworkRecord>[] = [
     {
       label: "Status",
       icon: CircleDot,
       options: reviewStatuses.map((status) => ({ value: status, label: human(status) })),
       pick: (rows, value) => onSetStatus(rows, value, `Set ${human(value).toLowerCase()} on`),
+    },
+    {
+      label: "Approve",
+      icon: CheckCircle2,
+      show: (rows) => rows.some((r) => recordStatus(r) !== "approved" && recordStatus(r) !== "in_production"),
+      run: (rows) => onSetStatus(rows.filter((r) => recordStatus(r) !== "approved" && recordStatus(r) !== "in_production"), "approved", "Approved"),
+    },
+    {
+      label: "Needs changes",
+      icon: AlertTriangle,
+      more: true,
+      show: (rows) => rows.some((r) => recordStatus(r) !== "needs_changes"),
+      run: (rows) => onSetStatus(rows.filter((r) => recordStatus(r) !== "needs_changes"), "needs_changes", "Asked for changes on"),
     },
     {
       label: "Open file",
@@ -525,6 +539,7 @@ function ArtworkCollection({
             .join(" ");
         }}
         filters={filters}
+        stats={stats}
         boards={boards}
         dates={dates}
         actions={actions}
@@ -644,6 +659,17 @@ function DraftsCollection({
     [knownStatuses],
   );
 
+  const stats: CollectionStat<DesignDraft>[] = useMemo(
+    () => [
+      { id: "drafts", label: "Design drafts", icon: Sparkles, value: (shown, all) => (shown.length === all.length ? all.length : `${shown.length} / ${all.length}`), hint: () => "Online designer saves" },
+      { id: "ready", label: "Ready for review", icon: Hourglass, tone: "warn", filter: "status-ready_for_review", value: (shown) => shown.filter((d) => (d.status || "draft") === "ready_for_review").length },
+      { id: "ordered", label: "Ordered", icon: ShoppingBag, tone: "good", filter: "has-order", value: (shown) => shown.filter((d) => Boolean(d.order_id)).length },
+      { id: "mockups", label: "With mockups", icon: ImageIcon, filter: "has-mockups", value: (shown) => shown.filter((d) => (mockupsByDraft[d.id]?.length ?? 0) > 0).length },
+      { id: "guest", label: "Guests", icon: Link2, filter: "guest", value: (shown) => shown.filter((d) => !d.user_id).length, hint: () => "No account yet" },
+    ],
+    [mockupsByDraft],
+  );
+
   const actions: CollectionAction<DesignDraft>[] = [
     {
       label: "Export CSV",
@@ -715,6 +741,7 @@ function DraftsCollection({
       defaultSort={{ id: "saved", dir: "desc" }}
       searchText={(d) => [d.title, d.notes, statusOf(d), customerOf(d)?.full_name, customerOf(d)?.email, productName(d), d.product_key, orderOf(d)?.order_number].filter(Boolean).join(" ")}
       filters={filters}
+      stats={stats}
       boards={boards}
       dates={dates}
       actions={actions}

@@ -2,6 +2,7 @@
 // Lazy imports of every dashboard route module the MCP connector may call in-process.
 
 export const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
+  "/api/admin/analytics": () => import("@/app/api/admin/analytics/route"),
   "/api/admin/artwork": () => import("@/app/api/admin/artwork/route"),
   "/api/admin/booking-templates": () => import("@/app/api/admin/booking-templates/route"),
   "/api/admin/bookings": () => import("@/app/api/admin/bookings/route"),
@@ -87,6 +88,8 @@ export const ROUTE_LOADERS: Record<string, () => Promise<unknown>> = {
   "/api/admin/reports": () => import("@/app/api/admin/reports/route"),
   "/api/admin/reports/saved": () => import("@/app/api/admin/reports/saved/route"),
   "/api/admin/reviews": () => import("@/app/api/admin/reviews/route"),
+  "/api/admin/reviews/reply": () => import("@/app/api/admin/reviews/reply/route"),
+  "/api/admin/reviews/sync": () => import("@/app/api/admin/reviews/sync/route"),
   "/api/admin/settings/audit": () => import("@/app/api/admin/settings/audit/route"),
   "/api/admin/shipping": () => import("@/app/api/admin/shipping/route"),
   "/api/admin/shipping/rates": () => import("@/app/api/admin/shipping/rates/route"),

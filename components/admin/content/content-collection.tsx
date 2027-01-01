@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
-import { Archive, BookOpen, CircleDot, Download, Facebook, ImageOff, ImagePlus, Instagram, Linkedin, Mail, Pencil, Pin, Send, Trash2, Video, type LucideIcon } from "lucide-react";
+import { Archive, BookOpen, CalendarClock, CircleDot, Download, Facebook, FileText, ImageOff, ImagePlus, Instagram, Layers, Linkedin, Mail, Pencil, Pin, Send, Trash2, Video, type LucideIcon } from "lucide-react";
 
 import {
   CollectionView,
@@ -11,6 +11,7 @@ import {
   type CollectionDate,
   type CollectionFilter,
   type CollectionMessage,
+  type CollectionStat,
   type CollectionViewId,
 } from "@/components/admin/collection/collection-view";
 import { DetailList, muted } from "@/components/admin/collection/kit";
@@ -148,6 +149,8 @@ export type ContentCollectionProps = {
   toolbar?: ReactNode;
   empty?: ReactNode;
   message?: CollectionMessage | null;
+  /** Replaces the default stat tiles (status counts, or type counts with `showType`). */
+  stats?: CollectionStat<ContentItem>[];
 };
 
 export function ContentCollection(p: ContentCollectionProps) {
@@ -157,7 +160,8 @@ export function ContentCollection(p: ContentCollectionProps) {
 
   const categories = useMemo(() => [...new Set(items.flatMap((i) => i.categories ?? []).map((c) => c.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [items]);
   const tags = useMemo(() => [...new Set(items.flatMap((i) => i.tags ?? []).map((c) => c.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [items]);
-  const types = useMemo(() => [...new Set(items.map((i) => i.content_type))], [items]);
+  // Every known type (so the type stat tiles always have a filter to toggle), then any unknown ones.
+  const types = useMemo(() => [...new Set([...(Object.keys(CONTENT_TYPE_META) as string[]), ...items.map((i) => i.content_type)])], [items]);
 
   const columns: CollectionColumn<ContentItem>[] = useMemo(
     () => [
@@ -233,6 +237,49 @@ export function ContentCollection(p: ContentCollectionProps) {
     ],
     [setStatus, showType],
   );
+
+  const stats: CollectionStat<ContentItem>[] = useMemo(() => {
+    const count = (rows: ContentItem[], test: (i: ContentItem) => boolean) => rows.filter(test).length;
+    const total: CollectionStat<ContentItem> = {
+      id: "total",
+      label: showType ? "All content" : `All ${many}`,
+      icon: showType ? Layers : FileText,
+      value: (shown) => shown.length,
+      hint: (shown, all) => (shown.length === all.length ? "Everything" : `Matching, of ${all.length}`),
+    };
+    if (showType) {
+      return [
+        total,
+        ...(Object.keys(CONTENT_TYPE_META) as ContentType[]).map((t) => ({
+          id: `type-${t}`,
+          label: CONTENT_TYPE_META[t].label,
+          icon: CONTENT_TYPE_META[t].icon,
+          filter: `type-${t}`,
+          value: (_shown: ContentItem[], all: ContentItem[]) => count(all, (i) => i.content_type === t),
+          hint: (_shown: ContentItem[], all: ContentItem[]) => `${count(all, (i) => i.content_type === t && i.status === "published")} published`,
+        })),
+      ];
+    }
+    const now = new Date().toISOString();
+    return [
+      total,
+      { id: "published", label: "Published", icon: Send, tone: "good", filter: "status-published", value: (_s, all) => count(all, (i) => i.status === "published"), hint: () => "Live now" },
+      { id: "draft", label: "Drafts", icon: BookOpen, filter: "status-draft", value: (_s, all) => count(all, (i) => i.status === "draft"), hint: () => "Not live yet" },
+      {
+        id: "scheduled",
+        label: "Scheduled",
+        icon: CalendarClock,
+        filter: "status-scheduled",
+        value: (_s, all) => count(all, (i) => i.status === "scheduled"),
+        hint: (_s, all) => {
+          const next = all.filter((i) => i.status === "scheduled" && i.published_at && i.published_at > now).map((i) => i.published_at as string).sort()[0];
+          return next ? `Next ${fmtDate(next)}` : "Nothing queued";
+        },
+      },
+      { id: "archived", label: "Archived", icon: Archive, filter: "status-archived", value: (_s, all) => count(all, (i) => i.status === "archived"), hint: () => "Hidden from public" },
+      { id: "no-image", label: "Missing image", icon: ImageOff, tone: "warn", filter: "no-image", value: (_s, all) => count(all, (i) => !imageOf(i)), hint: () => "Add a picture" },
+    ];
+  }, [showType, many]);
 
   const actions: CollectionAction<ContentItem>[] = [
     { label: "Edit", icon: Pencil, single: true, run: (rows) => onEdit(rows[0]) },
@@ -317,6 +364,7 @@ export function ContentCollection(p: ContentCollectionProps) {
       defaultSort={{ id: "updated", dir: "desc" }}
       searchText={(i) => [i.title, i.slug, i.subject, i.excerpt, i.author_id, ...(i.categories ?? []), ...(i.tags ?? []), ...(i.hashtags ?? [])].filter(Boolean).join(" ")}
       filters={filters}
+      stats={p.stats ?? stats}
       boards={boards}
       dates={dates}
       actions={actions}

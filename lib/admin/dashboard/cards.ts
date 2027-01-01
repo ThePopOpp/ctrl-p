@@ -24,7 +24,7 @@ export const CARDS: Record<AdminCardType, CardMeta> = {
   stat_print_ready: { title: "Print ready", what: "Jobs queued next for print.", icon: Printer, category: "Stats", size: "xs", href: "/admin/production" },
   stat_proofing: { title: "Proofing", what: "Jobs waiting in the customer proof lane.", icon: FileCheck2, category: "Stats", size: "xs", href: "/admin/artwork" },
   stat_approvals: { title: "Approvals", what: "Orders in file review or proofing.", icon: ListChecks, category: "Stats", size: "xs", href: "/admin/artwork" },
-  stat_messages: { title: "Messages", what: "Unread customer and internal messages.", icon: MessageSquare, category: "Stats", size: "xs", href: "/admin/messages" },
+  stat_messages: { title: "Messages", what: "Unread customer and internal messages.", icon: MessageSquare, category: "Stats", size: "xs", href: "/admin/communications?tab=messages" },
   stat_completion: { title: "Completion", what: "Share of production jobs closed out.", icon: Percent, category: "Stats", size: "xs" },
   stat_products: { title: "Products", what: "Products selling in live orders.", icon: Package, category: "Stats", size: "xs", href: "/admin/products" },
   stat_payment_holds: { title: "Payment holds", what: "Orders with open payment follow-up.", icon: Wallet, category: "Stats", size: "xs", href: "/admin/payments" },
@@ -41,7 +41,7 @@ export const CARDS: Record<AdminCardType, CardMeta> = {
   top_products: { title: "Top products", what: "Revenue-weighted live order mix.", icon: Trophy, category: "Sales", size: "md", href: "/admin/products", access: "/admin/payments" },
   pipeline_summary: { title: "Sales pipeline", what: "Open opportunities, value and the weighted forecast by stage.", icon: TrendingUp, category: "Sales", size: "md", href: "/admin/pipeline" },
 
-  recent_messages: { title: "Recent messages", what: "Unread customer and internal notes.", icon: MessageSquare, category: "Messages", size: "md", href: "/admin/messages" },
+  recent_messages: { title: "Recent messages", what: "Unread customer and internal notes.", icon: MessageSquare, category: "Messages", size: "md", href: "/admin/communications?tab=messages" },
   alerts: { title: "Alerts and errors", what: "Operational triage: approvals, payment follow-up, unread messages.", icon: CircleAlert, category: "Messages", size: "xl" },
 
   chart_revenue: { title: "Payments by day", what: "Paid payments over the last 7 days.", icon: ChartColumn, category: "Charts", size: "md", repeat: true, href: "/admin/payments" },

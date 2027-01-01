@@ -57,6 +57,31 @@
   ],
   "routes": [
     {
+      "path": "/api/admin/analytics",
+      "file": "app/api/admin/analytics/route.ts",
+      "domain": "analytics",
+      "description": "Analytics for /admin/analytics: per-product performance (orders, units, quotes, AI designs and mockups, design drafts, reviews, last ordered) plus store-wide KPIs. Front office only (OFFICE_STAFF_ROLES, the same tier as the sidebar item).",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "ai_mockups",
+        "design_drafts",
+        "order_items",
+        "orders",
+        "payments",
+        "products",
+        "reviews"
+      ],
+      "multipart": false
+    },
+    {
       "path": "/api/admin/artwork",
       "file": "app/api/admin/artwork/route.ts",
       "domain": "artwork",
@@ -988,7 +1013,7 @@
       "path": "/api/admin/media",
       "file": "app/api/admin/media/route.ts",
       "domain": "media",
-      "description": "Admin -> Media library: a browser over Supabase Storage. GET buckets (id, public, read-only note) GET ?bucket=&prefix= folders and files at that level (public URLs for public buckets) POST { action: \"sign\", bucket, prefix, filename, size } -> { bucket, path, token } for a direct upload POST { action: \"link\", bucket,…",
+      "description": "Admin -> Media library: a browser over Supabase Storage. GET buckets (id, public, read-only note) GET ?bucket=&prefix= folders and files at that level (public URLs for public buckets) GET ?bucket=&all=1 every file in the bucket, walked folder by folder, plus every folder POST { action: \"sign\", bucket, prefix,…",
       "params": [],
       "methods": {
         "GET": {
@@ -1007,7 +1032,9 @@
       "body_fields": [
         "action",
         "bucket",
+        "download",
         "filename",
+        "folder",
         "name",
         "path",
         "paths",
@@ -1015,6 +1042,7 @@
         "size"
       ],
       "query_params": [
+        "all",
         "bucket",
         "prefix"
       ],
@@ -2810,6 +2838,51 @@
       "tables": [
         "products",
         "reviews"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/reviews/reply",
+      "file": "app/api/admin/reviews/reply/route.ts",
+      "domain": "reviews",
+      "description": "Reply to a review from Communications -> Reviews (office staff and admins). POST { id, response }: posts the reply to Google or the App Store when the review was synced from there and the source is set up, and saves it as the review's owner response either way. An empty response clears the local copy only;",
+      "params": [],
+      "methods": {
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "id",
+        "response"
+      ],
+      "query_params": [],
+      "tables": [
+        "reviews"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/reviews/sync",
+      "file": "app/api/admin/reviews/sync/route.ts",
+      "domain": "reviews",
+      "description": "Review sources for Communications -> Reviews (office staff and admins). GET: which sources are set up (no secrets). POST: pull reviews from every set-up source (Google Business Profile, App Store) into `reviews`, upserting on (source, external_id). Sources that aren't set up are skipped.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [],
+      "query_params": [],
+      "tables": [
+        "activity_logs"
       ],
       "multipart": false
     },

@@ -135,7 +135,13 @@ function Inner({ userId, role, renderCard, title, description, actions, children
   }, []);
 
   const shortcuts = shortcutFeaturesForRole(role);
-  const shortcutFor = (card: AdminCard) => shortcuts.find((s) => s.href === card.settings?.href);
+  // Shortcuts pinned before Messages and Reviews moved into Communications keep their old href.
+  const LEGACY_HREFS: Record<string, string> = { "/admin/messages": "/admin/communications?tab=messages", "/admin/reviews": "/admin/communications?tab=reviews" };
+  const shortcutFor = (card: AdminCard) => {
+    const href = card.settings?.href;
+    const current = typeof href === "string" ? LEGACY_HREFS[href] ?? href : href;
+    return shortcuts.find((s) => s.href === current);
+  };
   const titleOf = (card: AdminCard) => (card.type === SHORTCUT_TYPE ? shortcutFor(card)?.title ?? "Shortcut" : CARDS[card.type].title);
 
   const place = (type: AdminCardType, settings: Record<string, unknown> | undefined, where: string, before?: string) => {

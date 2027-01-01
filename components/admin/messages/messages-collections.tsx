@@ -10,6 +10,7 @@ import {
   type CollectionColumn,
   type CollectionFilter,
   type CollectionMessage,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { DetailList, IconTile, muted } from "@/components/admin/collection/kit";
 import { fmtDate, fmtDateTime, human } from "@/components/admin/pipeline/pipeline-ui";
@@ -140,6 +141,20 @@ export function MessagesCollection({
     { id: "internal", label: "Internal only", icon: Lock, test: (m) => Boolean(m.internal_only) },
   ];
 
+  const stats: CollectionStat<DashMessage>[] = [
+    { id: "total", label: "Messages", icon: MessageSquare, value: (shown) => shown.length, hint: (shown) => `${shown.filter((m) => m.direction === "inbound").length} in · ${shown.filter((m) => m.direction === "outbound").length} out` },
+    {
+      id: "unread",
+      label: "Unread",
+      icon: CircleDot,
+      filter: "unread",
+      value: (shown) => shown.filter((m) => !m.read_at).length,
+      tone: data.items.some((m) => !m.read_at) ? "warn" : "default",
+    },
+    { id: "orders", label: "On an order", icon: Package, filter: "has-order", value: (shown) => shown.filter((m) => m.order_id).length },
+    { id: "internal", label: "Internal only", icon: Lock, filter: "internal", value: (shown) => shown.filter((m) => m.internal_only).length },
+  ];
+
   const actions: CollectionAction<DashMessage>[] = [
     { label: "Reply", icon: Reply, single: true, run: (rows) => onReply(rows[0]) },
     { label: "Mark read", icon: CheckCheck, show: (rows) => rows.some((m) => !m.read_at), run: (rows) => markRead(rows.filter((m) => !m.read_at)) },
@@ -209,6 +224,7 @@ export function MessagesCollection({
         { id: "created", label: "Created", get: (m) => m.created_at },
         { id: "sent", label: "Sent", get: (m) => m.sent_at ?? null },
       ]}
+      stats={stats}
       actions={actions}
       onOpen={onOpen}
       storageKey="admin-messages-all"
@@ -282,6 +298,20 @@ export function ContactSubmissionsCollection({
     { id: "has-company", label: "Has company", test: (s) => Boolean(s.company) },
   ];
 
+  const stats: CollectionStat<ContactSubmission>[] = [
+    { id: "total", label: "Submissions", icon: Inbox, value: (shown) => shown.length },
+    {
+      id: "new",
+      label: "New",
+      icon: CircleDot,
+      filter: "status-new",
+      value: (shown) => shown.filter((s) => s.status === "new").length,
+      tone: items.some((s) => s.status === "new") ? "warn" : "default",
+    },
+    { id: "replied", label: "Replied", icon: Reply, filter: "status-replied", value: (shown) => shown.filter((s) => s.status === "replied").length, tone: "good" },
+    { id: "week", label: "Last 7 days", icon: CalendarDays, filter: "week", value: (shown) => shown.filter((s) => s.created_at >= weekAgo).length },
+  ];
+
   const actions: CollectionAction<ContactSubmission>[] = [
     { label: "Reply", icon: Reply, single: true, run: (rows) => onReply(rows[0]) },
     {
@@ -348,6 +378,7 @@ export function ContactSubmissionsCollection({
         },
       ]}
       dates={[{ id: "created", label: "Submitted", get: (s) => s.created_at }]}
+      stats={stats}
       actions={actions}
       onOpen={onOpen}
       storageKey="admin-messages-contact"

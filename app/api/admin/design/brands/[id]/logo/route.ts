@@ -9,6 +9,9 @@ import { parseDataUrl } from "@/lib/ai/gemini-image";
 import { DESIGN_EDITOR_ROLES, isUuid } from "@/lib/design/design-input";
 import { BRAND_COLUMNS } from "@/lib/design/showcase-server";
 
+// Timestamps for the admin lists (calendar view, "Updated" column).
+const STAMPS = "created_at, updated_at";
+
 export const runtime = "nodejs";
 
 const TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/svg+xml"]);
@@ -54,7 +57,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     .from("brand_kits")
     .update({ [column]: url, updated_at: new Date().toISOString() })
     .eq("id", id)
-    .select(BRAND_COLUMNS)
+    .select(`${BRAND_COLUMNS}, ${STAMPS}`)
     .single();
   if (saved.error) return jsonError(saved.error.message, 500);
   return NextResponse.json({ brand: saved.data });

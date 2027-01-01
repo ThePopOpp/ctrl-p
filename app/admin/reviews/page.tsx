@@ -1,9 +1,9 @@
-import { AdminReviews } from "@/components/admin/admin-reviews";
+import { redirect } from "next/navigation";
 
-export const metadata = {
-  title: "Reviews — ControlP.io Admin",
-};
+import { communicationsTabRedirect } from "@/lib/admin/navigation";
 
-export default function Page() {
-  return <AdminReviews />;
+// Reviews is a tab of Communications now. Old links and bookmarks land on
+// that tab with the rest of their query (filters, search) kept.
+export default async function ReviewsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }): Promise<never> {
+  redirect(communicationsTabRedirect("reviews", await searchParams));
 }

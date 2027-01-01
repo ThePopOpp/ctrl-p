@@ -80,7 +80,7 @@ export const KINDS: Record<string, Kind> = {
     search: ["subject", "body"],
     columns: "id, channel, direction, subject, body, sent_at, created_at",
     title: (r) => `${s(r.channel).toUpperCase()} ${s(r.direction)}: ${s(r.subject || s(r.body).slice(0, 80))}`,
-    url: (ctx) => `${ctx.origin}/admin/messages`,
+    url: (ctx) => `${ctx.origin}/admin/communications?tab=messages`,
   },
   content: {
     table: "content_items", label: "Content",

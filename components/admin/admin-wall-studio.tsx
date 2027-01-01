@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, CircleDot, DollarSign, Download, Hammer, LayoutTemplate, Pencil, Save, XCircle } from "lucide-react";
+import { CalendarCheck, CalendarDays, CheckCircle2, CircleDot, Copy, DollarSign, Download, EyeOff, Hammer, Hourglass, LayoutTemplate, Pencil, Repeat, Save, XCircle } from "lucide-react";
 
 import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -18,11 +18,11 @@ import {
   type CollectionAction,
   type CollectionColumn,
   type CollectionFilter,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { DetailList, IconTile } from "@/components/admin/collection/kit";
 import { bulkMessage, exportCsv, forEachRow } from "@/components/admin/production/csv";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 import { WallStudioPriceCalculator } from "@/components/admin/wall-studio-price-calculator";
 
 type Design = {
@@ -352,8 +352,21 @@ export function AdminWallStudio() {
   // ── Stats ──
   const today = todayKey();
   const openRequests = requests.filter((r) => r.status === "requested").length;
-  const upcomingInstalls = requests.filter((r) => r.status === "confirmed" && r.preferred_date >= today).length;
-  const statsLoading = requestsLoading && !requests.length;
+
+  const requestStats: CollectionStat<InstallRequest>[] = [
+    { id: "new", label: "New requests", icon: Hourglass, tone: "warn", filter: "status-requested", value: (shown) => shown.filter((r) => r.status === "requested").length, hint: () => "Waiting to be confirmed" },
+    { id: "upcoming", label: "Upcoming installs", icon: CalendarCheck, filter: "upcoming", value: (shown) => shown.filter((r) => r.status === "confirmed" && r.preferred_date >= today).length, hint: () => "Confirmed, today or later" },
+    { id: "today", label: "Installs today", icon: CalendarDays, value: (shown) => shown.filter((r) => r.status === "confirmed" && r.preferred_date.slice(0, 10) === today).length },
+    { id: "completed", label: "Completed", icon: CheckCircle2, tone: "good", filter: "status-completed", value: (shown) => shown.filter((r) => r.status === "completed").length, hint: (_shown, all) => `${all.length} requests all time` },
+    { id: "cancelled", label: "Cancelled", icon: XCircle, filter: "status-cancelled", value: (shown) => shown.filter((r) => r.status === "cancelled").length },
+  ];
+
+  const designStats: CollectionStat<Design>[] = [
+    { id: "active", label: "Active designs", icon: CheckCircle2, tone: "good", filter: "active", value: (shown, all) => `${shown.filter((d) => d.active).length} / ${all.length}` },
+    { id: "inactive", label: "Inactive", icon: EyeOff, filter: "inactive", value: (shown) => shown.filter((d) => !d.active).length, hint: () => "Hidden from the studio" },
+    { id: "repeat", label: "Repeating tiles", icon: Repeat, filter: "repeat", value: (shown) => shown.filter((d) => d.repeat_pattern).length },
+    { id: "mural", label: "Murals", icon: LayoutTemplate, filter: "mural", value: (shown) => shown.filter((d) => !d.repeat_pattern).length },
+  ];
 
   // ── Install requests collection ──
   const projectTypes = useMemo(() => [...new Set(requests.map((r) => r.project_type).filter(Boolean))].sort(), [requests]);
@@ -395,6 +408,18 @@ export function AdminWallStudio() {
       pick: (rows, value) => setRequestStatus(rows, value as InstallRequest["status"], `Set ${value} on`),
     },
     { label: "Confirm", icon: CheckCircle2, show: (rows) => rows.some((r) => r.status === "requested"), run: (rows) => setRequestStatus(rows.filter((r) => r.status === "requested"), "confirmed", "Confirmed") },
+    { label: "Mark completed", icon: CheckCircle2, show: (rows) => rows.some((r) => r.status === "confirmed"), run: (rows) => setRequestStatus(rows.filter((r) => r.status === "confirmed"), "completed", "Completed") },
+    {
+      label: "Copy emails",
+      icon: Copy,
+      more: true,
+      disabled: (rows) => (rows.some((r) => r.email) ? false : "None of these have an email address."),
+      run: async (rows) => {
+        const emails = [...new Set(rows.map((r) => r.email).filter(Boolean))];
+        await navigator.clipboard.writeText(emails.join(", "));
+        return `Copied ${emails.length} email address${emails.length === 1 ? "" : "es"}.`;
+      },
+    },
     {
       label: "Export CSV",
       icon: Download,
@@ -536,16 +561,6 @@ export function AdminWallStudio() {
                 <p className="mt-1 text-sm text-muted-foreground">Schedule install requests, set per-square-foot pricing for each design, and tune the installation pricing variables.</p>
               </div>
 
-              <StatCards
-                pageKey="wall-studio"
-                gridClassName="grid-cols-2 xl:grid-cols-4"
-                items={[
-                  { label: "New requests", value: String(openRequests), hint: "Waiting to be confirmed", tone: openRequests ? "warning" : undefined, loading: statsLoading, onClick: () => setTab("requests") },
-                  { label: "Upcoming installs", value: String(upcomingInstalls), hint: "Confirmed, today or later", loading: statsLoading, onClick: () => setTab("requests") },
-                  { label: "Install requests", value: String(requests.length), hint: "All time", loading: statsLoading },
-                  { label: "Active designs", value: `${designs.filter((d) => d.active).length} / ${designs.length}`, loading: loading && !designs.length, onClick: () => setTab("designs") },
-                ]}
-              />
 
               {notice && <div className="mb-4 rounded-lg border bg-secondary/35 px-3 py-2 text-sm text-muted-foreground">{notice}</div>}
 
@@ -580,6 +595,7 @@ export function AdminWallStudio() {
                   defaultSort={{ id: "date", dir: "asc" }}
                   searchText={(r) => [r.ref, r.name, r.phone, r.email, r.address, r.project_type, r.notes, r.status, r.time_window].filter(Boolean).join(" ")}
                   filters={requestFilters}
+                  stats={requestStats}
                   boards={[
                     {
                       id: "status",
@@ -669,6 +685,7 @@ export function AdminWallStudio() {
                     { id: "repeat", label: "Repeating tile", group: "Pattern", test: (d) => d.repeat_pattern },
                     { id: "mural", label: "Mural", group: "Pattern", test: (d) => !d.repeat_pattern },
                   ]}
+                  stats={designStats}
                   boards={[
                     {
                       id: "status",

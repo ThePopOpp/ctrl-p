@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
-import { ADMIN_CONSOLE_ROLES, CATALOG_ROLES, OFFICE_STAFF_ROLES, roleIn, ROLES } from "@/lib/rbac/roles";
+import { ADMIN_CONSOLE_ROLES, CATALOG_ROLES, FINANCE_ROLES, OFFICE_STAFF_ROLES, roleIn, ROLES } from "@/lib/rbac/roles";
 
 // Recent orders (with staff-only internal notes) and the product list (with
 // vendor cost, vendor and import sources) for the admin dashboard loader in
@@ -25,6 +25,10 @@ const ORDER_COLUMNS =
 const PRODUCTION_ORDER_COLUMNS =
   "id, order_number, user_id, status, production_status, payment_status, company, customer_notes, internal_notes, due_at, users!orders_user_id_fkey(company)";
 
+// Office staff outside finance: contact details but no order money.
+const MONEY_COLUMNS = new Set(["subtotal", "discount_amount", "coupon_id", "total"]);
+const OFFICE_ORDER_COLUMNS = ORDER_COLUMNS.split(", ").filter((column) => !MONEY_COLUMNS.has(column)).join(", ");
+
 const COST_COLUMNS = new Set(["base_cost", "vendor", "import_sources"]);
 
 const PRODUCT_COLUMNS =
@@ -41,7 +45,7 @@ export async function GET(request: Request) {
     ? PRODUCT_COLUMNS
     : PRODUCT_COLUMNS.split(", ").filter((column) => !COST_COLUMNS.has(column)).join(", ");
 
-  let ordersQuery = db.from("orders").select(office ? ORDER_COLUMNS : PRODUCTION_ORDER_COLUMNS).order("created_at", { ascending: false }).limit(50);
+  let ordersQuery = db.from("orders").select(office ? (roleIn(role, FINANCE_ROLES) ? ORDER_COLUMNS : OFFICE_ORDER_COLUMNS) : PRODUCTION_ORDER_COLUMNS).order("created_at", { ascending: false }).limit(50);
   if (!office) {
     let jobs = db.from("production_jobs").select("order_id").not("order_id", "is", null).limit(1000);
     if (role === ROLES.INSTALLER) jobs = jobs.eq("assigned_staff_id", verified.actorId);

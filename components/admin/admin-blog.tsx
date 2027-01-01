@@ -13,7 +13,6 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 import { ContentCollection } from "@/components/admin/content/content-collection";
 import { runEach } from "@/components/admin/content/collection-utils";
 
@@ -333,8 +332,6 @@ export function AdminBlog() {
   const [page, setPage] = useState<Page>("list");
   const [editPost, setEditPost] = useState<ContentItem | null>(null);
 
-  // List state: the stat tiles narrow the list to one status (click again to clear).
-  const [tileStatus, setTileStatus] = useState<ContentStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // Editor state
@@ -374,15 +371,6 @@ export function AdminBlog() {
       setLoading(false);
     }
   }
-
-  const visiblePosts = tileStatus ? posts.filter((p) => p.status === tileStatus) : posts;
-
-  const counts = {
-    published: posts.filter((p) => p.status === "published").length,
-    draft:     posts.filter((p) => p.status === "draft").length,
-    scheduled: posts.filter((p) => p.status === "scheduled").length,
-    archived:  posts.filter((p) => p.status === "archived").length,
-  };
 
   function buildPublishedAt() {
     if (!form.publish_date) return null;
@@ -572,30 +560,8 @@ export function AdminBlog() {
                 <Button onClick={openNew} className="gap-1.5 shrink-0"><Plus className="h-4 w-4" />New post</Button>
               </div>
 
-              {/* Stats cards: click one to show only that status (click again to show all) */}
-              <StatCards
-                pageKey="blog"
-                className="mb-0"
-                gridClassName="sm:grid-cols-2 lg:grid-cols-4"
-                items={([
-                  ["published", "Published", "Live posts", Send],
-                  ["draft", "Drafts", "Needs review", BookOpen],
-                  ["scheduled", "Scheduled", "Future publish dates", CalendarClock],
-                  ["archived", "Archived", "Hidden from public", Archive],
-                ] as const).map(([status, label, hint, icon]) => ({
-                  key: status,
-                  label,
-                  value: counts[status],
-                  hint: tileStatus === status ? "Showing only these · click to clear" : hint,
-                  icon,
-                  loading: loading && !posts.length,
-                  onClick: () => setTileStatus((current) => (current === status ? null : status)),
-                  className: cn("cursor-pointer hover:border-primary/40", tileStatus === status && "border-primary/60 bg-primary/5"),
-                }))}
-              />
-
               <ContentCollection
-                items={visiblePosts}
+                items={posts}
                 loading={loading}
                 error={loadError}
                 onRetry={() => void reloadPosts()}
@@ -634,11 +600,6 @@ export function AdminBlog() {
                     <Button size="sm" onClick={() => { close(); openEdit(post); }}><Edit2 className="h-4 w-4" />Edit</Button>
                   </>
                 )}
-                lead={tileStatus ? (
-                  <button type="button" onClick={() => setTileStatus(null)} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-3 text-xs font-medium capitalize">
-                    {tileStatus} only <X className="h-3.5 w-3.5" />
-                  </button>
-                ) : undefined}
                 empty={
                   <span className="flex flex-col items-center gap-2">
                     <BookOpen className="h-8 w-8 text-muted-foreground/30" />

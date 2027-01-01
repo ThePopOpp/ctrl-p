@@ -8,6 +8,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   CalendarDays,
+  ChartColumnBig,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -56,7 +57,7 @@ import { cn } from "@/lib/utils";
 // One layout for every admin list (ported from Echo's CollectionView onto
 // Ctrl+P's Radix components): search, grouped filter chips, a sort menu and
 // sortable table headers, and six views (list, table, cards, board,
-// calendar, map). Every row has a checkbox (shift-click ticks a range, Esc
+// calendar, map), plus optional stat tiles (`stats`) the user can hide. Every row has a checkbox (shift-click ticks a range, Esc
 // clears); ticking rows brings up the quick-action bar. Clicking a row (or a
 // map pin) opens its preview in a side sheet. The view and sort are remembered
 // per collection in this browser, and search / filters / sort / view are
@@ -222,6 +223,21 @@ export type CollectionBoard<T> = {
   onMove?: (rows: T[], lane: string, ctx: ActionContext) => Maybe<ActionResult>;
 };
 
+/**
+ * A figure in the stats strip above the toolbar. `value` gets the rows that
+ * match the current search and filters, then every row. Give `filter` (a
+ * filter id) to make the tile toggle that filter when clicked.
+ */
+export type CollectionStat<T> = {
+  id: string;
+  label: string;
+  value: (shown: T[], all: T[]) => ReactNode;
+  hint?: (shown: T[], all: T[]) => ReactNode;
+  icon?: LucideIcon;
+  tone?: "default" | "good" | "warn" | "bad";
+  filter?: string;
+};
+
 /** A date the calendar view can lay items out by. */
 export type CollectionDate<T> = { id: string; label: string; get: (row: T) => string | null };
 
@@ -246,6 +262,10 @@ export type CollectionProps<T> = {
   boards?: CollectionBoard<T>[];
   /** Turns on the calendar view; more than one adds a date picker. */
   dates?: CollectionDate<T>[];
+  /** Stat tiles above the toolbar; a "Stats" button hides or shows them (remembered per browser). */
+  stats?: CollectionStat<T>[];
+  /** Start with the stats hidden (until the user shows them). */
+  statsHidden?: boolean;
   /** Turns on the map view (rows with lat/lng, or an address to geocode). */
   map?: CollectionMap<T>;
   actions?: CollectionAction<T>[];
@@ -299,7 +319,7 @@ const CollectionMapView = dynamic(() => import("@/components/admin/collection/co
 // ─── Persistence ──────────────────────────────────────────────────────────────
 
 type SortState = { id: string; dir: SortDir } | null;
-type Saved = { view?: CollectionViewId; sort?: SortState; board?: string; date?: string };
+type Saved = { view?: CollectionViewId; sort?: SortState; board?: string; date?: string; hideStats?: boolean };
 
 function readSaved(key: string): Saved {
   try {
@@ -382,6 +402,7 @@ export function CollectionView<T>(p: CollectionProps<T>) {
       view: urlView && allowed.includes(urlView) ? urlView : saved.view && allowed.includes(saved.view) ? saved.view : fallbackView,
       board: saved.board,
       date: saved.date,
+      hideStats: saved.hideStats ?? Boolean(p.statsHidden),
     };
   });
 
@@ -391,6 +412,7 @@ export function CollectionView<T>(p: CollectionProps<T>) {
   const [viewState, setView] = useState<CollectionViewId>(initial.view);
   const [boardId, setBoardId] = useState<string | undefined>(initial.board);
   const [dateId, setDateId] = useState<string | undefined>(initial.date);
+  const [hideStats, setHideStats] = useState<boolean>(initial.hideStats);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [openId, setOpenId] = useState<string | null>(null);
   const [message, setMessageState] = useState<CollectionMessage | null>(null);
@@ -410,8 +432,8 @@ export function CollectionView<T>(p: CollectionProps<T>) {
 
   // Remember the view and sort (and board grouping / calendar date) in this browser.
   useEffect(() => {
-    writeSaved(storeKey, { view, sort, board: boardId, date: dateId });
-  }, [storeKey, view, sort, boardId, dateId]);
+    writeSaved(storeKey, { view, sort, board: boardId, date: dateId, hideStats });
+  }, [storeKey, view, sort, boardId, dateId, hideStats]);
 
   // Mirror search, filters, sort and view to the URL.
   useEffect(() => {
@@ -631,7 +653,7 @@ export function CollectionView<T>(p: CollectionProps<T>) {
   } else if (shown.length === 0 && shownView !== "board" && shownView !== "calendar") {
     body = (
       <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">
-        <p>{filtering ? `No ${many} match ${q.trim() ? "that search" : "these filters"}.` : p.empty ?? `No ${many} yet.`}</p>
+        <div>{filtering ? `No ${many} match ${q.trim() ? "that search" : "these filters"}.` : p.empty ?? `No ${many} yet.`}</div>
         {filtering && (
           <Button size="sm" variant="outline" onClick={() => { setQ(""); setChosen([]); }}>
             Clear search and filters
@@ -697,8 +719,22 @@ export function CollectionView<T>(p: CollectionProps<T>) {
 
   const paged = (shownView === "list" || shownView === "table" || shownView === "cards") && shown.length > limit;
 
+  const hasStats = Boolean(p.stats?.length);
+  const filterIds = new Set((p.filters ?? []).map((f) => f.id));
+
   return (
     <div className="space-y-3">
+      {hasStats && !hideStats && (
+        <StatsStrip
+          stats={p.stats!}
+          shown={shown}
+          all={p.items}
+          loading={Boolean(p.loading && !p.items.length)}
+          chosen={chosen}
+          filterIds={filterIds}
+          onToggleFilter={(id) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))}
+        />
+      )}
       {/* Toolbar: search, Filter, Sort; views and the page's buttons on the right. */}
       <div className="flex flex-wrap items-center gap-2">
         {p.lead}
@@ -756,6 +792,19 @@ export function CollectionView<T>(p: CollectionProps<T>) {
           </DropdownMenu>
         )}
         <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2 max-md:w-full">
+          {hasStats && (
+            <Button
+              variant="outline"
+              size="sm"
+              className={cn("h-9 rounded-lg", !hideStats && "bg-muted")}
+              aria-pressed={!hideStats}
+              title={hideStats ? "Show stats" : "Hide stats"}
+              onClick={() => setHideStats((h) => !h)}
+            >
+              <ChartColumnBig className="h-4 w-4" />
+              <span className="hidden lg:inline">{hideStats ? "Show stats" : "Hide stats"}</span>
+            </Button>
+          )}
           {allowed.length > 1 && <ViewSwitcher views={ALL_VIEWS.filter((v) => allowed.includes(v.id))} value={view} onChange={setView} />}
           {shownView === "board" && p.boards && p.boards.length > 1 && board && (
             <label className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -1016,6 +1065,45 @@ export function CollectionView<T>(p: CollectionProps<T>) {
 }
 
 // ─── Toolbar pieces ───────────────────────────────────────────────────────────
+
+const STAT_TONES: Record<NonNullable<CollectionStat<unknown>["tone"]>, string> = {
+  default: "",
+  good: "text-emerald-600 dark:text-emerald-400",
+  warn: "text-amber-600 dark:text-amber-400",
+  bad: "text-red-600 dark:text-red-400",
+};
+
+function StatsStrip<T>({ stats, shown, all, loading, chosen, filterIds, onToggleFilter }: { stats: CollectionStat<T>[]; shown: T[]; all: T[]; loading: boolean; chosen: string[]; filterIds: Set<string>; onToggleFilter: (id: string) => void }) {
+  return (
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]" aria-label="Stats">
+      {stats.map((stat) => {
+        const Icon = stat.icon;
+        const active = stat.filter ? chosen.includes(stat.filter) : false;
+        const inner = (
+          <>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span className="truncate">{stat.label}</span>
+              {Icon && <Icon className="h-3.5 w-3.5 shrink-0" />}
+            </div>
+            <div className={cn("mt-1 text-xl font-semibold tabular-nums", STAT_TONES[stat.tone ?? "default"])}>
+              {loading ? <span className="inline-block h-6 w-12 animate-pulse rounded bg-muted" /> : stat.value(shown, all)}
+            </div>
+            {stat.hint && !loading && <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{stat.hint(shown, all)}</div>}
+          </>
+        );
+        const cls = cn("min-w-0 rounded-xl border bg-card px-3 py-2.5 text-left", active && "ring-2 ring-primary");
+        // Only clickable when the linked filter exists (some are built from the data).
+        return stat.filter && filterIds.has(stat.filter) ? (
+          <button key={stat.id} type="button" className={cn(cls, "transition-colors hover:bg-muted/50")} aria-pressed={active} onClick={() => onToggleFilter(stat.filter!)} title={active ? "Clear this filter" : "Filter to these"}>
+            {inner}
+          </button>
+        ) : (
+          <div key={stat.id} className={cls}>{inner}</div>
+        );
+      })}
+    </div>
+  );
+}
 
 function ViewSwitcher({ views, value, onChange }: { views: { id: CollectionViewId; label: string; icon: LucideIcon }[]; value: CollectionViewId; onChange: (v: CollectionViewId) => void }) {
   return (

@@ -1,5 +1,5 @@
-import type { LucideIcon } from "lucide-react";
-import { adminNavGroups, canSeeAdminNavItem } from "@/lib/admin/navigation";
+import { MessageSquare, MessageSquareQuote, type LucideIcon } from "lucide-react";
+import { adminNavGroups, canSeeAdminNavItem, communicationsTabHref } from "@/lib/admin/navigation";
 import { CARDS } from "./cards";
 import type { AdminCardType } from "./templates";
 
@@ -20,8 +20,7 @@ const WHAT: Record<string, string> = {
   "/admin/bookings": "Installs, consultations and other bookings.",
   "/admin/designers": "Designer profiles and design requests.",
   "/admin/payments": "Payments, invoices, payment links and refunds.",
-  "/admin/messages": "Customer and internal messages on orders.",
-  "/admin/communications": "Calls, texts, email and form submissions.",
+  "/admin/communications": "Calls, texts, email, messages, reviews and form submissions.",
   "/admin/customers": "Customer accounts and their history.",
   "/admin/users": "Staff and customer users, roles and access.",
   "/admin/products": "The product catalog, pricing and options.",
@@ -33,7 +32,6 @@ const WHAT: Record<string, string> = {
   "/admin/products/compare": "4over vs B2Sign: the same products from both vendors priced side by side, with publish buttons for the B2Sign drafts.",
   "/admin/design/brands": "Client brand kits: logos, colors and sample words used on product photos and in the designer.",
   "/admin/design/styles": "Design styles: the looks customers can pick in the designer, with their AI recipes and previews.",
-  "/admin/reviews": "Real Google reviews: paste, publish and feature them on the site.",
   "/admin/blog": "Blog posts: write, deploy, hide and email.",
   "/admin/prospects": "Businesses to pitch: find them on Google Places, import a list, work them and add them to the Pipeline.",
   "/admin/media": "Pictures, video and PDFs in storage: upload, organize in folders and copy links for posts and emails.",
@@ -45,9 +43,18 @@ const WHAT: Record<string, string> = {
   "/admin/settings": "Store, team and integration settings.",
 };
 
-export const ADMIN_FEATURES: AdminFeature[] = adminNavGroups.flatMap((group) =>
-  group.items.map(([title, icon, href]) => ({ href, title, icon, group: group.label, what: WHAT[href] ?? `Open ${title}.` })),
-);
+// Pages that are tabs of another page now, still offered as their own shortcuts.
+const TAB_FEATURES: AdminFeature[] = [
+  { href: communicationsTabHref("messages"), title: "Messages", icon: MessageSquare, group: "Main", what: "Customer and internal messages on orders (in Communications)." },
+  { href: communicationsTabHref("reviews"), title: "Reviews", icon: MessageSquareQuote, group: "Catalog", what: "Website, Google and App Store reviews: approve, reply and feature them (in Communications)." },
+];
+
+export const ADMIN_FEATURES: AdminFeature[] = [
+  ...adminNavGroups.flatMap((group) =>
+    group.items.map(([title, icon, href]) => ({ href, title, icon, group: group.label, what: WHAT[href] ?? `Open ${title}.` })),
+  ),
+  ...TAB_FEATURES,
+];
 
 /** Features that make sense as dashboard shortcuts (not the dashboard itself). */
 export const SHORTCUT_FEATURES = ADMIN_FEATURES.filter((feature) => feature.href !== "/admin");

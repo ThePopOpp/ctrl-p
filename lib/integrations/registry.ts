@@ -220,6 +220,35 @@ export const SERVICES: IntegrationService[] = [
     ],
   },
 
+  // ── Reviews ───────────────────────────────────────────────────────────────
+  {
+    id: "google_reviews",
+    name: "Google Business Profile reviews",
+    description:
+      "Pulls the shop's Google reviews into Communications -> Reviews (Sync reviews) and posts replies back. Uses the Connect Google connection (Google group) with Business Profile access (business.manage) added. Google must also approve the Cloud project for the Business Profile APIs.",
+    fields: [
+      {
+        key: "GOOGLE_BUSINESS_LOCATION",
+        label: "Business Profile location",
+        placeholder: "accounts/1234567890/locations/9876543210",
+        pattern: /^accounts\/\d{1,30}\/locations\/\d{1,30}$/,
+        help: "Only needed when the Google account manages more than one location. Leave empty to use the only one.",
+      },
+    ],
+  },
+  {
+    id: "apple_reviews",
+    name: "Apple App Store reviews",
+    description:
+      "Pulls the app's App Store ratings and reviews into Communications -> Reviews and posts replies back. Make a key in App Store Connect -> Users and Access -> Integrations -> App Store Connect API (Customer Support role or higher).",
+    fields: [
+      { key: "APP_STORE_CONNECT_ISSUER_ID", label: "Issuer ID", placeholder: "57246542-96fe-1a63-e053-0824d011072a", required: true, help: "Shown above the keys list in App Store Connect." },
+      { key: "APP_STORE_CONNECT_KEY_ID", label: "Key ID", placeholder: "2X9R4HXF34", required: true },
+      { key: "APP_STORE_CONNECT_PRIVATE_KEY", label: "Private key (.p8 contents)", secret: true, required: true, placeholder: "-----BEGIN PRIVATE KEY-----…", help: "Open the downloaded AuthKey_….p8 file and paste everything in it. Line breaks don't matter." },
+      { key: "APP_STORE_APP_ID", label: "App ID", placeholder: "1234567890", pattern: /^\d{5,20}$/, required: true, help: "App Store Connect -> your app -> App Information -> Apple ID." },
+    ],
+  },
+
   // ── Web search ────────────────────────────────────────────────────────────
   {
     id: "google_search",
@@ -393,7 +422,8 @@ export const CATEGORIES: IntegrationCategory[] = [
   { id: "communications", title: "Communications", description: "Texts, calls and email.", ids: ["twilio", "resend", "smtp", "imap"] },
   { id: "payments", title: "Payments", description: "Checkout, pay links, refunds and invoices.", ids: ["square"] },
   { id: "ai", title: "AI providers", description: "Ctrl+P's own keys for the admin agent, AI import, AI Design and transcription.", ids: ["anthropic", "openai", "gemini", "xai", "openrouter"] },
-  { id: "google", title: "Google", description: "Google sign-in for Calendar, Gmail and Drive, and Maps.", ids: ["google_oauth", "google_maps"] },
+  { id: "google", title: "Google", description: "Google sign-in for Calendar, Gmail and Drive, Maps, and Business Profile reviews.", ids: ["google_oauth", "google_maps", "google_reviews"] },
+  { id: "reviews", title: "Reviews", description: "Google and App Store reviews in Communications -> Reviews.", ids: ["google_reviews", "apple_reviews"] },
   { id: "search", title: "Web search", description: "Searching the web for the admin AI agent.", ids: ["google_search", "tavily", "openrouter"] },
   { id: "microsoft", title: "Microsoft", description: "Connect Outlook and OneDrive.", ids: ["microsoft"] },
   { id: "shipping", title: "Shipping", description: "Carrier rates.", ids: ["ups", "usps"] },

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Archive, Download, ExternalLink, File, FileImage, FileSpreadsheet, FileText, Folder, FolderInput, Link2, PenTool, Tag, Trash2, Upload, type LucideIcon } from "lucide-react";
+import { Archive, CalendarPlus, Download, ExternalLink, File, FileDown, FileImage, FileSpreadsheet, FileText, Folder, FolderInput, HardDrive, Link2, PenTool, Tag, Tags, Trash2, Upload, UserRound, Weight, type LucideIcon } from "lucide-react";
 
-import { CollectionView, useCollectionData, type CollectionAction, type CollectionColumn } from "@/components/admin/collection/collection-view";
+import { CollectionView, useCollectionData, type CollectionAction, type CollectionColumn, type CollectionMessage, type CollectionStat } from "@/components/admin/collection/collection-view";
 import { DetailList, IconTile } from "@/components/admin/collection/kit";
+import { exportCsv, loadOrderExtras, loadUserAddresses, orderAddress, runEach, type OrderExtra } from "@/components/admin/orders/collection-helpers";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
 import { EmptyNotice, FieldLabel, NativeSelect, NeedsMigrationNotice, ToolHeader, errorMessage, isNeedsMigration } from "@/components/admin/tools/tool-ui";
 import { Button } from "@/components/ui/button";
@@ -12,22 +13,49 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { DOCUMENT_CATEGORIES, MAX_DOCUMENT_BYTES, categoryLabel, fileKind, formatBytes, type AdminDocument } from "@/lib/admin/documents/documents";
+import { addTags, allTags, isThisMonth, plural, removeTags, sumBytes, withinLastDays } from "@/lib/admin/tools/bulk";
 import { adminApi, NeedsMigrationError, uploadWithToken } from "@/lib/admin/tools/client";
 import { cn } from "@/lib/utils";
 
 // Admin -> Documents (ported from Redial's Documents): contracts, proposals,
 // W-9s and resale certificates, vendor price sheets, policies and brand
 // files, in a private bucket. Link a file to a customer, open it, or copy a
-// 7-day share link.
+// 7-day share link. List, table, cards, a board by folder or type, a
+// calendar by upload or change date, and a map of documents linked to a
+// customer or order (the order's shipping address, else the customer's
+// saved address).
 
 type Person = { id: string; full_name: string | null; email: string | null; company?: string | null };
 type Payload = { documents: AdminDocument[]; customers: Person[]; uploaders: Person[] };
+type FileKind = ReturnType<typeof fileKind>;
+type Places = { orders: Map<string, OrderExtra>; addresses: Map<string, string> };
 
-const KIND_ICON: Record<ReturnType<typeof fileKind>, LucideIcon> = { pdf: FileText, image: FileImage, sheet: FileSpreadsheet, doc: FileText, archive: Archive, design: PenTool, file: File };
+const KIND_ICON: Record<FileKind, LucideIcon> = { pdf: FileText, image: FileImage, sheet: FileSpreadsheet, doc: FileText, archive: Archive, design: PenTool, file: File };
+const KINDS: { id: FileKind; label: string }[] = [
+  { id: "pdf", label: "PDF" },
+  { id: "doc", label: "Word / text" },
+  { id: "sheet", label: "Spreadsheet" },
+  { id: "image", label: "Image" },
+  { id: "design", label: "Design file" },
+  { id: "archive", label: "Zip / archive" },
+  { id: "file", label: "Other" },
+];
+const kindLabel = (kind: FileKind) => KINDS.find((item) => item.id === kind)?.label ?? "Other";
+const kindOf = (doc: AdminDocument) => fileKind(doc.name, doc.mime_type);
 const personName = (person: Person | undefined) => (person ? person.company || person.full_name || person.email || "Customer" : null);
+const when = (value: string) => new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const NO_PLACES: Places = { orders: new Map(), addresses: new Map() };
 
 async function documentLink(id: string, purpose: "open" | "download" | "share") {
   return (await adminApi<{ url: string; expiresAt: string }>("/api/admin/documents/link", { method: "POST", json: { id, purpose } })).url;
+}
+
+/** Starts a download without leaving the page (download links ask the browser to save). */
+function triggerDownload(url: string) {
+  const link = Object.assign(document.createElement("a"), { href: url, rel: "noreferrer" });
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }
 
 export function AdminDocuments() {
@@ -40,7 +68,8 @@ function DocumentsBody() {
   const [uploaders, setUploaders] = useState<Person[]>([]);
   const [uploadFiles, setUploadFiles] = useState<File[] | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [message, setMessage] = useState<CollectionMessage | null>(null);
+  const [places, setPlaces] = useState<Places>(NO_PLACES);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const data = useCollectionData<AdminDocument>(async () => {
@@ -57,20 +86,65 @@ function DocumentsBody() {
   });
 
   const customerById = useMemo(() => new Map(customers.map((customer) => [customer.id, customer])), [customers]);
+  const customerOf = (doc: AdminDocument) => personName(doc.customer_user_id ? customerById.get(doc.customer_user_id) : undefined);
   const folders = useMemo(() => Array.from(new Set(["General", ...data.items.map((doc) => doc.folder)])).sort(), [data.items]);
+  const tags = useMemo(() => allTags(data.items), [data.items]);
 
-  async function patch(rows: AdminDocument[], changes: Record<string, unknown>) {
-    const updated = await Promise.all(rows.map((row) => adminApi<{ document: AdminDocument }>(`/api/admin/documents?id=${row.id}`, { method: "PATCH", json: changes })));
-    const byId = new Map(updated.map(({ document }) => [document.id, document]));
-    data.setItems((items) => items.map((item) => byId.get(item.id) ?? item));
-    return `Updated ${rows.length} document${rows.length === 1 ? "" : "s"}.`;
+  // Addresses for the map: linked orders (shipping address) and linked customers (saved address).
+  const linkKey = useMemo(
+    () => data.items.filter((doc) => doc.customer_user_id || doc.order_id).map((doc) => `${doc.customer_user_id ?? ""}:${doc.order_id ?? ""}`).sort().join(","),
+    [data.items],
+  );
+  useEffect(() => {
+    if (!linkKey) {
+      setPlaces(NO_PLACES);
+      return;
+    }
+    let live = true;
+    const pairs = linkKey.split(",").map((pair) => pair.split(":"));
+    const customerIds = pairs.map(([customer]) => customer).filter(Boolean);
+    const orderIds = pairs.map(([, order]) => order).filter(Boolean);
+    void Promise.all([loadOrderExtras(orderIds), loadUserAddresses(customerIds)])
+      .then(([extras, saved]) => {
+        if (live) setPlaces({ orders: extras.orders, addresses: new Map([...extras.userAddresses, ...saved]) });
+      })
+      .catch(() => {
+        /* the map just shows fewer pins */
+      });
+    return () => {
+      live = false;
+    };
+  }, [linkKey]);
+
+  const orderOf = (doc: AdminDocument) => (doc.order_id ? places.orders.get(doc.order_id) : undefined);
+  const orderLabel = (doc: AdminDocument) => {
+    if (!doc.order_id) return null;
+    const number = orderOf(doc)?.order_number;
+    return number ? `Order ${number.startsWith("#") ? number : `#${number}`}` : "Linked order";
+  };
+  const addressOf = (doc: AdminDocument) => {
+    if (doc.order_id) {
+      const found = orderAddress(orderOf(doc), places.addresses, doc.customer_user_id);
+      if (found) return found.address;
+    }
+    return doc.customer_user_id ? places.addresses.get(doc.customer_user_id) ?? null : null;
+  };
+
+  async function patchOne(doc: AdminDocument, changes: Record<string, unknown>) {
+    const { document } = await adminApi<{ document: AdminDocument }>(`/api/admin/documents?id=${doc.id}`, { method: "PATCH", json: changes });
+    data.setItems((items) => items.map((item) => (item.id === document.id ? document : item)));
   }
 
-  async function open(doc: AdminDocument, purpose: "open" | "download") {
+  /** The same change for every row, one call each; sums up what worked. */
+  function patch(rows: AdminDocument[], changes: Record<string, unknown> | ((doc: AdminDocument) => Record<string, unknown>)) {
+    return runEach(rows, (doc) => patchOne(doc, typeof changes === "function" ? changes(doc) : changes), { verb: "Updated", noun: ["document", "documents"], label: (doc) => doc.name });
+  }
+
+  async function open(doc: AdminDocument) {
     // Open the tab first (synchronously) so pop-up blockers allow it.
     const tab = window.open("about:blank", "_blank");
     try {
-      const url = await documentLink(doc.id, purpose);
+      const url = await documentLink(doc.id, "open");
       if (tab) tab.location.href = url;
       else window.location.href = url;
     } catch (err) {
@@ -79,10 +153,31 @@ function DocumentsBody() {
     }
   }
 
-  async function copyShare(doc: AdminDocument) {
-    const url = await documentLink(doc.id, "share");
-    await navigator.clipboard.writeText(url);
-    return "Share link copied. Anyone with it can open the file for 7 days.";
+  async function download(rows: AdminDocument[]): Promise<CollectionMessage> {
+    let started = 0;
+    const failed: string[] = [];
+    for (const doc of rows) {
+      try {
+        const url = await documentLink(doc.id, "download");
+        if (started) await new Promise((resolve) => window.setTimeout(resolve, 400));
+        triggerDownload(url);
+        started += 1;
+      } catch (err) {
+        failed.push(`${doc.name}: ${errorMessage(err)}`);
+      }
+    }
+    const text = [started === 1 ? "Download started." : started ? `Started ${started} downloads. Your browser may ask to allow several files.` : "", failed.length ? `${failed.length} failed (${failed[0]}).` : ""].filter(Boolean).join(" ");
+    return { text: text || "Nothing to download.", error: !started && failed.length > 0 };
+  }
+
+  async function copyShare(rows: AdminDocument[]) {
+    const links: string[] = [];
+    for (const doc of rows) {
+      const url = await documentLink(doc.id, "share");
+      links.push(rows.length === 1 ? url : `${doc.name}: ${url}`);
+    }
+    await navigator.clipboard.writeText(links.join("\n"));
+    return rows.length === 1 ? "Share link copied. Anyone with it can open the file for 7 days." : `Copied ${rows.length} share links, one per line. Anyone with them can open the files for 7 days.`;
   }
 
   function pickFiles(list: FileList | null) {
@@ -97,35 +192,68 @@ function DocumentsBody() {
   const columns: CollectionColumn<AdminDocument>[] = [
     { id: "name", label: "Name", cell: (doc) => doc.name, sort: (doc) => doc.name.toLowerCase() },
     { id: "folder", label: "Folder", cell: (doc) => doc.folder, sort: (doc) => doc.folder },
-    { id: "category", label: "Type", cell: (doc) => categoryLabel(doc.category), sort: (doc) => doc.category },
-    { id: "customer", label: "Customer", cell: (doc) => personName(doc.customer_user_id ? customerById.get(doc.customer_user_id) : undefined) ?? <span className="text-muted-foreground">—</span>, sort: (doc) => personName(doc.customer_user_id ? customerById.get(doc.customer_user_id) : undefined) },
+    { id: "category", label: "Type", cell: (doc) => categoryLabel(doc.category), sort: (doc) => categoryLabel(doc.category) },
+    { id: "kind", label: "File", cell: (doc) => kindLabel(kindOf(doc)), sort: (doc) => kindLabel(kindOf(doc)) },
+    { id: "customer", label: "Customer", cell: (doc) => customerOf(doc) ?? <span className="text-muted-foreground">—</span>, sort: (doc) => customerOf(doc) },
+    { id: "order", label: "Order", cell: (doc) => orderLabel(doc) ?? <span className="text-muted-foreground">—</span>, sort: (doc) => orderOf(doc)?.order_number ?? (doc.order_id ? "~" : null) },
+    { id: "tags", label: "Tags", cell: (doc) => doc.tags.join(", ") || <span className="text-muted-foreground">—</span>, sort: (doc) => doc.tags.join(", ").toLowerCase() || null },
     { id: "size", label: "Size", cell: (doc) => formatBytes(doc.size_bytes), sort: (doc) => doc.size_bytes ?? 0 },
-    { id: "uploaded", label: "Uploaded", cell: (doc) => new Date(doc.created_at).toLocaleDateString(), sort: (doc) => doc.created_at },
+    { id: "uploaded", label: "Uploaded", cell: (doc) => when(doc.created_at), sort: (doc) => doc.created_at },
+    { id: "updated", label: "Changed", cell: (doc) => when(doc.updated_at), sort: (doc) => doc.updated_at },
+  ];
+
+  const stats: CollectionStat<AdminDocument>[] = [
+    { id: "count", label: "Documents", icon: HardDrive, value: (shown) => shown.length.toLocaleString(), hint: (shown, all) => (shown.length === all.length ? plural(new Set(all.map((doc) => doc.folder)).size, "folder") : `of ${all.length.toLocaleString()}`) },
+    { id: "size", label: "Total size", icon: Weight, value: (shown) => formatBytes(sumBytes(shown, (doc) => doc.size_bytes)) },
+    { id: "linked", label: "Linked to a customer", icon: UserRound, filter: "linked", value: (shown) => shown.filter((doc) => doc.customer_user_id).length.toLocaleString(), hint: (shown) => `${shown.filter((doc) => doc.order_id).length} linked to an order` },
+    { id: "month", label: "Added this month", icon: CalendarPlus, tone: "good", filter: "month", value: (shown) => shown.filter((doc) => isThisMonth(doc.created_at)).length.toLocaleString(), hint: (shown) => `${shown.filter((doc) => withinLastDays(doc.updated_at, 7)).length} changed this week` },
   ];
 
   const actions: CollectionAction<AdminDocument>[] = [
-    { label: "Open", icon: ExternalLink, single: true, run: (rows) => { void open(rows[0], "open"); } },
-    { label: "Copy share link", icon: Link2, single: true, run: (rows) => copyShare(rows[0]) },
+    { label: "Open", icon: ExternalLink, single: true, run: (rows) => { void open(rows[0]); } },
+    { label: "Download", icon: Download, run: (rows) => download(rows) },
+    { label: "Copy share link", icon: Link2, run: (rows) => copyShare(rows) },
     { label: "Move to folder", icon: FolderInput, input: { placeholder: "Folder name", submit: "Move", suggestions: folders, onSubmit: (rows, value) => patch(rows, { folder: value.trim() || "General" }) } },
     { label: "Type", icon: Tag, more: true, options: DOCUMENT_CATEGORIES.map((category) => ({ value: category.id, label: category.label })), pick: (rows, value) => patch(rows, { category: value }) },
-    { label: "Download", icon: Download, single: true, more: true, run: (rows) => { void open(rows[0], "download"); } },
+    { label: "Add tags", icon: Tags, more: true, input: { placeholder: "Tags, comma separated", submit: "Add", suggestions: tags, onSubmit: (rows, value) => patch(rows, (doc) => ({ tags: addTags(doc.tags, value) })) } },
+    {
+      label: "Remove tags", icon: Tags, more: true, show: (rows) => rows.some((doc) => doc.tags.length > 0),
+      input: { placeholder: "Tags to remove", submit: "Remove", suggestions: tags, onSubmit: (rows, value) => patch(rows.filter((doc) => doc.tags.length), (doc) => ({ tags: removeTags(doc.tags, value) })) },
+    },
+    {
+      label: "Unlink customer", icon: UserRound, more: true, show: (rows) => rows.some((doc) => doc.customer_user_id),
+      run: (rows) => patch(rows.filter((doc) => doc.customer_user_id), { customer_user_id: null }),
+    },
+    {
+      label: "Export CSV", icon: FileDown, more: true,
+      run: (rows) => exportCsv("documents", rows, [
+        ["Name", (doc) => doc.name], ["Folder", (doc) => doc.folder], ["Type", (doc) => categoryLabel(doc.category)], ["File", (doc) => kindLabel(kindOf(doc))],
+        ["Customer", (doc) => customerOf(doc)], ["Order", (doc) => orderOf(doc)?.order_number ?? doc.order_id], ["Tags", (doc) => doc.tags.join(", ")],
+        ["Size (bytes)", (doc) => doc.size_bytes], ["Description", (doc) => doc.description], ["Uploaded", (doc) => doc.created_at], ["Changed", (doc) => doc.updated_at],
+      ], ["document", "documents"]),
+    },
     {
       label: "Delete", icon: Trash2, destructive: true, more: true,
-      confirm: { title: (rows) => `Delete ${rows.length} document${rows.length === 1 ? "" : "s"}?`, description: "The files are removed from storage too. Share links stop working.", confirmLabel: "Delete" },
+      confirm: { title: (rows) => `Delete ${plural(rows.length, "document")}?`, description: "The files are removed from storage too. Share links stop working. This can't be undone.", confirmLabel: "Delete" },
       run: async (rows) => {
-        for (const row of rows) await adminApi(`/api/admin/documents?id=${row.id}`, { method: "DELETE" });
-        const gone = new Set(rows.map((row) => row.id));
+        const gone = new Set<string>();
+        const result = await runEach(rows, async (doc) => {
+          await adminApi(`/api/admin/documents?id=${doc.id}`, { method: "DELETE" });
+          gone.add(doc.id);
+        }, { verb: "Deleted", noun: ["document", "documents"], label: (doc) => doc.name });
         data.setItems((items) => items.filter((item) => !gone.has(item.id)));
-        return "Deleted.";
+        return result;
       },
     },
   ];
+
+  const hasLinks = data.items.some((doc) => doc.customer_user_id || doc.order_id);
 
   return (
     <div
       onDragOver={(event) => { if (!missing && event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragging(true); } }}
       onDragLeave={(event) => { if (event.currentTarget === event.target) setDragging(false); }}
-      onDrop={(event) => { if (missing) return; event.preventDefault(); setDragging(false); pickFiles(event.dataTransfer.files); }}
+      onDrop={(event) => { if (missing || !event.dataTransfer.types.includes("Files")) return; event.preventDefault(); setDragging(false); pickFiles(event.dataTransfer.files); }}
       className={cn("relative", dragging && "rounded-2xl outline-dashed outline-2 outline-offset-4 outline-primary/50")}
     >
       <ToolHeader
@@ -142,28 +270,54 @@ function DocumentsBody() {
           message={message}
           storageKey="admin-documents"
           noun={["document", "documents"]}
-          views={["list", "table", "cards"]}
           getId={(doc) => doc.id}
           title={(doc) => doc.name}
-          subtitle={(doc) => [doc.folder, categoryLabel(doc.category), personName(doc.customer_user_id ? customerById.get(doc.customer_user_id) : undefined)].filter(Boolean).join(" · ")}
-          media={(doc) => <IconTile icon={KIND_ICON[fileKind(doc.name, doc.mime_type)]} />}
-          meta={(doc) => <span className="text-[11px] text-muted-foreground">{formatBytes(doc.size_bytes)}</span>}
-          searchText={(doc) => [doc.name, doc.folder, categoryLabel(doc.category), doc.description, doc.tags.join(" "), personName(doc.customer_user_id ? customerById.get(doc.customer_user_id) : undefined)].filter(Boolean).join(" ")}
+          subtitle={(doc) => [doc.folder, categoryLabel(doc.category), customerOf(doc), orderLabel(doc)].filter(Boolean).join(" · ")}
+          media={(doc) => <IconTile icon={KIND_ICON[kindOf(doc)]} />}
+          badge={(doc) => (doc.tags.length ? <>{doc.tags.slice(0, 3).map((tag) => <span key={tag} className="rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">{tag}</span>)}</> : null)}
+          meta={(doc) => <span className="text-[11px] text-muted-foreground">{formatBytes(doc.size_bytes)} · {when(doc.created_at)}</span>}
+          searchText={(doc) => [doc.name, doc.folder, categoryLabel(doc.category), kindLabel(kindOf(doc)), doc.description, doc.tags.join(" "), customerOf(doc), orderOf(doc)?.order_number].filter(Boolean).join(" ")}
           columns={columns}
           defaultSort={{ id: "uploaded", dir: "desc" }}
           filters={[
-            ...folders.map((folder) => ({ id: `f-${folder}`, label: folder, group: "Folder", icon: Folder, test: (doc: AdminDocument) => doc.folder === folder })),
+            ...folders.map((folder) => ({ id: `f-${folder.replace(/,/g, " ")}`, label: folder, group: "Folder", icon: Folder, test: (doc: AdminDocument) => doc.folder === folder })),
             ...DOCUMENT_CATEGORIES.map((category) => ({ id: `c-${category.id}`, label: category.label, group: "Type", test: (doc: AdminDocument) => doc.category === category.id })),
-            { id: "linked", label: "Linked to a customer", test: (doc) => !!doc.customer_user_id },
+            ...KINDS.map((kind) => ({ id: `k-${kind.id}`, label: kind.label, group: "File", icon: KIND_ICON[kind.id], test: (doc: AdminDocument) => kindOf(doc) === kind.id })),
+            ...tags.map((tag) => ({ id: `t-${tag.toLowerCase()}`, label: tag, group: "Tag", icon: Tag, test: (doc: AdminDocument) => doc.tags.some((item) => item.toLowerCase() === tag.toLowerCase()) })),
+            { id: "linked", label: "Linked to a customer", group: "Linked", test: (doc) => !!doc.customer_user_id },
+            { id: "order", label: "Linked to an order", group: "Linked", test: (doc) => !!doc.order_id },
+            { id: "unlinked", label: "Not linked", group: "Linked", test: (doc) => !doc.customer_user_id && !doc.order_id },
+            { id: "month", label: "Added this month", group: "When", test: (doc) => isThisMonth(doc.created_at) },
+            { id: "week", label: "Changed in the last 7 days", group: "When", test: (doc) => withinLastDays(doc.updated_at, 7) },
           ]}
+          stats={stats}
+          boards={[
+            {
+              id: "folder", label: "Folder",
+              lanes: folders.map((folder) => ({ id: folder, label: folder })),
+              lane: (doc) => doc.folder,
+              onMove: (rows, lane) => patch(rows, { folder: lane }),
+            },
+            {
+              id: "category", label: "Type",
+              lanes: DOCUMENT_CATEGORIES.map((category) => ({ id: category.id, label: category.label })),
+              lane: (doc) => doc.category,
+              onMove: (rows, lane) => patch(rows, { category: lane }),
+            },
+          ]}
+          dates={[
+            { id: "uploaded", label: "Uploaded", get: (doc) => doc.created_at },
+            { id: "updated", label: "Last changed", get: (doc) => doc.updated_at },
+          ]}
+          map={hasLinks ? { getLocation: (doc) => { const address = addressOf(doc); return address ? { address } : null; } } : undefined}
           actions={actions}
           empty={<EmptyNotice icon={FileText} title="No documents yet">Upload contracts, W-9s, vendor price lists or anything else the shop needs to keep. Drag files onto this page or use Upload.</EmptyNotice>}
-          preview={(doc) => <DocumentEditor key={doc.id} doc={doc} folders={folders} customers={customers} uploader={personName(uploaders.find((person) => person.id === doc.uploaded_by)) ?? null} onSave={async (changes) => { await patch([doc], changes); }} />}
+          preview={(doc) => <DocumentEditor key={doc.id} doc={doc} folders={folders} customers={customers} order={orderLabel(doc)} address={addressOf(doc)} uploader={personName(uploaders.find((person) => person.id === doc.uploaded_by)) ?? null} onSave={async (changes) => { await patchOne(doc, changes); }} />}
           previewActions={(doc) => (
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => void open(doc, "open")}><ExternalLink className="h-3.5 w-3.5" /> Open</Button>
-              <Button size="sm" variant="outline" onClick={() => void open(doc, "download")}><Download className="h-3.5 w-3.5" /> Download</Button>
-              <Button size="sm" variant="outline" onClick={async () => { try { setMessage({ text: await copyShare(doc) }); } catch (err) { setMessage({ text: errorMessage(err), error: true }); } }}><Link2 className="h-3.5 w-3.5" /> Share link</Button>
+              <Button size="sm" onClick={() => void open(doc)}><ExternalLink className="h-3.5 w-3.5" /> Open</Button>
+              <Button size="sm" variant="outline" onClick={async () => setMessage(await download([doc]))}><Download className="h-3.5 w-3.5" /> Download</Button>
+              <Button size="sm" variant="outline" onClick={async () => { try { setMessage({ text: await copyShare([doc]) }); } catch (err) { setMessage({ text: errorMessage(err), error: true }); } }}><Link2 className="h-3.5 w-3.5" /> Share link</Button>
             </div>
           )}
         />
@@ -172,7 +326,7 @@ function DocumentsBody() {
         onUploaded={(docs, failed) => {
           data.setItems((items) => [...docs, ...items]);
           setUploadFiles(null);
-          setMessage(failed.length ? { text: `Uploaded ${docs.length}. Failed: ${failed.join("; ")}`, error: true } : { text: `Uploaded ${docs.length} document${docs.length === 1 ? "" : "s"}.` });
+          setMessage(failed.length ? { text: `Uploaded ${docs.length}. Failed: ${failed.join("; ")}`, error: true } : { text: `Uploaded ${plural(docs.length, "document")}.` });
         }} />
     </div>
   );
@@ -255,7 +409,7 @@ function UploadDialog({ files, folders, customers, onClose, onUploaded, onMissin
   );
 }
 
-function DocumentEditor({ doc, folders, customers, uploader, onSave }: { doc: AdminDocument; folders: string[]; customers: Person[]; uploader: string | null; onSave: (changes: Record<string, unknown>) => Promise<void> }) {
+function DocumentEditor({ doc, folders, customers, order, address, uploader, onSave }: { doc: AdminDocument; folders: string[]; customers: Person[]; order: string | null; address: string | null; uploader: string | null; onSave: (changes: Record<string, unknown>) => Promise<void> }) {
   const [form, setForm] = useState({ name: doc.name, folder: doc.folder, category: doc.category as string, customer_user_id: doc.customer_user_id ?? "", description: doc.description ?? "", tags: doc.tags.join(", ") });
   const [state, setState] = useState<{ text: string; error?: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -288,7 +442,14 @@ function DocumentEditor({ doc, folders, customers, uploader, onSave }: { doc: Ad
       <FieldLabel label="Description"><Textarea value={form.description} rows={3} onChange={(event) => setForm({ ...form, description: event.target.value })} /></FieldLabel>
       {state && <p className={cn("text-sm", state.error ? "text-red-600 dark:text-red-300" : "text-emerald-600 dark:text-emerald-300")}>{state.text}</p>}
       <Button onClick={() => void save()} disabled={saving || !form.name.trim()} className="w-full">{saving ? "Saving..." : "Save changes"}</Button>
-      <DetailList rows={[["Size", formatBytes(doc.size_bytes)], ["File type", doc.mime_type], ["Uploaded", `${new Date(doc.created_at).toLocaleString()}${uploader ? ` by ${uploader}` : ""}`]]} />
+      <DetailList rows={[
+        ["Size", formatBytes(doc.size_bytes)],
+        ["File type", doc.mime_type],
+        ...(order ? [["Order", order] as [string, string]] : []),
+        ...(address ? [["Address", address] as [string, string]] : []),
+        ["Uploaded", `${new Date(doc.created_at).toLocaleString()}${uploader ? ` by ${uploader}` : ""}`],
+        ["Last changed", new Date(doc.updated_at).toLocaleString()],
+      ]} />
     </div>
   );
 }

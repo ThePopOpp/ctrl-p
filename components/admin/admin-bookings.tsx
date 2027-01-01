@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarCheck, CalendarClock, CalendarDays, CheckCircle2, CircleDot, Clock, Download, Link2, Link2Off, Loader2, MapPin, Pencil, Plus, ShieldCheck, Trash2, UserRound, XCircle } from "lucide-react";
+import { Ban, CalendarCheck, CalendarClock, CalendarDays, CheckCircle2, CircleDot, Clock, Copy, Download, Hourglass, Link2, Link2Off, Loader2, MapPin, Pencil, Plus, ShieldCheck, Trash2, UserRound, XCircle } from "lucide-react";
 
 import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -23,10 +23,10 @@ import {
   type CollectionFilter,
   type CollectionMessage,
   type CollectionSort,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { bulkMessage, exportCsv, forEachRow } from "@/components/admin/production/csv";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 
 type AppointmentType = {
   id: string;
@@ -121,11 +121,6 @@ function dateKey(value: string) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Phoenix", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
 }
 
-function startOfToday() {
-  const key = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Phoenix", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  return new Date(`${key}T00:00:00-07:00`);
-}
-
 function badgeClass(status: string) {
   if (status === "confirmed") return "bg-primary/20 text-foreground";
   if (status === "completed") return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-200";
@@ -193,18 +188,6 @@ export function AdminBookings() {
 
   const appointments = useMemo(() => bookingData?.appointments ?? [], [bookingData]);
   const types = useMemo(() => bookingData?.appointmentTypes ?? [], [bookingData]);
-  const today = startOfToday();
-  const stats = useMemo(() => {
-    const upcoming = appointments.filter((appointment) => new Date(appointment.start_time) >= new Date() && appointment.status !== "canceled");
-    return [
-      { label: "Today", value: String(appointments.filter((appointment) => dateKey(appointment.start_time) === dateKey(today.toISOString())).length), hint: "Phoenix calendar day" },
-      { label: "Upcoming", value: String(upcoming.length), hint: "Not canceled" },
-      { label: "Pending", value: String(appointments.filter((appointment) => appointment.status === "pending").length), hint: "Needs review" },
-      { label: "Confirmed", value: String(appointments.filter((appointment) => appointment.status === "confirmed").length), hint: "Ready to attend" },
-      { label: "Blocked", value: String(bookingData?.blockedTimes.length ?? 0), hint: "Manual unavailable time" },
-    ];
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- today changes only by the day
-  }, [appointments, bookingData?.blockedTimes.length]);
 
   async function refreshWithMessage(nextMessage: string) {
     const payload = await adminFetch("/api/admin/bookings");
@@ -336,8 +319,6 @@ export function AdminBookings() {
                 </div>
               </div>
 
-              <StatCards pageKey="bookings" gridClassName="md:grid-cols-2 xl:grid-cols-5" items={stats.map((item) => ({ ...item, loading: !bookingData && loading }))} />
-
               {message && <div className="mb-4 rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">{message}</div>}
 
               <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -357,6 +338,7 @@ export function AdminBookings() {
                   onRetry={() => void load()}
                   onOpen={setSelected}
                   onPatch={patchAppointments}
+                  blockedCount={bookingData?.blockedTimes.length ?? 0}
                 />
               )}
               {view === "overview" && <Overview appointments={appointments} types={types} notifications={bookingData?.notifications ?? []} onSelect={setSelected} onEditType={setEditingType} onDeleteType={deleteAppointmentType} />}
@@ -420,6 +402,7 @@ function AppointmentsCollection({
   onRetry,
   onOpen,
   onPatch,
+  blockedCount,
 }: {
   appointments: Appointment[];
   types: AppointmentType[];
@@ -430,6 +413,7 @@ function AppointmentsCollection({
   onRetry: () => void;
   onOpen: (appointment: Appointment) => void;
   onPatch: (rows: Appointment[], change: { status?: string; assigned_staff_id?: string | null }, verb: string) => Promise<CollectionMessage>;
+  blockedCount: number;
 }) {
   const typeById = useMemo(() => new Map(types.map((type) => [type.id, type])), [types]);
   const userById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
@@ -561,6 +545,19 @@ function AppointmentsCollection({
     [appointments, onPatch, staffLanes, staffName, types],
   );
 
+  const stats: CollectionStat<Appointment>[] = useMemo(() => {
+    const todayKey = dateKey(new Date().toISOString());
+    const live = (a: Appointment) => a.status !== "canceled";
+    return [
+      { id: "today", label: "Today", icon: CalendarDays, filter: "when-today", value: (shown) => shown.filter((a) => dateKey(a.start_time) === todayKey && live(a)).length, hint: () => "Phoenix calendar day" },
+      { id: "upcoming", label: "Upcoming", icon: CalendarClock, filter: "when-upcoming", value: (shown) => shown.filter((a) => new Date(a.start_time).getTime() >= Date.now() && live(a)).length, hint: () => "Not canceled" },
+      { id: "pending", label: "Pending", icon: Hourglass, tone: "warn", filter: "status-pending", value: (shown) => shown.filter((a) => a.status === "pending").length, hint: () => "Needs review" },
+      { id: "confirmed", label: "Confirmed", icon: CheckCircle2, tone: "good", filter: "status-confirmed", value: (shown) => shown.filter((a) => a.status === "confirmed").length, hint: () => "Ready to attend" },
+      { id: "unassigned", label: "Unassigned", icon: UserRound, filter: "unassigned", value: (shown) => shown.filter((a) => !a.assigned_staff_id && live(a)).length, hint: () => "No staff member yet" },
+      { id: "blocked", label: "Blocked time", icon: Ban, value: () => blockedCount, hint: () => "Set under Availability" },
+    ];
+  }, [blockedCount]);
+
   const actions: CollectionAction<Appointment>[] = [
     {
       label: "Status",
@@ -573,6 +570,17 @@ function AppointmentsCollection({
       icon: UserRound,
       options: [{ value: UNASSIGNED, label: "Unassigned" }, ...staff.map((user) => ({ value: user.id, label: user.full_name || user.email || user.id.slice(0, 8) }))],
       pick: (rows, value) => onPatch(rows, { assigned_staff_id: value === UNASSIGNED ? null : value }, value === UNASSIGNED ? "Unassigned" : "Assigned"),
+    },
+    {
+      label: "Copy emails",
+      icon: Copy,
+      more: true,
+      disabled: (rows) => (rows.some((a) => a.customer_email) ? false : "None of these have an email address."),
+      run: async (rows) => {
+        const emails = [...new Set(rows.map((a) => a.customer_email).filter(Boolean))];
+        await navigator.clipboard.writeText(emails.join(", "));
+        return `Copied ${emails.length} email address${emails.length === 1 ? "" : "es"}.`;
+      },
     },
     {
       label: "Export CSV",
@@ -650,6 +658,7 @@ function AppointmentsCollection({
           .join(" ")
       }
       filters={filters}
+      stats={stats}
       boards={boards}
       dates={dates}
       map={

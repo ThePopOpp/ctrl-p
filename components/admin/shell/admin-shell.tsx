@@ -90,7 +90,7 @@ async function fetchNavCounts(): Promise<NavCounts> {
   const counts: NavCounts = {};
   if (!orders.error && typeof orders.count === "number") counts.Orders = orders.count;
   if (!payments.error && typeof payments.count === "number") counts.Payments = payments.count;
-  if (!messages.error && typeof messages.count === "number") counts.Messages = messages.count;
+  if (!messages.error && typeof messages.count === "number") counts.Communications = messages.count; // unread messages now live under Communications → Messages
   return counts;
 }
 
@@ -135,7 +135,7 @@ export type AdminShellProps = {
   search?: ReactNode;
   /** Optional top-bar slot for compact page actions, rendered before the bell. */
   actions?: ReactNode;
-  /** Extra or overriding nav badges keyed by nav label, e.g. { Agent: "SA" }. Orders/Payments/Messages are loaded by the shell. */
+  /** Extra or overriding nav badges keyed by nav label, e.g. { Agent: "SA" }. Orders/Payments/Communications (unread messages) are loaded by the shell. */
   navBadges?: Partial<Record<string, ReactNode>>;
   /** Full-bleed main area: no padding, only the sidebar offset (for split-pane / full-height pages). */
   bleed?: boolean;
@@ -235,7 +235,7 @@ export function AdminShell({ crumb, crumbHref = "/admin/pipeline", search, actio
                   {group.items.map(([label, Icon, href]) => {
                     const active = isActive(label, href);
                     const badge = badgeFor(label);
-                    const alert = label === "Messages";
+                    const alert = label === "Communications";
                     return (
                       <Link
                         key={label}

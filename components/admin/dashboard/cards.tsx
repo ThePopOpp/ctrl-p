@@ -444,7 +444,7 @@ function QuickActions({ ctx }: { ctx: CardContext }) {
     ["Review artwork", "/admin/artwork", Upload],
     ["New invoice", "/admin/payments", FilePlus2],
     ["Schedule", "/admin/production-schedule", CalendarCheck],
-    ["Messages", "/admin/messages", MessageSquare],
+    ["Messages", "/admin/communications?tab=messages", MessageSquare],
   ];
   return (
     <Frame title="Quick actions" icon={CARDS.quick_actions.icon}>

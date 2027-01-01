@@ -1,10 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Circle, Clock, Disc, Download, FileText, Mail, MessageSquare, Mic, MicOff, Pause, Phone, PhoneCall, PhoneOff, RefreshCw, Search, Send, Smartphone, Sparkles, Trash2, Users, Voicemail, X } from "lucide-react";
+import { Bot, Circle, Clock, Disc, Download, FileText, Inbox, Mail, MessageSquare, MessageSquareQuote, Mic, MicOff, Pause, Phone, PhoneCall, PhoneOff, RefreshCw, Search, Send, Smartphone, Sparkles, Trash2, Users, Voicemail, X } from "lucide-react";
 
 import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
 import { AdminEmail } from "@/components/admin/admin-email";
+import { MessagesPanel } from "@/components/admin/admin-messages";
+import { ReviewsPanel } from "@/components/admin/admin-reviews";
+import { COMMUNICATIONS_TABS, type CommunicationsTabId } from "@/lib/admin/navigation";
 import { PhoneImportDialog } from "@/components/admin/phone-import-dialog";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
@@ -38,7 +41,18 @@ type TwilioRecording = {
 type DeviceStatus = "unregistered" | "registering" | "registered" | "error";
 type ActiveCallState = "idle" | "connecting" | "ringing" | "active" | "disconnecting";
 
-type CommunicationsTab = "calls" | "sms" | "contacts" | "ai-voice" | "email";
+// Tabs: calls, sms, contacts, ai-voice, email, messages, reviews. The open tab
+// is ?tab= in the URL (links and the back button work; /admin/messages and
+// /admin/reviews redirect here). Each tab's collections keep their own URL
+// params under a prefix (calls_, ccontacts_, msg_, contact_, tpl_, rev_, and
+// the Email tab's), which are dropped when switching tabs.
+type CommunicationsTab = CommunicationsTabId;
+
+function tabFromUrl(): CommunicationsTab {
+  if (typeof window === "undefined") return "calls";
+  const wanted = new URLSearchParams(window.location.search).get("tab");
+  return (COMMUNICATIONS_TABS as readonly string[]).includes(wanted ?? "") ? (wanted as CommunicationsTab) : "calls";
+}
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -61,7 +75,33 @@ async function getAdminToken(): Promise<string> {
 
 export function AdminCommunications() {
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
-  const [activeTab, setActiveTab] = useState<CommunicationsTab>("calls");
+  const [activeTab, setActiveTab] = useState<CommunicationsTab>(tabFromUrl);
+  // Unread messages: shown on the Messages tab (and the sidebar's Communications item on this page).
+  const [unreadMessages, setUnreadMessages] = useState<number | null>(null);
+
+  const refreshUnread = useCallback(async () => {
+    const db = getSupabaseBrowserClient();
+    if (!db) return;
+    const { count, error } = await db.from("messages").select("id", { count: "exact", head: true }).is("read_at", null);
+    if (!error && typeof count === "number") setUnreadMessages(count);
+  }, []);
+
+  /** Open a tab and put it in the URL (a new history entry, so Back returns to the last tab). */
+  const goTab = useCallback((tab: CommunicationsTab, mode: "push" | "replace" = "push") => {
+    setActiveTab(tab);
+    if (new URLSearchParams(window.location.search).get("tab") === tab) return;
+    // The previous tab's collection params (search, filters) belong to that tab: start clean.
+    const url = `${window.location.pathname}?tab=${tab}${window.location.hash}`;
+    if (mode === "push") window.history.pushState(null, "", url);
+    else window.history.replaceState(window.history.state, "", url);
+  }, []);
+
+  // Back / forward between tabs.
+  useEffect(() => {
+    const onPop = () => setActiveTab(tabFromUrl());
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   // Dialer state
   const [dialInput, setDialInput] = useState("");
@@ -126,12 +166,18 @@ export function AdminCommunications() {
         return;
       }
       setAuthState("allowed");
+      void refreshUnread();
       // Creating contacts follows "Add customer" and CSV import: admins only.
       const mayImport = Boolean(profile && (profile.role === "super_admin" || profile.role === "admin"));
       setCanPhoneImport(mayImport);
       // Scanned the "Import from phone" QR code: land on Contacts with the importer open.
       if (new URLSearchParams(window.location.search).get("import") === "phone") {
         setActiveTab("contacts");
+        if (!new URLSearchParams(window.location.search).has("tab")) {
+          const params = new URLSearchParams(window.location.search);
+          params.set("tab", "contacts");
+          window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}`);
+        }
         if (mayImport) {
           setPhoneImportAuto(true);
           setPhoneImportOpen(true);
@@ -599,7 +645,7 @@ export function AdminCommunications() {
 
 
   return (
-    <AdminShell crumb={["Communications"]}>
+    <AdminShell crumb={["Communications"]} navBadges={unreadMessages ? { Communications: unreadMessages } : undefined}>
       {() => (
         <>
           {authState === "checking" && (
@@ -625,7 +671,7 @@ export function AdminCommunications() {
                   <h1 className="text-[25px] font-semibold tracking-tight">Communications</h1>
                   <DeviceStatusDot status={deviceStatus} />
                 </div>
-                <p className="text-sm text-muted-foreground">Voice calls, SMS messaging, contacts, and AI voice — powered by Twilio.</p>
+                <p className="text-sm text-muted-foreground">Calls, texts, contacts, AI voice, email, customer messages and reviews in one place.</p>
               </div>
 
               {/* Tab navigation */}
@@ -636,10 +682,14 @@ export function AdminCommunications() {
                   ["contacts", Users, "Contacts"],
                   ["ai-voice", Bot, "AI Voice"],
                   ["email", Mail, "Email"],
+                  ["messages", Inbox, "Messages"],
+                  ["reviews", MessageSquareQuote, "Reviews"],
                 ] as const).map(([tab, Icon, label]) => (
                   <button
                     key={tab}
-                    onClick={() => setActiveTab(tab)}
+                    type="button"
+                    aria-current={activeTab === tab ? "page" : undefined}
+                    onClick={() => goTab(tab)}
                     className={cn(
                       "flex shrink-0 items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium -mb-px transition-colors",
                       activeTab === tab
@@ -648,6 +698,11 @@ export function AdminCommunications() {
                     )}
                   >
                     <Icon className="h-4 w-4" />{label}
+                    {tab === "messages" && unreadMessages ? (
+                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-[10px] font-semibold text-white" aria-label={`${unreadMessages} unread`}>
+                        {unreadMessages > 99 ? "99+" : unreadMessages}
+                      </span>
+                    ) : null}
                   </button>
                 ))}
               </div>
@@ -898,8 +953,8 @@ export function AdminCommunications() {
                       otherParty={callOtherParty}
                       recorded={(sid) => (callRecordings[sid] ?? []).length > 0}
                       renderDetail={renderCallDetail}
-                      onCallBack={(number) => { setActiveTab("calls"); setDialInput(number); }}
-                      onSms={(number) => { setActiveTab("sms"); setSmsTo(number); }}
+                      onCallBack={(number) => { goTab("calls"); setDialInput(number); }}
+                      onSms={(number) => { goTab("sms"); setSmsTo(number); }}
                       onOnlyNumber={(number) => setNumberFilter(normalizeNumber(number))}
                       noun={historyTab === "voicemail" ? ["voicemail", "voicemails"] : ["call", "calls"]}
                       storageKey={historyTab === "voicemail" ? "admin-comms-voicemail" : "admin-comms-calls"}
@@ -970,7 +1025,7 @@ export function AdminCommunications() {
                         contacts={filteredContacts}
                         search={contactSearch}
                         onSearchChange={setContactSearch}
-                        onCallContact={(phone) => { setActiveTab("calls"); setDialInput(phone); }}
+                        onCallContact={(phone) => { goTab("calls"); setDialInput(phone); }}
                         onSmsContact={(phone) => setSmsTo(phone)}
                         onEmailContact={() => {}}
                       />
@@ -986,8 +1041,8 @@ export function AdminCommunications() {
                     contacts={contacts}
                     loading={contactsLoading}
                     onRetry={() => void loadContacts()}
-                    onCall={(phone) => { setActiveTab("calls"); setDialInput(phone); }}
-                    onSms={(phone) => { setActiveTab("sms"); setSmsTo(phone); }}
+                    onCall={(phone) => { goTab("calls"); setDialInput(phone); }}
+                    onSms={(phone) => { goTab("sms"); setSmsTo(phone); }}
                     toolbar={canPhoneImport ? (
                       <Button variant="outline" size="sm" onClick={() => { setPhoneImportAuto(false); setPhoneImportOpen(true); }} className="h-9 gap-1.5 text-xs">
                         <Smartphone className="h-3.5 w-3.5" />From phone
@@ -1001,7 +1056,7 @@ export function AdminCommunications() {
                       onClose={() => {
                         setPhoneImportOpen(false);
                         setPhoneImportAuto(false);
-                        if (window.location.search.includes("import=phone")) window.history.replaceState(null, "", window.location.pathname);
+                        if (window.location.search.includes("import=phone")) window.history.replaceState(window.history.state, "", `${window.location.pathname}?tab=contacts`);
                       }}
                       onImported={() => void loadContacts()}
                     />
@@ -1017,6 +1072,16 @@ export function AdminCommunications() {
               {/* ─── EMAIL TAB ─── */}
               {activeTab === "email" && (
                 <AdminEmail />
+              )}
+
+              {/* ─── MESSAGES TAB ─── */}
+              {activeTab === "messages" && (
+                <MessagesPanel embedded onUnreadChange={() => void refreshUnread()} />
+              )}
+
+              {/* ─── REVIEWS TAB ─── */}
+              {activeTab === "reviews" && (
+                <ReviewsPanel embedded />
               )}
             </>
           )}

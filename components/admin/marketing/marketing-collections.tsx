@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
-import { AtSign, Copy, Download, Mail, Megaphone, MessageSquare, Phone, Repeat, Send, UserX, Users } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AtSign, Copy, Download, Mail, MapPin, Megaphone, MessageSquare, Phone, Repeat, Send, UserCheck, UserX, Users } from "lucide-react";
 
 import {
   CollectionView,
@@ -10,10 +10,12 @@ import {
   type CollectionBoard,
   type CollectionColumn,
   type CollectionFilter,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { DetailList, IconTile, muted } from "@/components/admin/collection/kit";
 import { fmtDate, fmtDateTime, human } from "@/components/admin/pipeline/pipeline-ui";
 import { copyText, downloadCsv, plural, rowsToCsv, today } from "@/components/admin/content/collection-utils";
+import { loadUserAddresses } from "@/components/admin/orders/collection-helpers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { AdminUser } from "@/lib/admin/types";
@@ -41,6 +43,8 @@ function ReachBadge({ reach }: { reach: Reach }) {
   return <Badge className={cn("whitespace-nowrap", tone)}>{REACH_LABEL[reach]}</Badge>;
 }
 
+const count = <T,>(rows: T[], test: (row: T) => boolean) => rows.filter(test).length;
+
 const USER_CSV: [string, (u: AdminUser) => unknown][] = [
   ["id", (u) => u.id],
   ["name", (u) => u.full_name],
@@ -66,6 +70,19 @@ export function AudienceCollection({
   onCampaign: (users: AdminUser[]) => void;
 }) {
   const roles = useMemo(() => [...new Set(users.map((u) => u.role))].sort(), [users]);
+  // Saved addresses (default shipping first) for the map view.
+  const [addresses, setAddresses] = useState<Map<string, string>>(() => new Map());
+  const userIds = useMemo(() => users.map((u) => u.id).sort().join(","), [users]);
+  useEffect(() => {
+    let live = true;
+    if (!userIds) return;
+    void loadUserAddresses(userIds.split(",")).then((found) => {
+      if (live) setAddresses(found);
+    });
+    return () => {
+      live = false;
+    };
+  }, [userIds]);
   const statuses = useMemo(() => [...new Set(users.map((u) => u.status || "unknown"))].sort(), [users]);
 
   const columns: CollectionColumn<AdminUser>[] = [
@@ -97,6 +114,15 @@ export function AudienceCollection({
     { id: "has-phone", label: "Has phone", icon: Phone, test: (u) => Boolean(u.phone) },
     { id: "no-contact", label: "No contact info", icon: UserX, test: (u) => !u.email && !u.phone },
     { id: "has-company", label: "Has company", test: (u) => Boolean(u.company) },
+    { id: "has-address", label: "Has address", icon: MapPin, test: (u) => addresses.has(u.id) },
+  ];
+
+  const stats: CollectionStat<AdminUser>[] = [
+    { id: "total", label: "People", icon: Users, value: (shown) => shown.length, hint: (shown, all) => (shown.length === all.length ? "Everyone" : `Matching, of ${all.length}`) },
+    { id: "email", label: "Email ready", icon: AtSign, tone: "good", filter: "has-email", value: (_s, all) => count(all, (u) => Boolean(u.email)), hint: (_s, all) => `of ${all.length}` },
+    { id: "sms", label: "SMS ready", icon: Phone, tone: "good", filter: "has-phone", value: (_s, all) => count(all, (u) => Boolean(u.phone)), hint: (_s, all) => `of ${all.length}` },
+    { id: "none", label: "No contact info", icon: UserX, tone: "bad", filter: "no-contact", value: (_s, all) => count(all, (u) => !u.email && !u.phone), hint: () => "Can't be reached" },
+    { id: "active", label: "Active", icon: UserCheck, value: (_s, all) => count(all, (u) => u.status === "active"), hint: () => "Role audiences send to these" },
   ];
 
   const boards: CollectionBoard<AdminUser>[] = [
@@ -129,7 +155,7 @@ export function AudienceCollection({
       icon: Download,
       more: true,
       run: (rows) => {
-        downloadCsv(`audience-${today()}.csv`, rowsToCsv(rows, USER_CSV));
+        downloadCsv(`audience-${today()}.csv`, rowsToCsv(rows, [...USER_CSV, ["address", (u: AdminUser) => addresses.get(u.id) ?? null]]));
         return `Exported ${plural(rows.length, "person", "people")} to CSV.`;
       },
     },
@@ -153,13 +179,15 @@ export function AudienceCollection({
       meta={(u) => <span className="whitespace-nowrap">Joined {fmtDate(u.created_at)}</span>}
       columns={columns}
       defaultSort={{ id: "created", dir: "desc" }}
-      searchText={(u) => [u.full_name, u.email, u.phone, u.company, u.role, u.status].filter(Boolean).join(" ")}
+      searchText={(u) => [u.full_name, u.email, u.phone, u.company, u.role, u.status, addresses.get(u.id)].filter(Boolean).join(" ")}
       filters={filters}
+      stats={stats}
       boards={boards}
       dates={[
         { id: "created", label: "Joined", get: (u) => u.created_at },
         { id: "login", label: "Last login", get: (u) => u.last_login_at ?? null },
       ]}
+      map={{ getLocation: (u) => (addresses.get(u.id) ? { address: addresses.get(u.id) } : null) }}
       actions={actions}
       preview={(u) => (
         <DetailList
@@ -171,6 +199,7 @@ export function AudienceCollection({
             ["Role", human(u.role)],
             ["Status", human(u.status)],
             ["Reachable by", REACH_LABEL[reachOf(u)]],
+            ["Address", addresses.get(u.id) ?? null],
             ["Joined", fmtDateTime(u.created_at)],
             ["Last login", u.last_login_at ? fmtDateTime(u.last_login_at) : null],
           ]}
@@ -184,7 +213,7 @@ export function AudienceCollection({
       storageKey="admin-marketing-audience"
       urlPrefix="aud_"
       defaultView="table"
-      views={["list", "table", "cards", "board", "calendar"]}
+      views={["list", "table", "cards", "board", "calendar", "map"]}
       noun={["person", "people"]}
       empty={<span className="flex flex-col items-center gap-2"><Users className="h-6 w-6" />No accounts to reach yet.</span>}
     />
@@ -260,6 +289,7 @@ export function CampaignsCollection({
   onResend: (campaign: Campaign) => void;
 }) {
   const userById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
+  const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
   const who = (id: string | null) => (id ? userById.get(id) : undefined);
   const channels = useMemo(() => {
     const seen = new Set(data.items.map((c) => c.channel));
@@ -288,6 +318,14 @@ export function CampaignsCollection({
     ...channels.map((ch) => ({ id: `ch-${ch}`, label: channelLabel(ch), group: "Channel", test: (c: Campaign) => c.channel === ch })),
     { id: "bulk", label: "Bulk sends (2+ people)", icon: Users, test: (c) => c.recipients.length > 1 },
     { id: "single", label: "One-to-one", test: (c) => c.recipients.length <= 1 },
+    { id: "month", label: "Last 30 days", test: (c) => Boolean(c.sentAt && c.sentAt >= monthAgo) },
+  ];
+
+  const stats: CollectionStat<Campaign>[] = [
+    { id: "total", label: "Sends", icon: Megaphone, value: (shown) => shown.length, hint: (shown, all) => (shown.length === all.length ? "All time (last 2,000 messages)" : `Matching, of ${all.length}`) },
+    { id: "bulk", label: "Bulk sends", icon: Users, filter: "bulk", value: (_s, all) => count(all, (c) => c.recipients.length > 1), hint: () => "Two or more people" },
+    { id: "month", label: "Last 30 days", icon: Send, filter: "month", value: (_s, all) => count(all, (c) => Boolean(c.sentAt && c.sentAt >= monthAgo)), hint: () => "Sends this month" },
+    { id: "recipients", label: "Messages sent", icon: Mail, value: (shown) => shown.reduce((sum, c) => sum + c.recipients.length, 0).toLocaleString(), hint: () => "Across the shown sends" },
   ];
 
   const actions: CollectionAction<Campaign>[] = [
@@ -337,6 +375,7 @@ export function CampaignsCollection({
       defaultSort={{ id: "sent", dir: "desc" }}
       searchText={(c) => [c.subject, c.body, ...c.recipients.map((r) => { const u = who(r.userId); return u ? `${u.full_name ?? ""} ${u.email ?? ""}` : ""; })].filter(Boolean).join(" ")}
       filters={filters}
+      stats={stats}
       boards={[{ id: "channel", label: "Channel", lanes: channels.map((ch) => ({ id: ch, label: <ChannelBadge channel={ch} /> })), lane: (c) => c.channel }]}
       dates={[{ id: "sent", label: "Sent", get: (c) => c.sentAt }]}
       actions={actions}
@@ -378,7 +417,7 @@ export function CampaignsCollection({
       storageKey="admin-marketing-campaigns"
       urlPrefix="camp_"
       defaultView="list"
-      views={["list", "table", "board", "calendar"]}
+      views={["list", "table", "cards", "board", "calendar"]}
       noun={["campaign", "campaigns"]}
       empty={<span className="flex flex-col items-center gap-2"><Megaphone className="h-6 w-6" />Nothing sent yet. Campaigns you send show up here.</span>}
     />

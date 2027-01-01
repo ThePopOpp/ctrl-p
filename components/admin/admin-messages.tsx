@@ -60,7 +60,20 @@ function formatDate(value: string | null | undefined) {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
+/** The Messages page as its own page (kept for direct use; /admin/messages now redirects to the Communications tab). */
 export function AdminMessages() {
+  return <AdminShell crumb={["Messages"]}>{() => <MessagesPanel />}</AdminShell>;
+}
+
+type MessagesPanelProps = {
+  /** Inside Communications: no page heading, the search box sits on the actions row. */
+  embedded?: boolean;
+  /** Called after messages are marked read or new ones arrive, so a parent can refresh its unread count. */
+  onUnreadChange?: () => void;
+};
+
+/** Messages, templates and contact-page submissions: the body of the Messages tab in Communications. */
+export function MessagesPanel({ embedded = false, onUnreadChange }: MessagesPanelProps = {}) {
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
   const [data, setData] = useState<AdminDashboardData | null>(null);
   const [config, setConfig] = useState<MessagingConfig | null>(null);
@@ -121,6 +134,7 @@ export function AdminMessages() {
     setTemplates(nextTemplates);
     setContactSubmissions(nextContacts);
     if (inboxMode === "all") void allMessages.reload();
+    onUnreadChange?.();
   }
 
   async function refreshContacts() {
@@ -186,7 +200,7 @@ export function AdminMessages() {
       const readAt = new Date().toISOString();
       allMessages.setItems((list) => list.map((m) => (m.id === row.id ? { ...m, read_at: readAt } : m)));
       setData((current) => current ? { ...current, messages: current.messages.map((m) => (m.id === row.id ? { ...m, read_at: readAt } : m)) } : current);
-    }, "Marked read:", ["message", "messages"]);
+    }, "Marked read:", ["message", "messages"]).finally(() => onUnreadChange?.());
   }
 
   function replyTo(message: DashMessage) {
@@ -230,6 +244,7 @@ export function AdminMessages() {
     );
     try {
       await markMessageRead(message.id, message.order_id);
+      onUnreadChange?.();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not mark message as read.");
     }
@@ -286,8 +301,6 @@ export function AdminMessages() {
   const contactThisWeek = contactSubmissions.filter((s) => s.created_at >= weekAgo).length;
 
   return (
-    <AdminShell crumb={["Messages"]} search={<div className="relative hidden w-[260px] md:block xl:w-[380px]"><Search className="absolute left-3 top-2 h-4 w-4 text-muted-foreground" /><Input className="h-8 rounded-lg pl-9 text-xs" placeholder="Search messages, customers, orders..." value={activeSection === "contact" ? contactQuery : query} onChange={(e) => activeSection === "contact" ? setContactQuery(e.target.value) : setQuery(e.target.value)} /></div>}>
-      {() => (
         <>
           {authState === "checking" && (
             <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>
@@ -297,7 +310,7 @@ export function AdminMessages() {
               <CardContent className="p-5">
                 <div className="font-semibold text-red-600 dark:text-red-300">Admin access required</div>
                 <p className="mt-2 text-sm text-muted-foreground">Sign in with an active staff or admin account before opening messages.</p>
-                <Button className="mt-4" asChild><a href="/login?redirect=/admin/messages">Go to login</a></Button>
+                <Button className="mt-4" asChild><a href="/login?redirect=/admin/communications%3Ftab%3Dmessages">Go to login</a></Button>
               </CardContent>
             </Card>
           )}
@@ -305,12 +318,35 @@ export function AdminMessages() {
             <>
               {/* Page heading + actions */}
               <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-                <div>
-                  <h1 className="text-[25px] font-semibold tracking-tight">Messaging command center</h1>
-                  <p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">
-                    Manage customer conversations, Twilio SMS, SMTP outbound email, IMAP inbox sync, notifications, templates, and contact form messages.
-                  </p>
-                </div>
+                {embedded ? (
+                  <div className="relative w-full md:max-w-sm">
+                    <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      className="h-9 pl-9 text-sm"
+                      aria-label={activeSection === "contact" ? "Search contact messages" : "Search messages"}
+                      placeholder={activeSection === "contact" ? "Search contact messages..." : "Search messages, customers, orders..."}
+                      value={activeSection === "contact" ? contactQuery : query}
+                      onChange={(e) => (activeSection === "contact" ? setContactQuery(e.target.value) : setQuery(e.target.value))}
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <h1 className="text-[25px] font-semibold tracking-tight">Messaging command center</h1>
+                    <p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">
+                      Manage customer conversations, Twilio SMS, SMTP outbound email, IMAP inbox sync, notifications, templates, and contact form messages.
+                    </p>
+                    <div className="relative mt-3 w-full md:max-w-sm">
+                      <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        className="h-9 pl-9 text-sm"
+                        aria-label="Search messages"
+                        placeholder="Search messages, customers, orders..."
+                        value={activeSection === "contact" ? contactQuery : query}
+                        onChange={(e) => (activeSection === "contact" ? setContactQuery(e.target.value) : setQuery(e.target.value))}
+                      />
+                    </div>
+                  </div>
+                )}
                 <div className="flex gap-2">
                   {activeSection === "inbox" ? (
                     <>
@@ -578,8 +614,6 @@ export function AdminMessages() {
           }}
         />
         </>
-      )}
-    </AdminShell>
   );
 }
 

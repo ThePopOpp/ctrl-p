@@ -1,15 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Archive, ArchiveRestore, ArrowLeft, CalendarClock, CheckCircle2, Flag, ListChecks, Pencil, Plus, Tag, Trash2, UserRound } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, CalendarClock, CheckCircle2, Download, Flag, ListChecks, Palette, PanelRightOpen, Pencil, Plus, Tag, Trash2, UserRound } from "lucide-react";
 
-import { CollectionView, useCollectionData, type CollectionAction, type CollectionColumn } from "@/components/admin/collection/collection-view";
+import { CollectionView, useCollectionData, type CollectionAction, type CollectionColumn, type CollectionFilter, type CollectionStat } from "@/components/admin/collection/collection-view";
 import { DetailList } from "@/components/admin/collection/kit";
+import { exportCsv, runEach } from "@/components/admin/orders/collection-helpers";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { EmptyNotice, ErrorNotice, FieldLabel, LoadingNotice, NativeSelect, NeedsMigrationNotice, ToolHeader, errorMessage, isNeedsMigration } from "@/components/admin/tools/tool-ui";
+import { EmptyNotice, FieldLabel, NativeSelect, NeedsMigrationNotice, ToolHeader, errorMessage, isNeedsMigration } from "@/components/admin/tools/tool-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -112,8 +112,82 @@ function PlansBody({ profile }: { profile: AdminProfile }) {
     );
   }
 
-  const visible = (data?.plans ?? []).filter((item) => (showArchived ? item.status === "archived" : item.status === "active"));
-  const archivedCount = (data?.plans ?? []).filter((item) => item.status === "archived").length;
+  const all = data?.plans ?? [];
+  const visible = all.filter((item) => (showArchived ? item.status === "archived" : item.status === "active"));
+  const archivedCount = all.filter((item) => item.status === "archived").length;
+  const staff = data?.staff ?? [];
+  const today = todayIn();
+  const weekAhead = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  const progressOf = (item: PlanSummary) => (item.tasks ? Math.round((item.done / item.tasks) * 100) : 0);
+  const stage = (item: PlanSummary) => (item.tasks > 0 && item.done >= item.tasks ? "done" : item.done > 0 ? "underway" : "not_started");
+  const isLate = (item: PlanSummary) => !!item.due_date && item.due_date < today && stage(item) !== "done";
+  const ownerOptions = [{ value: "", label: "No owner" }, ...staff.map((member) => ({ value: member.id, label: member.full_name || member.email || "Staff" }))];
+
+  async function patchPlans(rows: PlanSummary[], changes: Record<string, unknown>, verb: string) {
+    try {
+      return await runEach(rows, (item) => adminApi(`/api/admin/plans?id=${item.id}`, { method: "PATCH", json: changes }), { verb, noun: ["plan", "plans"], label: (item) => item.name });
+    } finally {
+      await load();
+    }
+  }
+
+  const columns: CollectionColumn<PlanSummary>[] = [
+    { id: "name", label: "Plan", className: "min-w-[14rem]", sort: (item) => item.name.toLowerCase(), cell: (item) => <span className="flex items-center gap-2"><span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", colorDot(item.color))} /><span className="truncate font-medium">{item.name}</span></span> },
+    { id: "progress", label: "Progress", sort: progressOf, cell: (item) => <ProgressBar item={item} /> },
+    { id: "tasks", label: "Tasks", className: "text-right tabular-nums", sort: (item) => item.tasks, cell: (item) => `${item.done}/${item.tasks}` },
+    { id: "overdue", label: "Overdue", className: "text-right tabular-nums", sort: (item) => item.overdue, cell: (item) => (item.overdue ? <span className="font-medium text-rose-600 dark:text-rose-300">{item.overdue}</span> : <span className="text-muted-foreground">0</span>) },
+    { id: "owner", label: "Owner", sort: (item) => staffName(staff, item.owner_id), cell: (item) => staffName(staff, item.owner_id) ?? <span className="text-muted-foreground">—</span> },
+    { id: "start", label: "Start", className: "whitespace-nowrap", sort: (item) => item.start_date, cell: (item) => shortDate(item.start_date) ?? <span className="text-muted-foreground">—</span> },
+    { id: "due", label: "Due", className: "whitespace-nowrap", sort: (item) => item.due_date ?? "9999", cell: (item) => (item.due_date ? <span className={cn(isLate(item) && "font-medium text-rose-600 dark:text-rose-300")}>{shortDate(item.due_date)}</span> : <span className="text-muted-foreground">—</span>) },
+  ];
+
+  const filters: CollectionFilter<PlanSummary>[] = [
+    { id: "mine", label: "I own", icon: UserRound, test: (item) => item.owner_id === profile.id },
+    { id: "overdue", label: "Has overdue tasks", test: (item) => item.overdue > 0 },
+    { id: "late", label: "Past due date", test: isLate },
+    { id: "due-week", label: "Due in 7 days", test: (item) => !!item.due_date && item.due_date >= today && item.due_date <= weekAhead },
+    { id: "stage-not_started", label: "Not started", group: "Progress", test: (item) => stage(item) === "not_started" },
+    { id: "stage-underway", label: "Underway", group: "Progress", test: (item) => stage(item) === "underway" },
+    { id: "stage-done", label: "All tasks done", group: "Progress", test: (item) => stage(item) === "done" },
+    ...PLAN_COLORS.filter((color) => visible.some((item) => item.color === color.id)).map((color) => ({ id: `color-${color.id}`, label: color.id[0].toUpperCase() + color.id.slice(1), group: "Color", test: (item: PlanSummary) => item.color === color.id })),
+  ];
+
+  const stats: CollectionStat<PlanSummary>[] = [
+    { id: "plans", label: showArchived ? "Archived plans" : "Active plans", icon: ListChecks, value: (shown) => shown.length, hint: (_shown, rows) => `${rows.length} in this tab` },
+    { id: "tasks", label: "Tasks done", icon: CheckCircle2, tone: "good", value: (shown) => `${shown.reduce((sum, item) => sum + item.done, 0)}/${shown.reduce((sum, item) => sum + item.tasks, 0)}`, hint: (shown) => { const total = shown.reduce((sum, item) => sum + item.tasks, 0); return total ? `${Math.round((shown.reduce((sum, item) => sum + item.done, 0) / total) * 100)}% complete` : "No tasks yet"; } },
+    { id: "overdue", label: "With overdue tasks", icon: Flag, tone: "bad", filter: "overdue", value: (shown) => shown.filter((item) => item.overdue > 0).length, hint: (shown) => `${shown.reduce((sum, item) => sum + item.overdue, 0)} overdue tasks` },
+    { id: "due-week", label: "Due in 7 days", icon: CalendarClock, tone: "warn", filter: "due-week", value: (shown) => shown.filter((item) => !!item.due_date && item.due_date >= today && item.due_date <= weekAhead).length },
+    { id: "mine", label: "Owned by me", icon: UserRound, filter: "mine", value: (shown) => shown.filter((item) => item.owner_id === profile.id).length },
+  ];
+
+  const actions: CollectionAction<PlanSummary>[] = [
+    { label: "Open", icon: PanelRightOpen, single: true, run: (rows) => openPlan(rows[0].id) },
+    { label: "Edit", icon: Pencil, single: true, run: (rows) => setEditing(rows[0]) },
+    { label: "Owner", icon: UserRound, options: ownerOptions, pick: (rows, value) => patchPlans(rows, { owner_id: value || null }, "Updated") },
+    { label: "Due date", icon: CalendarClock, when: { submit: "Set due date", mode: "date", onSubmit: (rows, iso) => patchPlans(rows, { due_date: iso.slice(0, 10) }, "Updated") } },
+    { label: "Color", icon: Palette, more: true, options: PLAN_COLORS.map((color) => ({ value: color.id, label: color.id[0].toUpperCase() + color.id.slice(1) })), pick: (rows, value) => patchPlans(rows, { color: value }, "Recolored") },
+    showArchived
+      ? { label: "Restore", icon: ArchiveRestore, clearOnSuccess: true, run: (rows) => patchPlans(rows, { status: "active" }, "Restored") }
+      : { label: "Archive", icon: Archive, clearOnSuccess: true, run: (rows) => patchPlans(rows, { status: "archived" }, "Archived") },
+    {
+      label: "Export CSV", icon: Download, more: true,
+      run: (rows) => exportCsv("plans", rows, [
+        ["name", (item) => item.name], ["status", (item) => item.status], ["tasks", (item) => item.tasks], ["done", (item) => item.done], ["overdue", (item) => item.overdue],
+        ["owner", (item) => staffName(staff, item.owner_id)], ["start_date", (item) => item.start_date], ["due_date", (item) => item.due_date], ["template", (item) => item.template], ["created_at", (item) => item.created_at],
+      ], ["plan", "plans"]),
+    },
+    {
+      label: "Delete", icon: Trash2, destructive: true, more: true,
+      confirm: { title: (rows) => `Delete ${rows.length === 1 ? `"${rows[0].name}"` : `${rows.length} plans`}?`, description: (rows) => `This deletes ${rows.reduce((sum, item) => sum + item.tasks, 0)} task(s) too. It can't be undone.`, confirmLabel: "Delete" },
+      run: async (rows) => {
+        try {
+          return await runEach(rows, (item) => adminApi(`/api/admin/plans?id=${item.id}`, { method: "DELETE" }), { verb: "Deleted", noun: ["plan", "plans"], label: (item) => item.name });
+        } finally {
+          await load();
+        }
+      },
+    },
+  ];
 
   return (
     <>
@@ -122,47 +196,71 @@ function PlansBody({ profile }: { profile: AdminProfile }) {
         description="Task boards for work bigger than one order: large jobs, installs, trade shows, product launches and vendor setup. Start from a template, assign tasks and drag them across the board."
         actions={<Button onClick={() => setCreating(true)} disabled={!data}><Plus className="h-4 w-4" /> New plan</Button>}
       />
-      <div className="mb-4 flex gap-1 rounded-lg border bg-muted/40 p-1 text-xs font-medium sm:w-fit">
-        <button type="button" className={cn("rounded-md px-3 py-1", !showArchived ? "bg-card shadow-sm" : "text-muted-foreground")} onClick={() => setShowArchived(false)}>Active</button>
-        <button type="button" className={cn("rounded-md px-3 py-1", showArchived ? "bg-card shadow-sm" : "text-muted-foreground")} onClick={() => setShowArchived(true)}>Archived{archivedCount ? ` (${archivedCount})` : ""}</button>
-      </div>
-      {error ? <ErrorNotice message={error} onRetry={() => void load()} />
-        : loading && !data ? <LoadingNotice label="Loading plans..." />
-          : visible.length === 0 ? (
-            <EmptyNotice icon={ListChecks} title={showArchived ? "No archived plans" : "No plans yet"}>
-              {showArchived ? "Archived plans show up here." : <>Plans keep the steps of a big job in one place. <button type="button" className="font-medium text-foreground underline" onClick={() => setCreating(true)}>Start one from a template</button>.</>}
-            </EmptyNotice>
-          ) : (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {visible.map((item) => {
-                const progress = item.tasks ? Math.round((item.done / item.tasks) * 100) : 0;
-                return (
-                  <button key={item.id} type="button" onClick={() => openPlan(item.id)} className="text-left">
-                    <Card className="h-full transition hover:border-foreground/30 hover:shadow-sm">
-                      <CardContent className="space-y-3 p-4">
-                        <div className="flex items-start gap-2">
-                          <span className={cn("mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full", colorDot(item.color))} />
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate font-semibold">{item.name}</div>
-                            {item.description && <div className="line-clamp-2 text-xs text-muted-foreground">{item.description}</div>}
-                          </div>
-                          {item.overdue > 0 && <Badge variant="destructive" className="shrink-0">{item.overdue} overdue</Badge>}
-                        </div>
-                        <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${progress}%` }} /></div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                          <span>{item.done}/{item.tasks} done</span>
-                          {item.due_date && <span className="flex items-center gap-1"><CalendarClock className="h-3 w-3" /> Due {shortDate(item.due_date)}</span>}
-                          {item.owner_id && <span className="flex items-center gap-1"><UserRound className="h-3 w-3" /> {staffName(data!.staff, item.owner_id)}</span>}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+      <CollectionView<PlanSummary>
+        items={visible}
+        loading={loading}
+        error={error}
+        onRetry={() => void load()}
+        storageKey="admin-plans"
+        urlPrefix="p"
+        noun={["plan", "plans"]}
+        defaultView="cards"
+        getId={(item) => item.id}
+        title={(item) => item.name}
+        subtitle={(item) => item.description || [staffName(staff, item.owner_id), item.due_date ? `Due ${shortDate(item.due_date)}` : null].filter(Boolean).join(" · ") || null}
+        media={(item) => <span className={cn("mt-1 block h-2.5 w-2.5 shrink-0 rounded-full", colorDot(item.color))} />}
+        badge={(item) => (item.overdue > 0 ? <Badge variant="destructive" className="shrink-0">{item.overdue} overdue</Badge> : null)}
+        meta={(item) => (
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>{item.done}/{item.tasks} done</span>
+            {item.due_date && <span className="flex items-center gap-1"><CalendarClock className="h-3 w-3" /> {shortDate(item.due_date)}</span>}
+          </span>
+        )}
+        searchText={(item) => [item.name, item.description, item.template, staffName(staff, item.owner_id)].filter(Boolean).join(" ")}
+        columns={columns}
+        sorts={[{ id: "updated", label: "Last updated", get: (item) => item.updated_at }, { id: "created", label: "Created", get: (item) => item.created_at }]}
+        defaultSort={{ id: "updated", dir: "desc" }}
+        filters={filters}
+        stats={stats}
+        boards={[
+          {
+            id: "progress", label: "Progress", lane: stage,
+            lanes: [{ id: "not_started", label: "Not started", droppable: false }, { id: "underway", label: "Underway", droppable: false }, { id: "done", label: "All tasks done", droppable: false }],
+          },
+          {
+            id: "owner", label: "Owner", lane: (item) => item.owner_id ?? "",
+            lanes: ownerOptions.map((option) => ({ id: option.value, label: option.label })),
+            onMove: (rows, lane) => patchPlans(rows, { owner_id: lane || null }, "Reassigned"),
+          },
+        ]}
+        dates={[{ id: "due", label: "Due date", get: (item) => item.due_date }, { id: "start", label: "Start date", get: (item) => item.start_date }]}
+        actions={actions}
+        onOpen={(item) => openPlan(item.id)}
+        lead={
+          <div className="flex gap-1 rounded-lg border bg-muted/40 p-1 text-xs font-medium">
+            <button type="button" className={cn("rounded-md px-3 py-1", !showArchived ? "bg-card shadow-sm" : "text-muted-foreground")} onClick={() => setShowArchived(false)}>Active</button>
+            <button type="button" className={cn("rounded-md px-3 py-1", showArchived ? "bg-card shadow-sm" : "text-muted-foreground")} onClick={() => setShowArchived(true)}>Archived{archivedCount ? ` (${archivedCount})` : ""}</button>
+          </div>
+        }
+        empty={
+          <EmptyNotice icon={ListChecks} title={showArchived ? "No archived plans" : "No plans yet"}>
+            {showArchived ? "Archived plans show up here." : <>Plans keep the steps of a big job in one place. <button type="button" className="font-medium text-foreground underline" onClick={() => setCreating(true)}>Start one from a template</button>.</>}
+          </EmptyNotice>
+        }
+      />
       {data && <PlanDialog open={creating} plan={null} templates={data.templates} staff={data.staff} onOpenChange={setCreating} onSaved={async (created) => { setCreating(false); await load(); if (created) openPlan(created); }} />}
+      {data && <PlanDialog open={!!editing} plan={editing} templates={data.templates} staff={data.staff} onOpenChange={(open) => !open && setEditing(null)} onSaved={async () => { setEditing(null); await load(); }} />}
     </>
+  );
+}
+
+function ProgressBar({ item }: { item: PlanSummary }) {
+  const progress = item.tasks ? Math.round((item.done / item.tasks) * 100) : 0;
+  return (
+    <span className="flex min-w-[7rem] items-center gap-2">
+      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-emerald-500" style={{ width: `${progress}%` }} /></span>
+      <span className="w-9 text-right text-xs tabular-nums text-muted-foreground">{progress}%</span>
+    </span>
   );
 }
 
@@ -330,7 +428,7 @@ function PlanBoard({ plan, staff, me, onBack, onEdit, onArchive, onDelete, onCha
         urlPrefix="t"
         noun={["task", "tasks"]}
         defaultView="board"
-        views={["board", "list", "table", "calendar"]}
+        views={["board", "list", "table", "cards", "calendar"]}
         getId={(task) => task.id}
         title={(task) => task.title}
         subtitle={(task) => [staffName(staff, task.assignee_id), task.due_date ? `Due ${shortDate(task.due_date)}` : null].filter(Boolean).join(" · ") || null}
@@ -353,6 +451,13 @@ function PlanBoard({ plan, staff, me, onBack, onEdit, onArchive, onDelete, onCha
           onMove: (rows, lane) => patch(rows, { status: lane }),
         }]}
         dates={[{ id: "due", label: "Due date", get: (task) => task.due_date }]}
+        stats={[
+          { id: "open", label: "Open tasks", icon: ListChecks, filter: "open", value: (shown) => shown.filter((task) => task.status !== "complete").length, hint: (_shown, all) => `${all.length} in this plan` },
+          { id: "done", label: "Complete", icon: CheckCircle2, tone: "good", value: (shown) => shown.filter((task) => task.status === "complete").length, hint: (shown) => (shown.length ? `${Math.round((shown.filter((task) => task.status === "complete").length / shown.length) * 100)}% of shown` : null) },
+          { id: "overdue", label: "Overdue", icon: CalendarClock, tone: "bad", filter: "overdue", value: (shown) => shown.filter(isOverdue).length },
+          { id: "blocked", label: "Blocked or waiting", icon: Flag, tone: "warn", value: (shown) => shown.filter((task) => task.status === "blocked" || task.status === "waiting").length },
+          { id: "mine", label: "Assigned to me", icon: UserRound, filter: "mine", value: (shown) => shown.filter((task) => task.assignee_id === me && task.status !== "complete").length, hint: () => "Still open" },
+        ]}
         actions={actions}
         lead={
           <form className="flex items-center gap-1.5" onSubmit={(event) => { event.preventDefault(); void addTask(); }}>

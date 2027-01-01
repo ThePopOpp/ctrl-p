@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, CircleDollarSign, CircleDot, CreditCard, Download, Eye, FileText, Link2, Mail, Pencil, ReceiptText, RefreshCw, Undo2, WalletCards } from "lucide-react";
+import { AlertTriangle, CalendarClock, CircleDollarSign, CircleDot, Copy, CreditCard, Download, Eye, Link2, Mail, MapPin, Pencil, ReceiptText, RefreshCw, Undo2, WalletCards } from "lucide-react";
 
 import { createAdminInvoice, createSquareCardPayment, createSquarePaymentLink, createSquareRefund, deliverPaymentDocument, getCurrentAdminProfile, loadAdminDashboardData, loadSquarePaymentConfig, updateAdminInvoice } from "@/lib/admin/admin-api";
 import type { AdminDashboardData, Order, Payment, Product } from "@/lib/admin/types";
@@ -24,11 +24,11 @@ import {
   type CollectionDate,
   type CollectionFilter,
   type CollectionMessage,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { IconTile } from "@/components/admin/collection/kit";
-import { exportCsv, isPast, runEach } from "@/components/admin/orders/collection-helpers";
+import { addressText, exportCsv, isPast, loadOrderExtras, orderAddress, runEach, type OrderExtra } from "@/components/admin/orders/collection-helpers";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const paymentStatuses = ["pending", "unpaid", "partially_paid", "paid", "failed", "refunded", "partially_refunded"];
@@ -38,6 +38,8 @@ type PaymentRow = Payment & {
   order: Order | null;
   orderLabel: string;
   customer: string;
+  /** Billing address on the invoice, else where the order ships (for the map). */
+  address: string | null;
 };
 
 function human(value: string | null | undefined) {
@@ -53,6 +55,15 @@ function statusTone(status: string) {
   if (["pending", "partially_paid"].includes(status)) return "border-primary/20 bg-primary/15 text-lime-800 dark:text-lime-200";
   if (["failed", "unpaid", "refunded", "partially_refunded"].includes(status)) return "border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-300";
   return "border-border bg-secondary text-secondary-foreground";
+}
+
+/** The billing address typed on the invoice (billing_contact.customer.address), when there is one. */
+function billingAddress(payment: Payment) {
+  const contact = payment.billing_contact;
+  if (!contact || typeof contact !== "object") return null;
+  const record = contact as Record<string, unknown>;
+  const customer = record.customer && typeof record.customer === "object" ? (record.customer as Record<string, unknown>) : record;
+  return addressText(customer.address);
 }
 
 /** A name from the invoice's billing contact JSON, when the order isn't loaded. */
@@ -81,12 +92,16 @@ export function AdminPayments() {
   const [editPayment, setEditPayment] = useState<Payment | null>(null);
   const [sendMenuId, setSendMenuId] = useState<string | null>(null);
   const [message, setMessage] = useState<CollectionMessage | null>(null);
+  const [extras, setExtras] = useState<{ orders: Map<string, OrderExtra>; userAddresses: Map<string, string> }>(() => ({ orders: new Map(), userAddresses: new Map() }));
 
   const refreshPayments = useCallback(async () => {
     setLoading(true);
     try {
-      setData(await loadAdminDashboardData());
+      const next = await loadAdminDashboardData();
+      setData(next);
       setLoadError(null);
+      // Shipping addresses for the map (fails soft: no pins, no error).
+      setExtras(await loadOrderExtras(next.payments.map((payment) => payment.order_id ?? "").filter(Boolean)));
     } catch (error) {
       setLoadError(errorText(error));
     } finally {
@@ -118,8 +133,6 @@ export function AdminPayments() {
 
   const orders = useMemo(() => data?.orders ?? [], [data]);
   const payments = useMemo(() => data?.payments ?? [], [data]);
-  const paidTotal = payments.filter((payment) => payment.status === "paid").reduce((sum, payment) => sum + numberValue(payment.amount), 0);
-  const pendingTotal = payments.filter((payment) => ["pending", "unpaid", "partially_paid"].includes(payment.status)).reduce((sum, payment) => sum + numberValue(payment.amount), 0);
   const processorBreakdown = useMemo(() => breakdownByProvider(payments), [payments]);
 
   const rows: PaymentRow[] = useMemo(
@@ -131,9 +144,10 @@ export function AdminPayments() {
           order,
           orderLabel: order ? `#${order.order_number || order.id.slice(0, 8)}` : payment.order_id ? `#${payment.order_id.slice(0, 8)}` : "No order",
           customer: (order && (order.users?.full_name || order.company || order.customer_email)) || billingName(payment) || "Customer not linked",
+          address: billingAddress(payment) ?? (payment.order_id ? orderAddress(extras.orders.get(payment.order_id), extras.userAddresses, order?.user_id)?.address ?? null : null),
         };
       }),
-    [payments, orders],
+    [payments, orders, extras],
   );
 
   function openPaymentDocument(paymentId: string, kind: "invoice" | "receipt") {
@@ -258,6 +272,17 @@ export function AdminPayments() {
     { id: "overdue", label: "Invoice overdue", icon: AlertTriangle, test: isInvoiceOverdue },
     { id: "balance", label: "Balance due", test: (payment) => numberValue(payment.balance_due) > 0 && payment.status !== "paid" },
     { id: "link", label: "Has payment link", icon: Link2, test: (payment) => Boolean(payment.payment_link_url) },
+    { id: "address", label: "Has an address", icon: MapPin, test: (payment) => Boolean(payment.address) },
+  ];
+
+  const sum = (list: PaymentRow[]) => list.reduce((total, payment) => total + numberValue(payment.amount), 0);
+  const isOpen = (payment: PaymentRow) => OPEN_STATUSES.includes(payment.status);
+  const stats: CollectionStat<PaymentRow>[] = [
+    { id: "collected", label: "Collected", icon: CircleDollarSign, tone: "good", filter: "status-paid", value: (shown) => money.format(sum(shown.filter((p) => p.status === "paid"))), hint: (shown) => `${shown.filter((p) => p.status === "paid").length} paid records` },
+    { id: "open", label: "Open", icon: WalletCards, value: (shown) => money.format(sum(shown.filter(isOpen))), hint: (shown) => `${shown.filter(isOpen).length} open invoices and partials` },
+    { id: "overdue", label: "Overdue", icon: AlertTriangle, tone: "bad", filter: "overdue", value: (shown) => money.format(sum(shown.filter(isInvoiceOverdue))), hint: (shown) => `${shown.filter(isInvoiceOverdue).length} past their due date` },
+    { id: "balance", label: "Balance due", icon: ReceiptText, tone: "warn", filter: "balance", value: (shown) => money.format(shown.filter((p) => p.status !== "paid").reduce((total, p) => total + numberValue(p.balance_due), 0)) },
+    { id: "refunded", label: "Refunded", icon: Undo2, value: (shown) => money.format(sum(shown.filter((p) => p.status === "refunded" || p.status === "partially_refunded"))), hint: (shown) => `${shown.length} payments in view` },
   ];
 
   const boards: CollectionBoard<PaymentRow>[] = [
@@ -305,6 +330,37 @@ export function AdminPayments() {
       run: (targets) => sendMany(targets.filter((payment) => payment.status === "paid"), "receipt"),
     },
     {
+      label: "Due date",
+      icon: CalendarClock,
+      more: true,
+      show: (targets) => targets.some(isOpen),
+      when: {
+        submit: "Set due date",
+        mode: "date",
+        // Stored at noon, like the invoice editor, so the day doesn't shift by time zone.
+        onSubmit: async (targets, iso) => {
+          const day = new Date(iso);
+          day.setHours(12, 0, 0, 0);
+          try {
+            return await runEach(targets.filter(isOpen), (payment) => updateAdminInvoice({ paymentId: payment.id, dueAt: day.toISOString() }), { verb: "Set the due date on", noun: ["payment", "payments"], label: paymentLabel });
+          } finally {
+            void refreshPayments();
+          }
+        },
+      },
+    },
+    {
+      label: "Copy payment links",
+      icon: Copy,
+      more: true,
+      show: (targets) => targets.some((payment) => payment.payment_link_url),
+      run: async (targets) => {
+        const links = targets.filter((payment) => payment.payment_link_url).map((payment) => `${paymentLabel(payment)}: ${payment.payment_link_url}`);
+        await navigator.clipboard.writeText(links.join("\n"));
+        return `Copied ${links.length} payment link${links.length === 1 ? "" : "s"}.`;
+      },
+    },
+    {
       label: "Refund",
       icon: Undo2,
       single: true,
@@ -337,6 +393,7 @@ export function AdminPayments() {
             ["delivery_status", (p) => p.delivery_status],
             ["payment_link_url", (p) => p.payment_link_url],
             ["notes", (p) => p.notes],
+            ["address", (p) => p.address],
           ],
           ["payment", "payments"],
         ),
@@ -373,13 +430,6 @@ export function AdminPayments() {
                 </div>
               </div>
 
-              <StatCards pageKey="payments" gridClassName="md:grid-cols-2 xl:grid-cols-5" items={[
-                { icon: <CircleDollarSign />, label: "Collected", value: money.format(paidTotal), hint: `${payments.filter((p) => p.status === "paid").length} paid records` },
-                { icon: <WalletCards />, label: "Pending", value: money.format(pendingTotal), hint: "Open invoices and partials" },
-                { icon: <ReceiptText />, label: "Invoices", value: String(payments.length), hint: "Payment records tracked" },
-                { icon: <CreditCard />, label: "Cards / ACH", value: String(processorBreakdown.cardAch), hint: "Manual, card, ACH lanes" },
-                { icon: <FileText />, label: "PDF exports", value: "PDFX", hint: "Invoices and receipts planned" },
-              ]} />
 
               <div className="mb-4">
                 <CollectionView<PaymentRow>
@@ -395,8 +445,10 @@ export function AdminPayments() {
                   defaultSort={{ id: "created", dir: "desc" }}
                   searchText={(payment) => [payment.id, payment.invoice_number, payment.orderLabel, payment.customer, payment.order?.customer_email, payment.provider, payment.method, payment.status, payment.notes].filter(Boolean).join(" ")}
                   filters={filters}
+                  stats={stats}
                   boards={boards}
                   dates={dates}
+                  map={{ getLocation: (payment) => (payment.address ? { address: payment.address, label: `${paymentLabel(payment)} · ${payment.customer}` } : null), color: (payment) => (isInvoiceOverdue(payment) ? "#ef4444" : isOpen(payment) ? "#f59e0b" : undefined) }}
                   actions={actions}
                   onOpen={(payment) => setEditPayment(payment)}
                   storageKey="admin-payments"

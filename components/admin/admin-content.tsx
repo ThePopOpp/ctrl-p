@@ -15,7 +15,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 import { CONTENT_TYPE_META, ContentCollection } from "@/components/admin/content/content-collection";
 import { runEach } from "@/components/admin/content/collection-utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -281,8 +280,6 @@ export function AdminContent() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  // Type tiles narrow the list to one content type (click again to clear).
-  const [activeType, setActiveType] = useState<"all" | ContentType>("all");
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // Editor
@@ -317,8 +314,6 @@ export function AdminContent() {
       setLoading(false);
     }
   }
-
-  const visibleItems = activeType === "all" ? items : items.filter((item) => item.content_type === activeType);
 
   function openNew(type: ContentType = "blog_post", fromItem?: ContentItem) {
     setEditItem(null);
@@ -486,22 +481,8 @@ export function AdminContent() {
                 </Button>
               </div>
 
-              {/* Stats */}
-              <StatCards
-                pageKey="content"
-                gridClassName="grid-cols-2 sm:grid-cols-4 lg:grid-cols-6"
-                items={(["all", "blog_post", "email_template", "social_facebook", "social_linkedin", "social_instagram"] as const).map((t) => ({
-                  key: t,
-                  label: t === "all" ? "All Content" : TYPE_META[t].label,
-                  value: t === "all" ? items.length : items.filter((i) => i.content_type === t).length,
-                  hint: activeType === t ? "Filtering" : undefined,
-                  onClick: () => setActiveType((current) => (current === t ? "all" : t)),
-                  className: cn("hover:border-primary/40", activeType === t && "border-primary/60 bg-primary/5"),
-                }))}
-              />
-
               <ContentCollection
-                items={visibleItems}
+                items={items}
                 loading={loading}
                 error={loadError}
                 onRetry={() => void reloadItems()}
@@ -541,11 +522,6 @@ export function AdminContent() {
                     <Button size="sm" onClick={() => { close(); openEdit(item); }}><Edit2 className="h-4 w-4" />Edit</Button>
                   </>
                 )}
-                lead={activeType !== "all" ? (
-                  <button type="button" onClick={() => setActiveType("all")} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-3 text-xs font-medium">
-                    {TYPE_META[activeType].label} only <X className="h-3.5 w-3.5" />
-                  </button>
-                ) : undefined}
                 empty={
                   <span>
                     {items.length ? "No content matches." : <>No content yet. <button type="button" className="text-primary underline" onClick={() => openNew()}>Create your first post.</button></>}

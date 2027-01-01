@@ -11,6 +11,9 @@ import { DESIGN_EDITOR_ROLES, isUuid, PRODUCT_KINDS } from "@/lib/design/design-
 import { brandSample, brandVars, KIND_LABELS, kindAspect, previewBrand, styleArtworkPrompt, type BrandKit, type DesignStyle } from "@/lib/design/showcase";
 import { BRAND_COLUMNS, STYLE_COLUMNS } from "@/lib/design/showcase-server";
 
+// Timestamps for the admin lists (calendar view, "Updated" column).
+const STAMPS = "created_at, updated_at";
+
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
@@ -59,7 +62,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (upload.error) return jsonError(`The preview was made but couldn't be saved: ${upload.error.message}`, 500);
   const url = db.storage.from("templates").getPublicUrl(path).data.publicUrl;
 
-  const saved = await db.from("design_styles").update({ preview_url: url, updated_at: new Date().toISOString() }).eq("id", id).select(STYLE_COLUMNS).single();
+  const saved = await db.from("design_styles").update({ preview_url: url, updated_at: new Date().toISOString() }).eq("id", id).select(`${STYLE_COLUMNS}, ${STAMPS}`).single();
   if (saved.error) return jsonError(saved.error.message, 500);
   return NextResponse.json({ style: saved.data, brand: brand?.slug ?? null, kind });
 }

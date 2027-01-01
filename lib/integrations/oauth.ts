@@ -21,7 +21,16 @@ export type OAuthProviderConfig = {
   /** What the scopes allow, for the UI. */
   scopeLabels: string[];
   extraAuthParams: Record<string, string>;
+  /**
+   * Scopes asked for only when a feature needs them (buildAuthStart's
+   * `extras`), so Connect Google doesn't ask everyone for everything.
+   * include_granted_scopes keeps what was granted before.
+   */
+  optionalScopes?: Record<string, { scopes: string[]; label: string }>;
 };
+
+/** Google Business Profile (reviews and replies). */
+export const GOOGLE_BUSINESS_SCOPE = "https://www.googleapis.com/auth/business.manage";
 
 export const OAUTH_PROVIDERS: Record<OAuthProviderId, OAuthProviderConfig> = {
   google: {
@@ -42,6 +51,9 @@ export const OAUTH_PROVIDERS: Record<OAuthProviderId, OAuthProviderConfig> = {
     ],
     scopeLabels: ["Calendar events", "Send Gmail", "Drive files Ctrl+P creates"],
     extraAuthParams: { access_type: "offline", prompt: "consent", include_granted_scopes: "true" },
+    optionalScopes: {
+      reviews: { scopes: [GOOGLE_BUSINESS_SCOPE], label: "Business Profile reviews" },
+    },
   },
   microsoft: {
     id: "microsoft",
@@ -75,14 +87,30 @@ const b64url = (buffer: Buffer) => buffer.toString("base64url");
 
 export type OAuthState = { state: string; verifier: string; actorId: string; provider: OAuthProviderId; exp: number };
 
+/** The provider's scopes plus any optional sets named in `extras` (unknown names are ignored). */
+export function scopesFor(provider: OAuthProviderId, extras: readonly string[] = []): string[] {
+  const config = OAUTH_PROVIDERS[provider];
+  const out = [...config.scopes];
+  for (const name of extras) {
+    for (const scope of config.optionalScopes?.[name]?.scopes ?? []) if (!out.includes(scope)) out.push(scope);
+  }
+  return out;
+}
+
+/** Whether a stored connection's granted scopes include `scope`. */
+export function hasGrantedScope(granted: readonly string[] | null | undefined, scope: string): boolean {
+  return Boolean(granted?.includes(scope));
+}
+
 /** The consent URL plus the signed cookie value the callback checks. */
 export function buildAuthStart(
   provider: OAuthProviderId,
   clientId: string,
   actorId: string,
-  options: { origin?: string; now?: number; encryptionKey?: string } = {},
+  options: { origin?: string; now?: number; encryptionKey?: string; extras?: string[] } = {},
 ) {
   const config = OAUTH_PROVIDERS[provider];
+  const scopes = scopesFor(provider, options.extras);
   const state = b64url(randomBytes(24));
   const verifier = b64url(randomBytes(48));
   const challenge = b64url(createHash("sha256").update(verifier).digest());
@@ -91,7 +119,7 @@ export function buildAuthStart(
     client_id: clientId,
     redirect_uri: redirectUri(provider, options.origin),
     response_type: "code",
-    scope: config.scopes.join(" "),
+    scope: scopes.join(" "),
     state,
     code_challenge: challenge,
     code_challenge_method: "S256",

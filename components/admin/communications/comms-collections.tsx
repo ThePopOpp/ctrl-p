@@ -8,6 +8,7 @@ import {
   type CollectionAction,
   type CollectionColumn,
   type CollectionFilter,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { DetailList, muted } from "@/components/admin/collection/kit";
 import { copyText, downloadCsv, plural, rowsToCsv, today } from "@/components/admin/content/collection-utils";
@@ -181,6 +182,43 @@ export function CallsCollection({
     { id: "long", label: "Over 1 minute", icon: Timer, test: (c) => Number(c.duration) > 60 },
   ];
 
+  const seconds = (rows: TwilioCall[]) => rows.reduce((sum, c) => sum + (Number(c.duration) || 0), 0);
+  const callStats: CollectionStat<TwilioCall>[] = [
+    {
+      id: "total",
+      label: noun[1].charAt(0).toUpperCase() + noun[1].slice(1),
+      icon: Phone,
+      value: (shown) => shown.length,
+      hint: (shown) => `${shown.filter((c) => !isOutbound(c)).length} in · ${shown.filter((c) => isOutbound(c)).length} out`,
+    },
+    {
+      id: "missed",
+      label: "Missed",
+      icon: PhoneMissed,
+      filter: "missed",
+      value: (shown) => shown.filter((c) => isMissed(c.status)).length,
+      hint: () => "No answer, busy or failed",
+      tone: calls.some((c) => isMissed(c.status)) ? "warn" : "default",
+    },
+    {
+      id: "talk",
+      label: "Talk time",
+      icon: Timer,
+      value: (shown) => formatDuration(seconds(shown)),
+      hint: (shown) => {
+        const answered = shown.filter((c) => Number(c.duration) > 0);
+        return answered.length ? `${formatDuration(Math.round(seconds(answered) / answered.length))} average` : "No answered calls";
+      },
+    },
+    {
+      id: "long",
+      label: "Over 1 minute",
+      icon: Timer,
+      filter: "long",
+      value: (shown) => shown.filter((c) => Number(c.duration) > 60).length,
+    },
+  ];
+
   const actions: CollectionAction<TwilioCall>[] = [
     { label: "Call back", icon: Phone, single: true, run: (rows) => onCallBack(otherParty(rows[0])) },
     { label: "SMS", icon: MessageSquare, single: true, run: (rows) => onSms(otherParty(rows[0])) },
@@ -248,6 +286,7 @@ export function CallsCollection({
         { id: "direction", label: "Direction", lanes: [{ id: "inbound", label: "Inbound" }, { id: "outbound", label: "Outbound" }], lane: dir },
       ]}
       dates={[{ id: "date", label: "Call date", get: (c) => c.dateCreated }]}
+      stats={callStats}
       actions={actions}
       preview={(c) => (
         <div className="space-y-4">
@@ -330,6 +369,13 @@ export function CommsContactsCollection({
     { id: "has-company", label: "Has company", icon: Building2, test: (c) => Boolean(c.company) },
   ];
 
+  const contactStats: CollectionStat<ContactRow>[] = [
+    { id: "total", label: "Contacts", icon: Users, value: (shown) => shown.length, hint: (shown) => `${shown.filter((c) => c.source === "user").length} accounts · ${shown.filter((c) => c.source === "contact").length} contact form` },
+    { id: "phone", label: "With a phone", icon: Phone, filter: "has-phone", value: (shown) => shown.filter((c) => c.phone).length, hint: () => "Can call or text" },
+    { id: "email", label: "With an email", icon: AtSign, filter: "has-email", value: (shown) => shown.filter((c) => c.email).length },
+    { id: "company", label: "With a company", icon: Building2, filter: "has-company", value: (shown) => shown.filter((c) => c.company).length },
+  ];
+
   const actions: CollectionAction<ContactRow>[] = [
     { label: "Call", icon: Phone, single: true, disabled: (rows) => (rows[0]?.phone ? null : "No phone number"), run: (rows) => onCall(rows[0].phone!) },
     { label: "SMS", icon: MessageSquare, single: true, disabled: (rows) => (rows[0]?.phone ? null : "No phone number"), run: (rows) => onSms(rows[0].phone!) },
@@ -397,6 +443,7 @@ export function CommsContactsCollection({
       searchText={(c) => [c.name, c.email, c.phone, c.phone?.replace(/\D/g, ""), c.company].filter(Boolean).join(" ")}
       filters={filters}
       boards={[{ id: "source", label: "Source", lanes: [{ id: "user", label: "Accounts" }, { id: "contact", label: "Contact form" }], lane: (c) => c.source }]}
+      stats={contactStats}
       actions={actions}
       preview={(c) => (
         <DetailList

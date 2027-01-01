@@ -15,8 +15,6 @@ import {
   GitCompareArrows,
   LayoutDashboard,
   Megaphone,
-  MessageSquare,
-  MessageSquareQuote,
   PackageCheck,
   Palette,
   Phone,
@@ -64,7 +62,6 @@ export const adminNavGroups: readonly {
       ["Bookings", CalendarCheck, "/admin/bookings"],
       ["Designers", Palette, "/admin/designers"],
       ["Payments", CircleDollarSign, "/admin/payments"],
-      ["Messages", MessageSquare, "/admin/messages"],
       ["Communications", Phone, "/admin/communications"],
       ["Customers", Users, "/admin/customers"],
       ["Users", UserCog, "/admin/users"],
@@ -82,7 +79,6 @@ export const adminNavGroups: readonly {
       ["Marketing", Megaphone, "/admin/marketing"],
       ["Brand Kits", SwatchBook, "/admin/design/brands"],
       ["Design Styles", WandSparkles, "/admin/design/styles"],
-      ["Reviews", MessageSquareQuote, "/admin/reviews"],
       ["Blog Posts", BookOpen, "/admin/blog"],
       ["Media Library", Images, "/admin/media"],
     ],
@@ -126,10 +122,37 @@ const NAV_ROLES: Record<string, readonly string[]> = {
   // /api/admin/content is owners and admins only.
   "/admin/blog": ACCOUNT_ADMIN_ROLES,
   "/admin/marketing": ACCOUNT_ADMIN_ROLES,
+  // Messages and Reviews are tabs of Communications now (the old paths
+  // redirect there), all on the same office tier as their API routes.
+  "/admin/communications": OFFICE_STAFF_ROLES,
+  "/admin/messages": OFFICE_STAFF_ROLES,
+  "/admin/reviews": OFFICE_STAFF_ROLES,
 };
 
+/** Tabs inside Communications, for links: /admin/communications?tab=<tab>. */
+export const COMMUNICATIONS_TABS = ["calls", "sms", "contacts", "ai-voice", "email", "messages", "reviews"] as const;
+export type CommunicationsTabId = (typeof COMMUNICATIONS_TABS)[number];
+export const communicationsTabHref = (tab: CommunicationsTabId) => `/admin/communications?tab=${tab}`;
+
+/**
+ * Where an old page that became a Communications tab (/admin/messages,
+ * /admin/reviews) sends people: the tab, keeping every other query param
+ * (collection filters, deep links).
+ */
+export function communicationsTabRedirect(tab: CommunicationsTabId, query: Record<string, string | string[] | undefined> = {}) {
+  const params = new URLSearchParams();
+  params.set("tab", tab);
+  for (const [key, value] of Object.entries(query)) {
+    if (key === "tab" || value === undefined) continue;
+    for (const v of Array.isArray(value) ? value : [value]) params.append(key, v);
+  }
+  return `/admin/communications?${params.toString()}`;
+}
+
+/** Whether a role may open an admin page. Query strings (?tab=…) don't change the answer. */
 export function canSeeAdminNavItem(role: string | null | undefined, href: string) {
-  return roleIn(role, NAV_ROLES[href] ?? OFFICE_STAFF_ROLES);
+  const path = href.split(/[?#]/)[0];
+  return roleIn(role, NAV_ROLES[path] ?? OFFICE_STAFF_ROLES);
 }
 
 /** The sidebar for one role: items it can't use are left out, and so are empty groups. */

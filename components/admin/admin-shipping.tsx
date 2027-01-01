@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Calculator, CircleDot, Download, ExternalLink, MapPin, PanelRightOpen, Plus, RefreshCw, Send, Truck, TriangleAlert } from "lucide-react";
+import { AlertTriangle, Calculator, CalendarClock, CheckCircle2, CircleDot, Download, ExternalLink, MapPin, PackageCheck, PanelRightOpen, Plus, RefreshCw, ScanBarcode, Send, Truck, TriangleAlert } from "lucide-react";
 
 import { getCurrentAdminProfile, loadAdminDashboardData, previewShippingRate, saveAdminShipment } from "@/lib/admin/admin-api";
 import type { AdminDashboardData, Order, Shipment } from "@/lib/admin/types";
@@ -22,11 +22,11 @@ import {
   type CollectionDate,
   type CollectionFilter,
   type CollectionMessage,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { IconTile } from "@/components/admin/collection/kit";
 import { dateOnly, exportCsv, isPast, loadOrderExtras, localDay, orderAddress, runEach } from "@/components/admin/orders/collection-helpers";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 
 const shipmentStatuses = ["label_created", "ready_to_ship", "shipped", "in_transit", "out_for_delivery", "delivered", "exception", "returned"];
 const carriers = ["ups", "usps", "other"];
@@ -136,15 +136,12 @@ export function AdminShipping() {
   );
 
   const readyOrders = orders.filter((order) => ["ready", "completed"].includes(order.production_status) || ["ready_to_ship", "ready_for_pickup"].includes(order.status));
-  const inTransit = shipments.filter((shipment) => MOVING.includes(shipment.status || ""));
-  const delivered = shipments.filter((shipment) => shipment.status === "delivered");
-  const exceptions = shipments.filter((shipment) => ["exception", "returned"].includes(shipment.status || ""));
 
   const patchLocal = (ids: string[], patch: Partial<Shipment>) =>
     setData((current) => (current ? { ...current, shipments: current.shipments.map((shipment) => (ids.includes(shipment.id) ? { ...shipment, ...patch } : shipment)) } : current));
 
   // The shipping API saves the whole record, so send every field back unchanged except the patch.
-  const saveShipments = async (targets: ShipmentRow[], patch: { status?: string; carrier?: string }, verb: string) => {
+  const saveShipments = async (targets: ShipmentRow[], patch: { status?: string; carrier?: string; estimated_delivery_at?: string }, verb: string, notify?: { email: boolean }) => {
     patchLocal(targets.map((shipment) => shipment.id), patch);
     const today = localDay(new Date().toISOString());
     try {
@@ -162,9 +159,9 @@ export function AdminShipping() {
             trackingUrl: carrierChanged ? "" : shipment.tracking_url ?? "",
             status,
             shippedAt: dateOnly(shipment.shipped_at) || (MOVING.includes(status) || status === "delivered" ? today : ""),
-            estimatedDeliveryAt: dateOnly(shipment.estimated_delivery_at),
+            estimatedDeliveryAt: dateOnly(patch.estimated_delivery_at ?? shipment.estimated_delivery_at),
             deliveredAt: dateOnly(shipment.delivered_at),
-            notifyEmail: false,
+            notifyEmail: Boolean(notify?.email),
             notifySms: false,
           });
         },
@@ -223,6 +220,16 @@ export function AdminShipping() {
     { id: "exception", label: "Exception / returned", icon: TriangleAlert, test: (shipment) => ["exception", "returned"].includes(shipment.status || "") },
     { id: "no-tracking", label: "Missing tracking", test: (shipment) => !shipment.tracking_number },
     { id: "has-destination", label: "Has destination", icon: MapPin, test: (shipment) => Boolean(shipment.address) },
+    { id: "moving", label: "On the way", icon: Truck, test: (shipment) => MOVING.includes(shipment.status || "") },
+  ];
+
+  const stats: CollectionStat<ShipmentRow>[] = [
+    { id: "ready", label: "Ready to ship", icon: PackageCheck, value: () => readyOrders.length, hint: () => "Orders ready, not all tracked yet" },
+    { id: "moving", label: "On the way", icon: Truck, filter: "moving", value: (shown) => shown.filter((s) => MOVING.includes(s.status || "")).length, hint: (_shown, all) => `${all.length} shipments in all` },
+    { id: "delivered", label: "Delivered", icon: CheckCircle2, tone: "good", filter: "status-delivered", value: (shown) => shown.filter((s) => s.status === "delivered").length },
+    { id: "late", label: "Past ETA", icon: AlertTriangle, tone: "warn", filter: "late", value: (shown) => shown.filter(isLate).length, hint: () => "Not delivered by the estimate" },
+    { id: "exceptions", label: "Exceptions", icon: TriangleAlert, tone: "bad", filter: "exception", value: (shown) => shown.filter((s) => ["exception", "returned"].includes(s.status || "")).length, hint: () => "Needs follow-up" },
+    { id: "no-tracking", label: "Missing tracking", icon: ScanBarcode, filter: "no-tracking", value: (shown) => shown.filter((s) => !s.tracking_number).length },
   ];
 
   const boards: CollectionBoard<ShipmentRow>[] = [
@@ -263,6 +270,25 @@ export function AdminShipping() {
     { label: "Status", icon: CircleDot, options: shipmentStatuses.map((status) => ({ value: status, label: human(status) })), pick: (targets, status) => saveShipments(targets, { status }, `Moved to ${human(status)}:`) },
     { label: "Carrier", icon: Truck, options: carriers.map((carrier) => ({ value: carrier, label: human(carrier) })), pick: (targets, carrier) => saveShipments(targets, { carrier }, `Carrier set to ${human(carrier)} on`) },
     {
+      label: "ETA",
+      icon: CalendarClock,
+      more: true,
+      show: (targets) => targets.some((s) => s.status !== "delivered" && s.status !== "returned"),
+      when: { submit: "Set ETA", mode: "date", onSubmit: (targets, iso) => saveShipments(targets.filter((s) => s.status !== "delivered" && s.status !== "returned"), { estimated_delivery_at: localDay(iso) }, "Set the ETA on") },
+    },
+    {
+      label: "Email tracking",
+      icon: Send,
+      more: true,
+      disabled: (targets) => (targets.some((s) => s.tracking_number) ? false : "Add a tracking number first."),
+      confirm: {
+        title: (targets) => `Email tracking for ${targets.filter((s) => s.tracking_number).length === 1 ? "1 shipment" : `${targets.filter((s) => s.tracking_number).length} shipments`}?`,
+        description: "Each customer on the order gets the carrier and tracking link by email. Shipments without a tracking number are skipped.",
+        confirmLabel: "Send",
+      },
+      run: (targets) => saveShipments(targets.filter((s) => s.tracking_number), {}, "Emailed tracking for", { email: true }),
+    },
+    {
       label: "Export CSV",
       icon: Download,
       more: true,
@@ -296,7 +322,6 @@ export function AdminShipping() {
           {authState === "denied" && <Card className="border-red-500/30"><CardContent className="p-5"><div className="font-semibold text-red-600 dark:text-red-300">Admin access required</div><Button className="mt-4" asChild><a href="/login?redirect=/admin/shipments">Go to login</a></Button></CardContent></Card>}
           {authState === "allowed" && <>
             <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between"><div><h1 className="text-[25px] font-semibold tracking-tight">Shipping command center</h1><p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">Create USPS and UPS shipping records, quote rates, add tracking, and notify customers while keeping orders, payments, products, artwork, proofs, and production connected.</p></div><div className="flex gap-2"><Button variant="outline" size="icon" aria-label="Refresh shipments" title="Refresh" onClick={() => void refresh()} disabled={loading}><RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} /></Button><Button onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" /> Add tracking</Button><Button variant="outline" onClick={() => setQuoteOpen(true)}><Calculator className="h-4 w-4" /> Shipping quote</Button></div></div>
-            <StatCards pageKey="shipping" gridClassName="md:grid-cols-2 xl:grid-cols-5" items={[{ label: "Ready", value: String(readyOrders.length), hint: "Orders ready to ship" }, { label: "Shipments", value: String(shipments.length), hint: "Tracking records" }, { label: "In transit", value: String(inTransit.length), hint: "USPS / UPS moving" }, { label: "Delivered", value: String(delivered.length), hint: "Completed deliveries" }, { label: "Exceptions", value: String(exceptions.length), hint: "Needs follow-up" }]} />
             <div className="mb-4">
               <CollectionView<ShipmentRow>
                 items={rows}
@@ -311,6 +336,7 @@ export function AdminShipping() {
                 defaultSort={{ id: "created", dir: "desc" }}
                 searchText={(shipment) => [shipment.carrier, shipment.tracking_number, shipment.status, shipment.orderNumber, shipment.customer, shipment.order?.customer_email, shipment.order?.company, shipment.address].filter(Boolean).join(" ")}
                 filters={filters}
+                stats={stats}
                 boards={boards}
                 dates={dates}
                 map={{

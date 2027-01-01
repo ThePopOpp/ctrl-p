@@ -8,6 +8,9 @@ import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
 import { DESIGN_EDITOR_ROLES, isUuid, validateBrandPatch } from "@/lib/design/design-input";
 import { BRAND_COLUMNS } from "@/lib/design/showcase-server";
 
+// Timestamps for the admin lists (calendar view, "Updated" column).
+const STAMPS = "created_at, updated_at";
+
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   const auth = await verifyAdminRequest(request, DESIGN_EDITOR_ROLES);
   if (auth.error) return auth.error;
@@ -20,7 +23,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   const checked = validateBrandPatch(body, (styles.data ?? []).map((s) => s.slug as string));
   if (!checked.ok) return jsonError(checked.error);
 
-  const result = await auth.adminClient.from("brand_kits").update(checked.values).eq("id", id).select(BRAND_COLUMNS).maybeSingle();
+  const result = await auth.adminClient.from("brand_kits").update(checked.values).eq("id", id).select(`${BRAND_COLUMNS}, ${STAMPS}`).maybeSingle();
   if (result.error) return jsonError(result.error.message, 400);
   if (!result.data) return jsonError("Brand kit not found.", 404);
   return NextResponse.json({ brand: result.data });

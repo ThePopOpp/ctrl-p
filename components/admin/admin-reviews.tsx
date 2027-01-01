@@ -1,15 +1,48 @@
 "use client";
 
-// /admin/reviews: the shop's real reviews (pasted from Google) that show on
-// the site. Published reviews appear on the home page and product pages;
-// a review linked to a product shows on that product's page.
+// Communications -> Reviews (/admin/communications?tab=reviews; /admin/reviews
+// redirects there): reviews from the website, Google (Business Profile) and
+// the App Store. Synced ones arrive awaiting approval; approved (published)
+// reviews appear on the home page and product pages, and a review linked to a
+// product shows on that product's page. Sync and replies go through
+// /api/admin/reviews/sync and /api/admin/reviews/reply (lib/reviews/sync.ts).
 
 import { useEffect, useMemo, useState } from "react";
-import { ClipboardPaste, Download, Eye, EyeOff, MessageSquareQuote, Pencil, Plus, RefreshCw, Star, Trash2 } from "lucide-react";
+import {
+  CheckCircle2,
+  ClipboardPaste,
+  Clock,
+  Download,
+  Eye,
+  EyeOff,
+  Globe,
+  Link2,
+  MapPin,
+  MessageSquareQuote,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Reply,
+  Smartphone,
+  Star,
+  ThumbsUp,
+  Trash2,
+  type LucideIcon,
+} from "lucide-react";
 
 import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
 import { parseGoogleReview } from "@/lib/reviews/parse-google";
 import { safeUrl, summarizeRatings, toPublicReview, type ReviewRow } from "@/lib/reviews/review-input";
+import {
+  MANUAL_SOURCES,
+  REVIEW_SOURCES,
+  REVIEW_STATUS_LABELS,
+  reviewSourceGroup,
+  reviewSourceLabel,
+  reviewStatusOf,
+  type ReviewSourceId,
+  type ReviewStatus,
+} from "@/lib/reviews/sources";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -30,17 +63,16 @@ import {
   type CollectionDate,
   type CollectionFilter,
   type CollectionMessage,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { DetailList } from "@/components/admin/collection/kit";
 import { exportCsv, runEach } from "@/components/admin/orders/collection-helpers";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 import { ReviewCard, ReviewerAvatar, StarRow, formatReviewDate } from "@/components/reviews/review-list";
 
 type AdminReview = ReviewRow & { status: string; published: boolean };
 type ProductOption = { id: string; name: string; slug: string; active: boolean | null };
 
-const SOURCES = ["google", "facebook", "yelp", "site", "other"];
 
 async function apiFetch(path: string, options?: RequestInit) {
   const session = await getSupabaseBrowserClient()?.auth.getSession();
@@ -54,10 +86,6 @@ async function apiFetch(path: string, options?: RequestInit) {
   return data;
 }
 
-const sourceLabel = (source: string | null) => {
-  const s = source || "google";
-  return s === "google" ? "Google" : s.charAt(0).toUpperCase() + s.slice(1);
-};
 const excerpt = (text: string | null, max = 110) => {
   const t = (text || "").replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
@@ -302,7 +330,7 @@ function ReviewForm({
           <Select value={form.source} onValueChange={(v) => set("source", v)}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
-              {[...new Set([...SOURCES, form.source])].map((s) => <SelectItem key={s} value={s}>{sourceLabel(s)}</SelectItem>)}
+              {[...new Set<string>([...MANUAL_SOURCES, form.source])].map((s) => <SelectItem key={s} value={s}>{reviewSourceLabel(s)}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
@@ -333,19 +361,168 @@ function ReviewForm({
 
 // ─── Page ───────────────────────────────────────────────────────────────────
 
-const PUBLISHED_TONE = "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
-const HIDDEN_TONE = "border-border bg-secondary text-muted-foreground";
+const STATUS_TONES: Record<ReviewStatus, string> = {
+  pending: "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200",
+  approved: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  unapproved: "border-border bg-secondary text-muted-foreground",
+  archived: "border-border bg-secondary text-muted-foreground",
+};
 
-function PublishedBadge({ published }: { published: boolean }) {
-  return <Badge className={cn("border text-[11px]", published ? PUBLISHED_TONE : HIDDEN_TONE)}>{published ? "Published" : "Hidden"}</Badge>;
+function StatusBadge({ status }: { status: string | null | undefined }) {
+  const s = reviewStatusOf(status);
+  return <Badge className={cn("border text-[11px]", STATUS_TONES[s])}>{REVIEW_STATUS_LABELS[s]}</Badge>;
 }
 
+function SourceBadge({ source }: { source: string | null }) {
+  return <Badge variant="outline" className="text-[11px] font-normal">{reviewSourceLabel(source)}</Badge>;
+}
+
+type SourcesStatus = {
+  site: { ready: boolean; note: string };
+  google: { ready: boolean; note: string; connected: boolean; reviewsAccess: boolean; account: string | null };
+  apple: { ready: boolean; note: string; missing: string[] };
+  syncReady: boolean;
+};
+type SyncResult = { source: "google" | "apple"; fetched: number; added: number; updated: number; error?: string };
+
+const INTEGRATIONS_HREF = "/admin/settings?tab=integrations&group=reviews";
+
+function syncSummary(results: SyncResult[]): CollectionMessage {
+  if (!results.length) return { text: "No review sources are connected yet." };
+  const parts = results.map((r) =>
+    r.error ? `${reviewSourceLabel(r.source)}: ${r.error}` : `${reviewSourceLabel(r.source)}: ${r.added} new, ${r.updated} updated`,
+  );
+  return { text: parts.join(" · "), error: results.some((r) => r.error) };
+}
+
+/** Website, Google and App Store: how many reviews each has, and whether it's connected. */
+function SourcesStrip({
+  reviews,
+  status,
+  canManage,
+}: {
+  reviews: AdminReview[];
+  status: SourcesStatus | null;
+  canManage: boolean;
+}) {
+  const count = (id: string) => reviews.filter((r) => reviewSourceGroup(r.source) === id).length;
+  const cards: { id: ReviewSourceId; icon: LucideIcon; ready: boolean | null; note: string; connect?: string }[] = [
+    { id: "site", icon: Globe, ready: true, note: "Customers' reviews from the website, and ones you add here." },
+    { id: "google", icon: MapPin, ready: status ? status.google.ready : null, note: status?.google.note ?? "Checking…", connect: "Connect Google reviews" },
+    { id: "apple", icon: Smartphone, ready: status ? status.apple.ready : null, note: status?.apple.note ?? "Checking…", connect: "Connect Apple App Store reviews" },
+  ];
+  return (
+    <div className="mb-4 grid gap-2 md:grid-cols-3" aria-label="Review sources">
+      {cards.map(({ id, icon: Icon, ready, note, connect }) => {
+        const label = REVIEW_SOURCES.find((s) => s.id === id)?.label ?? id;
+        return (
+          <div key={id} className="flex items-start gap-3 rounded-xl border bg-card p-3">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"><Icon className="h-4 w-4" /></span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                {label}
+                <span className="text-xs font-normal text-muted-foreground">{count(id)} {count(id) === 1 ? "review" : "reviews"}</span>
+                {ready !== null && (
+                  <span className={cn("ml-auto inline-flex items-center gap-1 text-[11px]", ready ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground")}>
+                    {ready ? <CheckCircle2 className="h-3 w-3" /> : <Link2 className="h-3 w-3" />}
+                    {ready ? (id === "site" ? "On" : "Connected") : "Not connected"}
+                  </span>
+                )}
+              </div>
+              {ready === false && connect ? (
+                canManage ? (
+                  <a href={INTEGRATIONS_HREF} className="mt-1 inline-block text-xs font-medium text-primary underline-offset-2 hover:underline">{connect}</a>
+                ) : (
+                  <p className="mt-1 text-xs text-muted-foreground">Ask an admin to connect it in Settings → Integrations.</p>
+                )
+              ) : (
+                <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{note}</p>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {status && !status.syncReady && (status.google.ready || status.apple.ready) && (
+        <p className="text-xs text-amber-700 dark:text-amber-300 md:col-span-3">Syncing needs a database update first (the review_sources migration). Ask an admin to apply it.</p>
+      )}
+    </div>
+  );
+}
+
+function ReplySheet({
+  review,
+  onClose,
+  onSend,
+}: {
+  review: AdminReview | null;
+  onClose: () => void;
+  onSend: (review: AdminReview, text: string) => Promise<CollectionMessage>;
+}) {
+  const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setText(review?.owner_response ?? "");
+    setError("");
+  }, [review]);
+  const postsToSource = review && (review.source === "google" || review.source === "apple");
+  return (
+    <Sheet open={Boolean(review)} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <SheetContent className="overflow-y-auto sm:max-w-[520px]">
+        <SheetHeader>
+          <SheetTitle>{review ? `Reply to ${review.customer_name}` : "Reply"}</SheetTitle>
+          <SheetDescription>
+            {postsToSource
+              ? `Posted on ${reviewSourceLabel(review?.source ?? null)} when it's connected, and shown under the review on the site.`
+              : "Shown under the review on the site as the response from the owner."}
+          </SheetDescription>
+        </SheetHeader>
+        {review && (
+          <div className="mt-6 space-y-4">
+            <div className="rounded-xl border p-4"><ReviewCard review={{ ...toPublicReview(review), ownerResponse: null }} /></div>
+            <Textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={5000} className="min-h-[140px]" placeholder="Thanks for the kind words…" aria-label="Reply" />
+            {error && <div className="rounded-lg border p-3 text-sm text-destructive">{error}</div>}
+            <div className="flex gap-2">
+              <Button
+                className="flex-1"
+                disabled={saving || (!text.trim() && !review.owner_response)}
+                onClick={async () => {
+                  setSaving(true);
+                  setError("");
+                  const result = await onSend(review, text);
+                  setSaving(false);
+                  if (result.error) setError(result.text);
+                  else onClose();
+                }}
+              >
+                <Reply className="h-4 w-4" />
+                {saving ? "Saving..." : text.trim() ? "Save reply" : "Remove reply"}
+              </Button>
+              <Button variant="outline" onClick={onClose}>Cancel</Button>
+            </div>
+          </div>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** The Reviews page as its own page (kept for direct use; /admin/reviews now redirects to the Communications tab). */
 export function AdminReviews() {
+  return <AdminShell crumb={["Reviews"]}>{() => <ReviewsPanel />}</AdminShell>;
+}
+
+/** Reviews from the website, Google and the App Store: the Reviews tab in Communications. */
+export function ReviewsPanel({ embedded = false }: { embedded?: boolean } = {}) {
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
+  const [canManage, setCanManage] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<AdminReview | null>(null);
+  const [replying, setReplying] = useState<AdminReview | null>(null);
   const [message, setMessage] = useState<CollectionMessage | null>(null);
   const [products, setProducts] = useState<ProductOption[]>([]);
+  const [sources, setSources] = useState<SourcesStatus | null>(null);
+  const [syncing, setSyncing] = useState(false);
 
   const data = useCollectionData<AdminReview>(async () => {
     if (authState !== "allowed") return [];
@@ -362,14 +539,21 @@ export function AdminReviews() {
         setAuthState("denied");
         return;
       }
+      setCanManage(Boolean(profile && (profile.role === "super_admin" || profile.role === "admin")));
       setAuthState("allowed");
     }
     void boot();
   }, []);
 
+  useEffect(() => {
+    if (authState !== "allowed") return;
+    apiFetch("/api/admin/reviews/sync")
+      .then((r) => setSources(r.sources ?? null))
+      .catch(() => setSources(null));
+  }, [authState]);
+
   const productName = useMemo(() => new Map(products.map((p) => [p.id, p.name])), [products]);
-  const published = reviews.filter((r) => r.published);
-  const summary = summarizeRatings(published.map((r) => r.rating));
+  const anySourceReady = Boolean(sources && (sources.google.ready || sources.apple.ready));
 
   function openEditor(review: AdminReview | null) {
     setEditing(review);
@@ -389,6 +573,20 @@ export function AdminReviews() {
     await data.reload();
   }
 
+  async function syncNow() {
+    setSyncing(true);
+    try {
+      const result = await apiFetch("/api/admin/reviews/sync", { method: "POST" });
+      if (result.sources) setSources(result.sources);
+      setMessage(result.message ? { text: result.message } : syncSummary(result.results ?? []));
+      await data.reload();
+    } catch (error) {
+      setMessage({ text: error instanceof Error ? error.message : "Couldn't sync reviews.", error: true });
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   const update = async (targets: AdminReview[], patch: Record<string, unknown>, verb: string) => {
     try {
       return await runEach(
@@ -400,8 +598,29 @@ export function AdminReviews() {
       await data.reload();
     }
   };
-  const setPublished = (targets: AdminReview[], value: boolean) => update(targets, { published: value }, value ? "Published" : "Hid");
+  const setPublished = (targets: AdminReview[], value: boolean) => update(targets, { published: value }, value ? "Approved" : "Hid");
   const setFeatured = (targets: AdminReview[], value: boolean) => update(targets, { featured: value }, value ? "Featured" : "Unfeatured");
+
+  const sendReplies = async (targets: AdminReview[], text: string): Promise<CollectionMessage> => {
+    const posted: string[] = [];
+    const notes = new Set<string>();
+    try {
+      const result = await runEach(
+        targets,
+        async (review) => {
+          const r = await apiFetch("/api/admin/reviews/reply", { method: "POST", body: JSON.stringify({ id: review.id, response: text }) });
+          if (r.postedTo) posted.push(r.postedTo);
+          if (r.note) notes.add(r.note);
+        },
+        { verb: text.trim() ? "Replied to" : "Removed the reply on", noun: ["review", "reviews"], label: (review) => review.customer_name },
+      );
+      const where = [...new Set(posted)].map((s) => reviewSourceLabel(s));
+      const extra = [where.length ? `Posted on ${where.join(" and ")}.` : "", ...notes].filter(Boolean).join(" ");
+      return extra ? { ...result, text: `${result.text} ${extra}` } : result;
+    } finally {
+      await data.reload();
+    }
+  };
 
   const deleteReviews = async (targets: AdminReview[]) => {
     try {
@@ -430,23 +649,24 @@ export function AdminReviews() {
           <ReviewerAvatar review={toPublicReview(r)} className="h-8 w-8" />
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">{r.customer_name}</div>
-            <div className="text-xs text-muted-foreground">{[r.is_local_guide ? "Local Guide" : null, sourceLabel(r.source)].filter(Boolean).join(" · ")}</div>
+            <div className="text-xs text-muted-foreground">{[r.is_local_guide ? "Local Guide" : null, reviewSourceLabel(r.source)].filter(Boolean).join(" · ")}</div>
           </div>
         </div>
       ),
     },
     { id: "rating", label: "Rating", sort: (r) => r.rating, cell: (r) => <StarRow rating={r.rating} /> },
     { id: "text", label: "Review", className: "max-w-[360px] text-sm text-muted-foreground", cell: (r) => excerpt(r.review_text) || <span className="italic">Stars only</span> },
-    { id: "date", label: "Date", sort: (r) => r.review_date, className: "whitespace-nowrap text-sm", cell: (r) => formatReviewDate(r.review_date, Boolean(r.review_date_approximate)) ?? "—" },
+    { id: "source", label: "Source", sort: (r) => reviewSourceLabel(r.source), cell: (r) => <SourceBadge source={r.source} /> },
+    { id: "date", label: "Date", sort: (r) => r.review_date ?? r.created_at.slice(0, 10), className: "whitespace-nowrap text-sm", cell: (r) => formatReviewDate(r.review_date, Boolean(r.review_date_approximate)) ?? "—" },
     { id: "product", label: "Shows on", sort: (r) => (r.product_id ? productName.get(r.product_id) ?? "" : ""), className: "text-sm", cell: (r) => (r.product_id ? productName.get(r.product_id) ?? "Product" : <span className="text-muted-foreground">Whole shop</span>) },
     {
       id: "status",
       label: "Status",
-      sort: (r) => Number(r.published),
+      sort: (r) => ["pending", "approved", "unapproved", "archived"].indexOf(reviewStatusOf(r.status)),
       cell: (r) => (
         <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-          <button type="button" title={r.published ? "Click to hide" : "Click to publish"} onClick={() => void setPublished([r], !r.published).then(setMessage)}>
-            <PublishedBadge published={r.published} />
+          <button type="button" title={r.published ? "Click to hide" : "Click to approve and publish"} onClick={() => void setPublished([r], !r.published).then(setMessage)}>
+            <StatusBadge status={r.status} />
           </button>
           <button
             type="button"
@@ -460,6 +680,7 @@ export function AdminReviews() {
         </div>
       ),
     },
+    { id: "replied", label: "Reply", sort: (r) => Number(Boolean(r.owner_response)), className: "text-sm", cell: (r) => (r.owner_response ? "Replied" : <span className="text-muted-foreground">—</span>) },
     { id: "created", label: "Added", sort: (r) => r.created_at, className: "whitespace-nowrap text-muted-foreground", cell: (r) => new Date(r.created_at).toLocaleDateString() },
     {
       id: "actions",
@@ -468,6 +689,7 @@ export function AdminReviews() {
       className: "text-right",
       cell: (r) => (
         <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+          <button aria-label={`Reply to ${r.customer_name}`} onClick={() => setReplying(r)} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><Reply className="h-3.5 w-3.5" /></button>
           <button aria-label={`Edit review from ${r.customer_name}`} onClick={() => openEditor(r)} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><Pencil className="h-3.5 w-3.5" /></button>
           <button aria-label={`Delete review from ${r.customer_name}`} onClick={() => void handleDelete(r)} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
         </div>
@@ -476,10 +698,15 @@ export function AdminReviews() {
   ];
 
   const filters: CollectionFilter<AdminReview>[] = [
+    { id: "pending", label: "Awaiting approval", group: "Status", test: (r) => reviewStatusOf(r.status) === "pending" },
     { id: "published", label: "Published", group: "Status", test: (r) => r.published },
-    { id: "hidden", label: "Hidden", group: "Status", test: (r) => !r.published },
-    { id: "featured", label: "Featured", group: "Status", test: (r) => Boolean(r.featured) },
+    { id: "hidden", label: "Hidden", group: "Status", test: (r) => reviewStatusOf(r.status) === "unapproved" || reviewStatusOf(r.status) === "archived" },
+    { id: "src-site", label: "Website", group: "Source", icon: Globe, test: (r) => reviewSourceGroup(r.source) === "site" },
+    { id: "src-google", label: "Google", group: "Source", icon: MapPin, test: (r) => reviewSourceGroup(r.source) === "google" },
+    { id: "src-apple", label: "App Store", group: "Source", icon: Smartphone, test: (r) => reviewSourceGroup(r.source) === "apple" },
+    { id: "src-other", label: "Other", group: "Source", test: (r) => reviewSourceGroup(r.source) === "other" },
     ...[5, 4, 3, 2, 1].map((n) => ({ id: `stars-${n}`, label: `${n} star${n === 1 ? "" : "s"}`, group: "Rating", test: (r: AdminReview) => r.rating === n })),
+    { id: "featured", label: "Featured", test: (r) => Boolean(r.featured) },
     { id: "response", label: "Has owner response", test: (r) => Boolean(r.owner_response) },
     { id: "no-response", label: "No owner response", test: (r) => !r.owner_response },
     { id: "product", label: "Linked to a product", test: (r) => Boolean(r.product_id) },
@@ -491,11 +718,21 @@ export function AdminReviews() {
       id: "status",
       label: "Status",
       lanes: [
-        { id: "published", label: <PublishedBadge published /> },
-        { id: "hidden", label: <PublishedBadge published={false} /> },
+        { id: "pending", label: <StatusBadge status="pending" />, droppable: false },
+        { id: "approved", label: <StatusBadge status="approved" /> },
+        { id: "unapproved", label: <StatusBadge status="unapproved" /> },
       ],
-      lane: (r) => (r.published ? "published" : "hidden"),
-      onMove: (targets, lane) => setPublished(targets, lane === "published"),
+      lane: (r) => (reviewStatusOf(r.status) === "archived" ? "unapproved" : reviewStatusOf(r.status)),
+      onMove: (targets, lane) => setPublished(targets, lane === "approved"),
+    },
+    {
+      id: "source",
+      label: "Source",
+      lanes: [
+        ...REVIEW_SOURCES.map((s) => ({ id: s.id, label: s.label, droppable: false })),
+        { id: "other", label: "Other", droppable: false },
+      ],
+      lane: (r) => reviewSourceGroup(r.source),
     },
     {
       id: "rating",
@@ -506,21 +743,54 @@ export function AdminReviews() {
   ];
 
   const dates: CollectionDate<AdminReview>[] = [
-    { id: "review", label: "Review date", get: (r) => r.review_date },
+    { id: "review", label: "Review date", get: (r) => r.review_date ?? r.created_at },
     { id: "created", label: "Added", get: (r) => r.created_at },
   ];
 
-  const actions: CollectionAction<AdminReview>[] = [
-    { label: "Edit", icon: Pencil, single: true, run: (targets) => openEditor(targets[0]) },
+  const stats: CollectionStat<AdminReview>[] = [
     {
-      label: "Status",
-      icon: Eye,
-      options: [
-        { value: "publish", label: "Publish" },
-        { value: "hide", label: "Hide" },
-      ],
-      pick: (targets, value) => setPublished(targets, value === "publish"),
+      id: "average",
+      label: "Average rating",
+      icon: Star,
+      value: (shown) => summarizeRatings(shown.map((r) => r.rating))?.average.toFixed(1) ?? "—",
+      hint: (shown) => `${shown.length} ${shown.length === 1 ? "rating" : "ratings"}`,
     },
+    {
+      id: "sources",
+      label: "By source",
+      icon: MessageSquareQuote,
+      value: (shown) => shown.length,
+      hint: (shown) => {
+        const parts = [...REVIEW_SOURCES.map((s) => s.id), "other"]
+          .map((id) => [id, shown.filter((r) => reviewSourceGroup(r.source) === id).length] as const)
+          .filter(([, n]) => n > 0)
+          .map(([id, n]) => `${n} ${id === "other" ? "other" : reviewSourceLabel(id)}`);
+        return parts.length ? parts.join(" · ") : "No reviews yet";
+      },
+    },
+    {
+      id: "pending",
+      label: "Awaiting approval",
+      icon: Clock,
+      filter: "pending",
+      value: (shown) => shown.filter((r) => reviewStatusOf(r.status) === "pending").length,
+      tone: reviews.some((r) => reviewStatusOf(r.status) === "pending") ? "warn" : "default",
+      hint: () => "Not on the site until approved",
+    },
+    {
+      id: "five",
+      label: "5-star share",
+      icon: ThumbsUp,
+      filter: "stars-5",
+      value: (shown) => (shown.length ? `${Math.round((shown.filter((r) => r.rating === 5).length / shown.length) * 100)}%` : "—"),
+      hint: (shown) => `${shown.filter((r) => r.rating === 5).length} five-star`,
+      tone: "good",
+    },
+  ];
+
+  const actions: CollectionAction<AdminReview>[] = [
+    { label: "Approve", icon: CheckCircle2, run: (targets) => setPublished(targets, true), disabled: (targets) => (targets.every((r) => r.published) ? "Already published" : false) },
+    { label: "Hide", icon: EyeOff, run: (targets) => setPublished(targets, false), disabled: (targets) => (targets.every((r) => reviewStatusOf(r.status) === "unapproved") ? "Already hidden" : false) },
     {
       label: "Featured",
       icon: Star,
@@ -531,8 +801,20 @@ export function AdminReviews() {
       pick: (targets, value) => setFeatured(targets, value === "on"),
     },
     {
+      label: "Reply",
+      icon: Reply,
+      input: {
+        placeholder: "Reply from the owner…",
+        submit: "Reply",
+        validate: (value) => (value.trim() ? null : "Write a reply first."),
+        onSubmit: (targets, value) => sendReplies(targets, value),
+      },
+    },
+    { label: "Edit", icon: Pencil, single: true, more: true, run: (targets) => openEditor(targets[0]) },
+    {
       label: "Export CSV",
       icon: Download,
+      more: true,
       run: (targets) =>
         exportCsv(
           "reviews",
@@ -547,9 +829,9 @@ export function AdminReviews() {
             ["local_guide", (r) => r.is_local_guide],
             ["reviewer_review_count", (r) => r.reviewer_review_count],
             ["source", (r) => r.source],
+            ["status", (r) => reviewStatusOf(r.status)],
             ["review_url", (r) => r.review_url],
             ["product", (r) => (r.product_id ? productName.get(r.product_id) ?? r.product_id : "")],
-            ["published", (r) => r.published],
             ["featured", (r) => r.featured],
           ],
           ["review", "reviews"],
@@ -561,128 +843,146 @@ export function AdminReviews() {
       destructive: true,
       confirm: {
         title: (targets) => `Delete ${targets.length === 1 ? `the review from ${targets[0].customer_name}` : `${targets.length} reviews`}?`,
-        description: "This cannot be undone. It comes off the site right away.",
+        description: "This cannot be undone. It comes off the site right away. Synced reviews come back on the next sync (hide them instead to keep them off the site).",
         confirmLabel: "Delete",
       },
       run: (targets) => deleteReviews(targets),
     },
   ];
 
+  const headerButtons = (
+    <div className="flex gap-2">
+      {anySourceReady && (
+        <Button variant="outline" onClick={() => void syncNow()} disabled={syncing}>
+          <RefreshCw className={cn("h-4 w-4", syncing && "animate-spin")} /> {syncing ? "Syncing..." : "Sync reviews"}
+        </Button>
+      )}
+      <Button variant="outline" size="icon" aria-label="Refresh reviews" title="Refresh" onClick={() => void data.reload()} disabled={data.loading}>
+        <RefreshCw className={cn("h-4 w-4", data.loading && "animate-spin")} />
+      </Button>
+      <Button onClick={() => openEditor(null)}>
+        <Plus className="h-4 w-4" />Add review
+      </Button>
+    </div>
+  );
+
   return (
-    <AdminShell crumb={["Reviews"]}>
-      {() => (
+    <>
+      {authState === "checking" && <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>}
+      {authState === "denied" && <Card className="border-red-500/30"><CardContent className="p-5"><div className="font-semibold text-red-600 dark:text-red-300">Admin access required</div><Button className="mt-4" asChild><a href="/login?redirect=/admin/communications%3Ftab%3Dreviews">Go to login</a></Button></CardContent></Card>}
+
+      {authState === "allowed" && (
         <>
-          {authState === "checking" && <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>}
-          {authState === "denied" && <Card className="border-red-500/30"><CardContent className="p-5"><div className="font-semibold text-red-600 dark:text-red-300">Admin access required</div><Button className="mt-4" asChild><a href="/login?redirect=/admin/reviews">Go to login</a></Button></CardContent></Card>}
+          <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+            <div>
+              {!embedded && <h1 className="text-[25px] font-semibold tracking-tight">Reviews</h1>}
+              <p className={cn("text-sm text-muted-foreground", !embedded && "mt-1")}>
+                Reviews from the website, Google and the App Store. Approve one to show it on the home page and product pages.
+              </p>
+            </div>
+            {headerButtons}
+          </div>
 
-          {authState === "allowed" && (
-            <>
-              <div className="mb-5 flex items-end justify-between gap-3">
-                <div>
-                  <h1 className="text-[25px] font-semibold tracking-tight">Reviews</h1>
-                  <p className="mt-1 text-sm text-muted-foreground">Real customer reviews from Google. Published ones show on the home page and product pages.</p>
+          <SourcesStrip reviews={reviews} status={sources} canManage={canManage} />
+
+          <CollectionView<AdminReview>
+            {...data.collection}
+            items={reviews}
+            getId={(r) => r.id}
+            title={(r) => r.customer_name}
+            subtitle={(r) => excerpt(r.review_text, 80) || "Stars only"}
+            media={(r) => <ReviewerAvatar review={toPublicReview(r)} />}
+            badge={(r) => <StatusBadge status={r.status} />}
+            meta={(r) => [`${r.rating}★`, reviewSourceLabel(r.source), formatReviewDate(r.review_date, Boolean(r.review_date_approximate)), r.featured ? "Featured" : null, r.product_id ? productName.get(r.product_id) : null].filter(Boolean).join(" · ")}
+            columns={columns}
+            defaultSort={{ id: "created", dir: "desc" }}
+            searchText={(r) => [r.customer_name, r.review_text, r.owner_response, r.source, reviewSourceLabel(r.source), r.product_id ? productName.get(r.product_id) : ""].filter(Boolean).join(" ")}
+            filters={filters}
+            boards={boards}
+            dates={dates}
+            stats={stats}
+            actions={actions}
+            preview={(r) => (
+              <div className="space-y-4">
+                <div className="rounded-xl border p-4">
+                  <ReviewCard review={toPublicReview(r)} />
                 </div>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="icon" aria-label="Refresh reviews" title="Refresh" onClick={() => void data.reload()} disabled={data.loading}>
-                    <RefreshCw className={cn("h-4 w-4", data.loading && "animate-spin")} />
-                  </Button>
-                  <Button onClick={() => openEditor(null)}>
-                    <Plus className="h-4 w-4" />Add review
-                  </Button>
-                </div>
-              </div>
-
-              <StatCards
-                pageKey="reviews"
-                className="mb-4"
-                gridClassName="md:grid-cols-4"
-                items={[
-                  { label: "Reviews", value: reviews.length, loading: data.loading && !reviews.length },
-                  { label: "Published", value: published.length, loading: data.loading && !reviews.length },
-                  { label: "Average (published)", value: summary ? summary.average.toFixed(1) : "—", loading: data.loading && !reviews.length },
-                  { label: "Featured", value: reviews.filter((r) => r.featured).length, loading: data.loading && !reviews.length },
-                ]}
-              />
-
-              <CollectionView<AdminReview>
-                {...data.collection}
-                items={reviews}
-                getId={(r) => r.id}
-                title={(r) => r.customer_name}
-                subtitle={(r) => excerpt(r.review_text, 80) || "Stars only"}
-                media={(r) => <ReviewerAvatar review={toPublicReview(r)} />}
-                badge={(r) => <PublishedBadge published={r.published} />}
-                meta={(r) => [`${r.rating}★`, formatReviewDate(r.review_date, Boolean(r.review_date_approximate)), r.featured ? "Featured" : null, r.product_id ? productName.get(r.product_id) : null].filter(Boolean).join(" · ")}
-                columns={columns}
-                defaultSort={{ id: "created", dir: "desc" }}
-                searchText={(r) => [r.customer_name, r.review_text, r.owner_response, r.source, r.product_id ? productName.get(r.product_id) : ""].filter(Boolean).join(" ")}
-                filters={filters}
-                boards={boards}
-                dates={dates}
-                actions={actions}
-                preview={(r) => (
-                  <div className="space-y-4">
-                    <div className="rounded-xl border p-4">
-                      <ReviewCard review={toPublicReview(r)} />
-                    </div>
-                    <DetailList
-                      rows={[
-                        ["Status", <PublishedBadge key="status" published={r.published} />],
-                        ["Featured", r.featured ? "Yes" : "No"],
-                        ["Shows on", r.product_id ? productName.get(r.product_id) ?? "Product" : "Whole shop"],
-                        ["Source", sourceLabel(r.source)],
-                        ["Review link", r.review_url ? <a key="link" href={r.review_url} target="_blank" rel="noopener noreferrer" className="underline">Open</a> : null],
-                        ["Added", new Date(r.created_at).toLocaleDateString()],
-                      ]}
-                    />
-                  </div>
-                )}
-                previewActions={(r, close) => (
-                  <>
-                    <Button variant="outline" size="sm" onClick={() => void setPublished([r], !r.published).then(setMessage)}>
-                      {r.published ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />} {r.published ? "Hide" : "Publish"}
-                    </Button>
-                    <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => { close(); void handleDelete(r); }}>
-                      <Trash2 className="h-4 w-4" /> Delete
-                    </Button>
-                    <Button size="sm" onClick={() => { close(); openEditor(r); }}>
-                      <Pencil className="h-4 w-4" /> Edit
-                    </Button>
-                  </>
-                )}
-                storageKey="admin-reviews"
-                defaultView="table"
-                noun={["review", "reviews"]}
-                empty={
-                  <div className="flex flex-col items-center gap-2 py-6 text-center">
-                    <MessageSquareQuote className="h-6 w-6 text-muted-foreground" />
-                    <div className="text-sm text-muted-foreground">No reviews yet. Add one, or paste one from Google.</div>
-                  </div>
-                }
-                message={message}
-              />
-            </>
-          )}
-
-          <Sheet open={sheetOpen} onOpenChange={(open) => { setSheetOpen(open); if (!open) setEditing(null); }}>
-            <SheetContent className="overflow-y-auto sm:max-w-[600px]">
-              <SheetHeader>
-                <SheetTitle>{editing ? `Edit review: ${editing.customer_name}` : "Add review"}</SheetTitle>
-                <SheetDescription>{editing ? "Change the review or how it shows on the site." : "Paste a review from Google, check the fields, and save."}</SheetDescription>
-              </SheetHeader>
-              <div className="mt-6">
-                <ReviewForm
-                  key={editing?.id ?? "new"}
-                  initial={editing}
-                  products={products}
-                  onSave={handleSave}
-                  onCancel={() => { setSheetOpen(false); setEditing(null); }}
+                <DetailList
+                  rows={[
+                    ["Status", <StatusBadge key="status" status={r.status} />],
+                    ["Featured", r.featured ? "Yes" : "No"],
+                    ["Shows on", r.product_id ? productName.get(r.product_id) ?? "Product" : "Whole shop"],
+                    ["Source", reviewSourceLabel(r.source)],
+                    ["Review link", r.review_url ? <a key="link" href={r.review_url} target="_blank" rel="noopener noreferrer" className="underline">Open</a> : null],
+                    ["Added", new Date(r.created_at).toLocaleDateString()],
+                  ]}
                 />
               </div>
-            </SheetContent>
-          </Sheet>
+            )}
+            previewActions={(r, close) => (
+              <>
+                <Button variant="outline" size="sm" onClick={() => void setPublished([r], !r.published).then(setMessage)}>
+                  {r.published ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />} {r.published ? "Hide" : "Approve"}
+                </Button>
+                <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => { close(); void handleDelete(r); }}>
+                  <Trash2 className="h-4 w-4" /> Delete
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => { close(); setReplying(r); }}>
+                  <Reply className="h-4 w-4" /> Reply
+                </Button>
+                <Button size="sm" onClick={() => { close(); openEditor(r); }}>
+                  <Pencil className="h-4 w-4" /> Edit
+                </Button>
+              </>
+            )}
+            storageKey="admin-reviews"
+            urlPrefix="rev_"
+            defaultView="table"
+            noun={["review", "reviews"]}
+            empty={
+              <div className="flex flex-col items-center gap-2 py-6 text-center">
+                <MessageSquareQuote className="h-6 w-6 text-muted-foreground" />
+                <div className="text-sm text-muted-foreground">No reviews yet. Add one by hand, paste one from Google, or connect a source.</div>
+                {canManage && (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {!sources?.google.ready && <Button variant="outline" size="sm" asChild><a href={INTEGRATIONS_HREF}><MapPin className="h-4 w-4" /> Connect Google reviews</a></Button>}
+                    {!sources?.apple.ready && <Button variant="outline" size="sm" asChild><a href={INTEGRATIONS_HREF}><Smartphone className="h-4 w-4" /> Connect Apple App Store reviews</a></Button>}
+                  </div>
+                )}
+              </div>
+            }
+            message={message}
+          />
         </>
       )}
-    </AdminShell>
+
+      <ReplySheet
+        review={replying}
+        onClose={() => setReplying(null)}
+        onSend={async (review, text) => {
+          const result = await sendReplies([review], text);
+          setMessage(result);
+          return result;
+        }}
+      />
+
+      <Sheet open={sheetOpen} onOpenChange={(open) => { setSheetOpen(open); if (!open) setEditing(null); }}>
+        <SheetContent className="overflow-y-auto sm:max-w-[600px]">
+          <SheetHeader>
+            <SheetTitle>{editing ? `Edit review: ${editing.customer_name}` : "Add review"}</SheetTitle>
+            <SheetDescription>{editing ? "Change the review or how it shows on the site." : "Paste a review from Google, check the fields, and save."}</SheetDescription>
+          </SheetHeader>
+          <div className="mt-6">
+            <ReviewForm
+              key={editing?.id ?? "new"}
+              initial={editing}
+              products={products}
+              onSave={handleSave}
+              onCancel={() => { setSheetOpen(false); setEditing(null); }}
+            />
+          </div>
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }

@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Building2, Download, ExternalLink, FileUp, Globe, Loader2, Phone, Plus, Search, Send, Star, Trash2, TrendingUp, UserRound } from "lucide-react";
+import { Building2, CalendarCheck, CircleAlert, Download, ExternalLink, FileUp, Globe, Loader2, Mail, MapPin, Phone, Plus, Search, Send, Sparkles, Star, Tag, Trash2, TrendingUp, UserRound } from "lucide-react";
 
-import { CollectionView, joinAddress, useCollectionData, type CollectionAction, type CollectionColumn } from "@/components/admin/collection/collection-view";
+import { CollectionView, joinAddress, useCollectionData, type CollectionAction, type CollectionColumn, type CollectionFilter, type CollectionStat } from "@/components/admin/collection/collection-view";
 import { DetailList, IconTile } from "@/components/admin/collection/kit";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
 import { EmptyNotice, FieldLabel, NeedsMigrationNotice, ToolHeader, errorMessage, isNeedsMigration } from "@/components/admin/tools/tool-ui";
@@ -105,6 +105,8 @@ function ProspectsBody({ profile }: { profile: AdminProfile }) {
   const actions: CollectionAction<Prospect>[] = [
     { label: "Status", icon: TrendingUp, options: PROSPECT_STATUSES.filter((status) => status.id !== "converted").map((status) => ({ value: status.id, label: status.label })), pick: (rows, value) => patch(rows, { status: value }) },
     { label: "Owner", icon: UserRound, options: staff.map((member) => ({ value: member.id, label: member.full_name || member.email || "Staff" })), pick: (rows, value) => patch(rows, { owner_id: value }) },
+    { label: "Category", icon: Tag, more: true, input: { placeholder: "e.g. Restaurant", submit: "Set category", suggestions: categories, initial: (rows) => (rows.every((row) => row.category === rows[0].category) ? rows[0].category ?? "" : ""), onSubmit: (rows, value) => patch(rows, { category: value.trim() }) } },
+    { label: "Last contacted", icon: CalendarCheck, more: true, when: { submit: "Save date", mode: "date", onSubmit: (rows, iso) => patch(rows, { last_contacted_at: iso }) } },
     {
       label: "Add to pipeline", icon: Send, disabled: (rows) => (rows.every((row) => row.opportunity_id) ? "Already in the pipeline" : false),
       confirm: { title: (rows) => `Add ${rows.length} prospect${rows.length === 1 ? "" : "s"} to the pipeline?`, description: "Each becomes a New Inquiry opportunity owned by the prospect's owner.", confirmLabel: "Add to pipeline" },
@@ -123,7 +125,29 @@ function ProspectsBody({ profile }: { profile: AdminProfile }) {
     },
   ];
 
-  const counts = PROSPECT_STATUSES.map((status) => ({ ...status, count: data.items.filter((row) => row.status === status.id).length }));
+  const hasContact = (row: Prospect) => Boolean(row.email || row.phone);
+  const stale = (row: Prospect) => !["converted", "not_a_fit"].includes(row.status) && (!row.last_contacted_at || Date.now() - new Date(row.last_contacted_at).getTime() > 30 * 86_400_000);
+
+  const filters: CollectionFilter<Prospect>[] = [
+    { id: "mine", label: "Mine", test: (row) => row.owner_id === profile.id },
+    ...PROSPECT_STATUSES.map((status) => ({ id: `s-${status.id}`, label: status.label, group: "Status", test: (row: Prospect) => row.status === status.id })),
+    ...categories.map((category) => ({ id: `c-${category}`, label: category, group: "Category", test: (row: Prospect) => row.category === category })),
+    ...Object.entries(SOURCE_LABEL).map(([id, label]) => ({ id: `src-${id}`, label, group: "Source", test: (row: Prospect) => row.source === id })),
+    { id: "has-email", label: "Has email", icon: Mail, test: (row) => Boolean(row.email) },
+    { id: "has-phone", label: "Has phone", icon: Phone, test: (row) => Boolean(row.phone) },
+    { id: "no-contact", label: "No email or phone", icon: CircleAlert, test: (row) => !hasContact(row) },
+    { id: "has-address", label: "Has address", icon: MapPin, test: (row) => Boolean(row.address || row.city || (row.lat && row.lng)) },
+    { id: "stale", label: "Not contacted in 30 days", test: stale },
+  ];
+
+  const stats: CollectionStat<Prospect>[] = [
+    { id: "all", label: "Prospects", icon: Building2, value: (shown) => shown.length, hint: (_shown, all) => `${all.length} saved` },
+    { id: "new", label: "New", icon: Sparkles, filter: "s-new", value: (shown) => shown.filter((row) => row.status === "new").length },
+    { id: "contacted", label: "Contacted", icon: Phone, filter: "s-contacted", value: (shown) => shown.filter((row) => row.status === "contacted").length },
+    { id: "qualified", label: "Qualified", icon: Star, tone: "warn", filter: "s-qualified", value: (shown) => shown.filter((row) => row.status === "qualified").length },
+    { id: "converted", label: "In pipeline", icon: Send, tone: "good", filter: "s-converted", value: (shown) => shown.filter((row) => row.status === "converted").length, hint: (shown) => (shown.length ? `${Math.round((shown.filter((row) => row.status === "converted").length / shown.length) * 100)}% of shown` : null) },
+    { id: "stale", label: "Need a follow-up", icon: CalendarCheck, tone: "bad", filter: "stale", value: (shown) => shown.filter(stale).length, hint: () => "No contact in 30 days" },
+  ];
 
   return (
     <>
@@ -138,17 +162,12 @@ function ProspectsBody({ profile }: { profile: AdminProfile }) {
       />
       {missing ? <NeedsMigrationNotice tool="Prospects" /> : (
         <>
-          {data.items.length > 0 && (
-            <div className="mb-4 flex flex-wrap gap-2 text-xs">
-              {counts.map((status) => <span key={status.id} className={cn("rounded-full px-2.5 py-1 font-medium", status.tone)}>{status.label}: {status.count}</span>)}
-            </div>
-          )}
           <CollectionView<Prospect>
             {...data.collection}
             message={message}
             storageKey="admin-prospects"
             noun={["prospect", "prospects"]}
-            views={["list", "table", "board", "cards", "map"]}
+            views={["list", "table", "board", "cards", "calendar", "map"]}
             getId={(row) => row.id}
             title={(row) => row.business_name}
             subtitle={(row) => [row.category, [row.city, row.state].filter(Boolean).join(", "), row.contact_name].filter(Boolean).join(" · ") || null}
@@ -157,18 +176,23 @@ function ProspectsBody({ profile }: { profile: AdminProfile }) {
             meta={(row) => (row.rating ? <span className="flex items-center gap-0.5 text-[11px] text-muted-foreground"><Star className="h-3 w-3 fill-amber-400 text-amber-400" />{row.rating} ({row.review_count ?? 0})</span> : null)}
             searchText={(row) => [row.business_name, row.contact_name, row.email, row.phone, row.website, row.city, row.state, row.category, row.notes].filter(Boolean).join(" ")}
             columns={columns}
+            sorts={[{ id: "last_contacted", label: "Last contacted", get: (row) => row.last_contacted_at }]}
             defaultSort={{ id: "added", dir: "desc" }}
-            filters={[
-              { id: "mine", label: "Mine", test: (row) => row.owner_id === profile.id },
-              ...PROSPECT_STATUSES.map((status) => ({ id: `s-${status.id}`, label: status.label, group: "Status", test: (row: Prospect) => row.status === status.id })),
-              ...categories.map((category) => ({ id: `c-${category}`, label: category, group: "Category", test: (row: Prospect) => row.category === category })),
-              ...Object.entries(SOURCE_LABEL).map(([id, label]) => ({ id: `src-${id}`, label, group: "Source", test: (row: Prospect) => row.source === id })),
+            filters={filters}
+            stats={stats}
+            boards={[
+              {
+                id: "status", label: "Status", lane: (row) => row.status,
+                lanes: PROSPECT_STATUSES.map((status) => ({ id: status.id, label: status.label, droppable: status.id !== "converted" })),
+                onMove: (rows, lane) => patch(rows, { status: lane }),
+              },
+              {
+                id: "owner", label: "Owner", lane: (row) => row.owner_id ?? "",
+                lanes: [{ id: "", label: "No owner", droppable: false }, ...staff.map((member) => ({ id: member.id, label: member.full_name || member.email || "Staff" }))],
+                onMove: (rows, lane) => patch(rows, { owner_id: lane }),
+              },
             ]}
-            boards={[{
-              id: "status", label: "Status", lane: (row) => row.status,
-              lanes: PROSPECT_STATUSES.map((status) => ({ id: status.id, label: status.label, droppable: status.id !== "converted" })),
-              onMove: (rows, lane) => patch(rows, { status: lane }),
-            }]}
+            dates={[{ id: "added", label: "Added", get: (row) => row.created_at }, { id: "contacted", label: "Last contacted", get: (row) => row.last_contacted_at ?? null }]}
             map={{ getLocation: (row) => ({ lat: row.lat, lng: row.lng, address: joinAddress(row.address, row.city, row.state, row.zip) }) }}
             actions={actions}
             empty={<EmptyNotice icon={Building2} title="No prospects yet">Use Find businesses to search an area (for example &ldquo;restaurants in Mesa, AZ&rdquo;), import a CSV, or add one by hand.</EmptyNotice>}

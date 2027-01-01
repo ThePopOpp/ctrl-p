@@ -73,7 +73,7 @@ export function computeMetrics(data: AdminDashboardData | null, now = new Date()
   const alerts: Alert[] = [];
   if (approvalsNeeded.length) alerts.push({ level: "high", text: `${approvalsNeeded.length} orders waiting on artwork or proof review`, href: "/admin/artwork" });
   if (pendingPayments.length) alerts.push({ level: "med", text: `${pendingPayments.length} orders have open payment follow-up`, href: "/admin/payments" });
-  if (unread.length) alerts.push({ level: "med", text: `${unread.length} unread customer/internal messages`, href: "/admin/messages" });
+  if (unread.length) alerts.push({ level: "med", text: `${unread.length} unread customer/internal messages`, href: "/admin/communications?tab=messages" });
 
   const statusCounts = new Map<string, number>();
   for (const job of jobs) statusCounts.set(job.status, (statusCounts.get(job.status) ?? 0) + 1);

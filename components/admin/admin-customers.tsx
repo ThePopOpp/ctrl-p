@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, CircleDot, Download, Mail, MapPin, PanelRightOpen, Phone, RefreshCw, ShoppingBag, Trash2, UserRoundPlus } from "lucide-react";
+import { Building2, CircleDot, Copy, DollarSign, Download, Mail, MapPin, PanelRightOpen, Phone, Repeat, RefreshCw, ShoppingBag, Trash2, UserRoundPlus, Users } from "lucide-react";
 
 import { getCurrentAdminProfile, loadAdminDashboardData, removeAdminUser, updateAdminUser } from "@/lib/admin/admin-api";
 import type { AdminDashboardData, AdminProfile, AdminUser } from "@/lib/admin/types";
-import { ACCOUNT_ADMIN_ROLES, ROLES, roleIn } from "@/lib/rbac/roles";
+import { ACCOUNT_ADMIN_ROLES, FINANCE_ROLES, ROLES, roleIn } from "@/lib/rbac/roles";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -22,10 +22,10 @@ import {
   type CollectionDate,
   type CollectionFilter,
   type CollectionMessage,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { exportCsv, loadUserAddresses, runEach } from "@/components/admin/orders/collection-helpers";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 
 const customerStatuses = ["active", "pending", "inactive", "suspended"];
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -84,6 +84,8 @@ export function AdminCustomers() {
   const [addOpen, setAddOpen] = useState(false);
   const [message, setMessage] = useState<CollectionMessage | null>(null);
   const isAdmin = roleIn(profile?.role, ACCOUNT_ADMIN_ROLES);
+  // Paid totals are money: only finance roles see them (office staff still manage the customer).
+  const canSeeMoney = roleIn(profile?.role, FINANCE_ROLES);
 
   const refresh = useCallback(async (openCustomerId?: string) => {
     setLoading(true);
@@ -133,10 +135,6 @@ export function AdminCustomers() {
     [customers, orders, addresses],
   );
 
-  const smsReady = customers.filter((customer) => customer.phone);
-  const emailReady = customers.filter((customer) => customer.email);
-  const orderLinked = rows.filter((customer) => customer.orderCount > 0);
-
   const patchLocal = (ids: string[], patch: Partial<AdminUser>) =>
     setData((current) => (current ? { ...current, users: current.users.map((user) => (ids.includes(user.id) ? { ...user, ...patch } : user)) } : current));
 
@@ -172,7 +170,7 @@ export function AdminCustomers() {
     { id: "company", label: "Company", sort: (customer) => customer.company?.toLowerCase(), cell: (customer) => customer.company || <span className="text-muted-foreground">Not set</span> },
     { id: "status", label: "Status", sort: (customer) => customerStatuses.indexOf(customer.status), cell: (customer) => <StatusBadge status={customer.status} /> },
     { id: "orders", label: "Orders", sort: (customer) => customer.orderCount, className: "text-right tabular-nums", cell: (customer) => customer.orderCount },
-    { id: "spent", label: "Paid", sort: (customer) => customer.spent, className: "text-right tabular-nums", cell: (customer) => (customer.spent ? money.format(customer.spent) : <span className="text-muted-foreground">—</span>) },
+    ...(canSeeMoney ? [{ id: "spent", label: "Paid", sort: (customer: CustomerRow) => customer.spent, className: "text-right tabular-nums", cell: (customer: CustomerRow) => (customer.spent ? money.format(customer.spent) : <span className="text-muted-foreground">—</span>) } satisfies CollectionColumn<CustomerRow>] : []),
     { id: "address", label: "Address", sort: (customer) => customer.address, cell: (customer) => <span className="line-clamp-1 text-xs text-muted-foreground">{customer.address || "—"}</span> },
     { id: "last_login", label: "Last sign-in", sort: (customer) => customer.last_login_at, className: "whitespace-nowrap text-muted-foreground", cell: (customer) => (customer.last_login_at ? formatDate(customer.last_login_at) : "Never") },
   ];
@@ -203,9 +201,30 @@ export function AdminCustomers() {
     { id: "last_login", label: "Last sign-in", get: (customer) => customer.last_login_at ?? null },
   ];
 
+  const share = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}% of ${whole}` : "None yet");
+  const stats: CollectionStat<CustomerRow>[] = [
+    { id: "customers", label: "Customers", icon: Users, value: (shown, all) => (shown.length === all.length ? all.length : `${shown.length} / ${all.length}`), hint: (shown) => `${shown.filter((c) => c.status === "active").length} active` },
+    { id: "sms", label: "Missing phone", icon: Phone, filter: "no-phone", tone: "warn", value: (shown) => shown.filter((c) => !c.phone).length, hint: (shown) => `SMS ready: ${share(shown.filter((c) => c.phone).length, shown.length)}` },
+    { id: "email", label: "Missing email", icon: Mail, filter: "no-email", tone: "warn", value: (shown) => shown.filter((c) => !c.email).length, hint: (shown) => `Email ready: ${share(shown.filter((c) => c.email).length, shown.length)}` },
+    { id: "repeat", label: "Repeat customers", icon: Repeat, filter: "segment-repeat", tone: "good", value: (shown) => shown.filter((c) => c.segment === "repeat").length, hint: (shown) => `${shown.filter((c) => c.orderCount > 0).length} have orders` },
+    ...(canSeeMoney
+      ? [{ id: "paid", label: "Paid to date", icon: DollarSign, value: (shown: CustomerRow[]) => money.format(shown.reduce((sum, c) => sum + c.spent, 0)), hint: (shown: CustomerRow[]) => `From ${shown.filter((c) => c.spent > 0).length} paying customers` } satisfies CollectionStat<CustomerRow>]
+      : []),
+  ];
+
   const actions: CollectionAction<CustomerRow>[] = [
     { label: "Open", icon: PanelRightOpen, single: true, run: (targets) => setSelectedCustomer(targets[0]) },
     { label: "Status", icon: CircleDot, options: customerStatuses.map((status) => ({ value: status, label: `Set ${human(status).toLowerCase()}` })), pick: (targets, status) => setStatus(targets, status) },
+    {
+      label: "Copy emails",
+      icon: Copy,
+      disabled: (targets) => (targets.some((c) => c.email) ? false : "None of these have an email address."),
+      run: async (targets) => {
+        const emails = [...new Set(targets.map((c) => c.email).filter(Boolean))];
+        await navigator.clipboard.writeText(emails.join(", "));
+        return `Copied ${emails.length} email address${emails.length === 1 ? "" : "es"}.`;
+      },
+    },
     {
       label: "Export CSV",
       icon: Download,
@@ -220,7 +239,7 @@ export function AdminCustomers() {
             ["company", (c) => c.company],
             ["status", (c) => c.status],
             ["orders", (c) => c.orderCount],
-            ["paid_total", (c) => c.spent],
+            ...(canSeeMoney ? [["paid_total", (c: CustomerRow) => c.spent] as [string, (c: CustomerRow) => unknown]] : []),
             ["address", (c) => c.address],
             ["created_at", (c) => c.created_at],
             ["last_login_at", (c) => c.last_login_at],
@@ -258,7 +277,6 @@ export function AdminCustomers() {
           {authState === "denied" && <Card className="border-red-500/30"><CardContent className="p-5"><div className="font-semibold text-red-600 dark:text-red-300">Admin access required</div><Button className="mt-4" asChild><a href="/login?redirect=/admin/customers">Go to login</a></Button></CardContent></Card>}
           {authState === "allowed" && <>
             <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between"><div><h1 className="text-[25px] font-semibold tracking-tight">Customer command center</h1><p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">Create and manage customer profiles with required phone numbers for SMS, payment links, shipping updates, artwork reviews, and order communication.</p></div><div className="flex gap-2"><Button variant="outline" size="icon" aria-label="Refresh customers" title="Refresh" onClick={() => void refresh()} disabled={loading}><RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} /></Button><Button onClick={() => setAddOpen(true)}><UserRoundPlus className="h-4 w-4" /> Add customer</Button></div></div>
-            <StatCards pageKey="customers" gridClassName="md:grid-cols-2 xl:grid-cols-4" items={[{ label: "Customers", value: String(customers.length), hint: "Customer role accounts" }, { label: "SMS ready", value: `${smsReady.length}/${customers.length}`, hint: "Phone numbers on file" }, { label: "Email ready", value: `${emailReady.length}/${customers.length}`, hint: "Email addresses on file" }, { label: "Order linked", value: String(orderLinked.length), hint: "Connected to orders" }]} />
             <CollectionView<CustomerRow>
               items={rows}
               getId={(customer) => customer.id}
@@ -276,6 +294,7 @@ export function AdminCustomers() {
               defaultSort={{ id: "created", dir: "desc" }}
               searchText={(customer) => [customer.full_name, customer.email, customer.phone, customer.company, customer.status, customer.address].filter(Boolean).join(" ")}
               filters={filters}
+              stats={stats}
               boards={boards}
               dates={dates}
               map={{ getLocation: (customer) => (customer.address ? { address: customer.address } : null), color: (customer) => (customer.status === "active" ? undefined : "#64748b") }}
@@ -292,7 +311,7 @@ export function AdminCustomers() {
             />
           </>}
 
-        <CustomerSheet customer={selectedCustomer} open={Boolean(selectedCustomer)} onOpenChange={(open) => !open && setSelectedCustomer(null)} onRefresh={refresh} orders={orders} canEditEmail={isAdmin} />
+        <CustomerSheet customer={selectedCustomer} open={Boolean(selectedCustomer)} onOpenChange={(open) => !open && setSelectedCustomer(null)} onRefresh={refresh} orders={orders} canEditEmail={isAdmin} showMoney={canSeeMoney} />
         <AddCustomerSheet open={addOpen} onOpenChange={setAddOpen} onCreated={async () => { await refresh(); setMessage({ text: "Customer saved." }); }} profile={profile} />
         </>
       )}
@@ -308,7 +327,7 @@ function StatusBadge({ status }: { status: string }) {
   return <Badge className={cn("border", statusTone(status))}>{human(status)}</Badge>;
 }
 
-function CustomerSheet({ customer, open, onOpenChange, onRefresh, orders, canEditEmail }: { customer: AdminUser | null; open: boolean; onOpenChange: (open: boolean) => void; onRefresh: (openCustomerId?: string) => Promise<void>; orders: AdminDashboardData["orders"]; canEditEmail: boolean }) {
+function CustomerSheet({ customer, open, onOpenChange, onRefresh, orders, canEditEmail, showMoney }: { customer: AdminUser | null; open: boolean; onOpenChange: (open: boolean) => void; onRefresh: (openCustomerId?: string) => Promise<void>; orders: AdminDashboardData["orders"]; canEditEmail: boolean; showMoney: boolean }) {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -346,7 +365,7 @@ function CustomerSheet({ customer, open, onOpenChange, onRefresh, orders, canEdi
     }
   }
 
-  return <Sheet open={open} onOpenChange={onOpenChange}><SheetContent className="overflow-y-auto sm:max-w-[60rem]"><SheetHeader><SheetTitle>{customer.full_name || customer.email || "Customer"}</SheetTitle><SheetDescription>Customer contact profile and connected orders.</SheetDescription></SheetHeader><div className="mt-6 space-y-5"><div className="grid gap-3 sm:grid-cols-2"><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Full name</div><Input value={fullName} onChange={(event) => setFullName(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Email</div><Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} disabled={!canEditEmail} title={canEditEmail ? undefined : "The sign-in email can only be changed by an admin."} />{!canEditEmail && <div className="mt-1 text-[11px] text-muted-foreground">Sign-in email: only an admin can change it.</div>}</div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Phone number</div><Input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Company</div><Input value={company} onChange={(event) => setCompany(event.target.value)} /></div></div><div className="rounded-lg border bg-secondary/30 p-3 text-sm text-muted-foreground"><Phone className="mr-2 inline h-4 w-4" />This phone number powers SMS campaigns, payment links, proof notifications, order updates, and shipping tracking.</div>{message && <div className="rounded-lg border bg-background/35 p-3 text-sm text-muted-foreground">{message}</div>}<Button className="w-full" disabled={!canSave} onClick={save}>{saving ? "Saving..." : "Save customer"}</Button><Card><CardHeader className="pb-3"><CardTitle className="text-base">Connected orders</CardTitle><CardDescription>{customerOrders.length} orders linked by customer id or email.</CardDescription></CardHeader><CardContent className="space-y-2">{customerOrders.slice(0, 8).map((order) => <div key={order.id} className="flex items-center justify-between rounded-lg border bg-background/35 p-3 text-sm"><div><div className="font-medium">{order.order_number || order.id.slice(0, 8)}</div><div className="text-xs text-muted-foreground">{human(order.status)} - {human(order.payment_status)}</div></div><Badge variant="outline">{order.total ? `$${Number(order.total).toFixed(2)}` : "$0.00"}</Badge></div>)}{!customerOrders.length && <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">No orders connected yet.</div>}</CardContent></Card></div></SheetContent></Sheet>;
+  return <Sheet open={open} onOpenChange={onOpenChange}><SheetContent className="overflow-y-auto sm:max-w-[60rem]"><SheetHeader><SheetTitle>{customer.full_name || customer.email || "Customer"}</SheetTitle><SheetDescription>Customer contact profile and connected orders.</SheetDescription></SheetHeader><div className="mt-6 space-y-5"><div className="grid gap-3 sm:grid-cols-2"><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Full name</div><Input value={fullName} onChange={(event) => setFullName(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Email</div><Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} disabled={!canEditEmail} title={canEditEmail ? undefined : "The sign-in email can only be changed by an admin."} />{!canEditEmail && <div className="mt-1 text-[11px] text-muted-foreground">Sign-in email: only an admin can change it.</div>}</div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Phone number</div><Input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Company</div><Input value={company} onChange={(event) => setCompany(event.target.value)} /></div></div><div className="rounded-lg border bg-secondary/30 p-3 text-sm text-muted-foreground"><Phone className="mr-2 inline h-4 w-4" />This phone number powers SMS campaigns, payment links, proof notifications, order updates, and shipping tracking.</div>{message && <div className="rounded-lg border bg-background/35 p-3 text-sm text-muted-foreground">{message}</div>}<Button className="w-full" disabled={!canSave} onClick={save}>{saving ? "Saving..." : "Save customer"}</Button><Card><CardHeader className="pb-3"><CardTitle className="text-base">Connected orders</CardTitle><CardDescription>{customerOrders.length} orders linked by customer id or email.</CardDescription></CardHeader><CardContent className="space-y-2">{customerOrders.slice(0, 8).map((order) => <div key={order.id} className="flex items-center justify-between rounded-lg border bg-background/35 p-3 text-sm"><div><div className="font-medium">{order.order_number || order.id.slice(0, 8)}</div><div className="text-xs text-muted-foreground">{human(order.status)} - {human(order.payment_status)}</div></div>{showMoney && <Badge variant="outline">{order.total ? `$${Number(order.total).toFixed(2)}` : "$0.00"}</Badge>}</div>)}{!customerOrders.length && <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">No orders connected yet.</div>}</CardContent></Card></div></SheetContent></Sheet>;
 }
 
 function AddCustomerSheet({ open, onOpenChange, onCreated, profile }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: () => Promise<void>; profile: AdminProfile | null }) {

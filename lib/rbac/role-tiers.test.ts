@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { adminNavGroupsFor, canSeeAdminNavItem } from "@/lib/admin/navigation";
+import { adminNavGroupsFor, canSeeAdminNavItem, communicationsTabRedirect } from "@/lib/admin/navigation";
 import { permissionsForRole } from "@/lib/rbac/can";
 import {
   ACCOUNT_ADMIN_ROLES,
@@ -62,7 +62,11 @@ describe("role tiers", () => {
 describe("admin sidebar", () => {
   it("hides money, people and settings from production roles", () => {
     for (const role of ["installer", "production_manager"]) {
-      for (const href of ["/admin/payments", "/admin/customers", "/admin/users", "/admin/settings", "/admin/coupons", "/admin/reports", "/admin/pipeline", "/admin/messages"]) {
+      for (const href of [
+        "/admin/payments", "/admin/customers", "/admin/users", "/admin/settings", "/admin/coupons", "/admin/reports", "/admin/pipeline",
+        // Messages and Reviews live in Communications now; the old paths redirect there.
+        "/admin/communications", "/admin/communications?tab=messages", "/admin/communications?tab=reviews", "/admin/messages", "/admin/reviews",
+      ]) {
         expect(canSeeAdminNavItem(role, href), `${role} ${href}`).toBe(false);
       }
       expect(canSeeAdminNavItem(role, "/admin")).toBe(true);
@@ -77,6 +81,26 @@ describe("admin sidebar", () => {
     }
     expect(canSeeAdminNavItem("employee", "/admin/customers")).toBe(true);
     expect(canSeeAdminNavItem("customer_support", "/admin/orders")).toBe(true);
+  });
+
+  it("keeps Messages and Reviews (now Communications tabs) on the same office tier", () => {
+    const hrefs = (role: string) => adminNavGroupsFor(role).flatMap((g) => g.items.map(([, , href]) => href));
+    for (const role of ["super_admin", "admin", "employee", "customer_support"]) {
+      expect(hrefs(role), role).toContain("/admin/communications");
+      expect(hrefs(role), role).not.toContain("/admin/messages");
+      expect(hrefs(role), role).not.toContain("/admin/reviews");
+      for (const href of ["/admin/communications?tab=messages", "/admin/communications?tab=reviews", "/admin/messages", "/admin/reviews"]) {
+        expect(canSeeAdminNavItem(role, href), `${role} ${href}`).toBe(true);
+      }
+    }
+    for (const role of ["installer", "production_manager"]) expect(hrefs(role)).not.toContain("/admin/communications");
+  });
+
+  it("sends the old Messages and Reviews paths to their Communications tab with their query", () => {
+    expect(communicationsTabRedirect("messages")).toBe("/admin/communications?tab=messages");
+    expect(communicationsTabRedirect("reviews", { tab: "calls", msg_q: "acme", f: ["a", "b"], none: undefined })).toBe(
+      "/admin/communications?tab=reviews&msg_q=acme&f=a&f=b",
+    );
   });
 
   it("shows everything to owners and nothing to customers", () => {

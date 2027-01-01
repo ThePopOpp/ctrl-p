@@ -7,6 +7,7 @@ import {
   Bot,
   CircleDot,
   Clock,
+  CheckCircle2,
   Copy,
   Download,
   FileText,
@@ -15,6 +16,7 @@ import {
   MailOpen,
   MessageSquare,
   Pencil,
+  PauseCircle,
   Phone,
   RefreshCw,
   Reply,
@@ -34,6 +36,7 @@ import {
   type CollectionColumn,
   type CollectionFilter,
   type CollectionMessage,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { DetailList, IconTile, muted } from "@/components/admin/collection/kit";
 import { OnMount } from "@/components/admin/communications/comms-collections";
@@ -112,6 +115,16 @@ export const HISTORY_TYPE_META: Record<string, { label: string; color: string; i
 
 const triggerLabel = (value: string) => TRIGGER_TYPES.find((t) => t.value === value)?.label ?? human(value);
 const actionLabel = (value: string) => ACTION_TYPES.find((t) => t.value === value)?.label ?? human(value);
+const count = <T,>(rows: T[], test: (row: T) => boolean) => rows.filter(test).length;
+const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+const totalStat = <T,>(label: string, icon: React.ElementType): CollectionStat<T> => ({
+  id: "total",
+  label,
+  icon: icon as CollectionStat<T>["icon"],
+  value: (shown) => shown.length,
+  hint: (shown, all) => (shown.length === all.length ? "Everything" : `Matching, of ${all.length}`),
+});
+
 const delayLabel = (minutes: number) => (!minutes ? "Immediate" : minutes % 1440 === 0 ? `${minutes / 1440}d` : minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes}m`);
 
 function OnOff({ on }: { on: boolean }) {
@@ -165,6 +178,14 @@ export function AutomationsCollection({
     ...triggers.map((t) => ({ id: `trig-${t}`, label: triggerLabel(t), group: "Trigger", test: (a: Automation) => a.trigger_type === t })),
     ...actionsUsed.map((t) => ({ id: `act-${t}`, label: actionLabel(t), group: "Action", test: (a: Automation) => a.action_type === t })),
     { id: "never-run", label: "Never run", test: (a) => !a.run_count },
+  ];
+
+  const stats: CollectionStat<Automation>[] = [
+    totalStat("Automations", Zap),
+    { id: "on", label: "On", icon: CheckCircle2, tone: "good", filter: "on", value: (_s, all) => count(all, (a) => a.enabled), hint: () => "Running" },
+    { id: "off", label: "Off", icon: PauseCircle, filter: "off", value: (_s, all) => count(all, (a) => !a.enabled), hint: () => "Paused" },
+    { id: "never-run", label: "Never run", icon: Clock, tone: "warn", filter: "never-run", value: (_s, all) => count(all, (a) => !a.run_count), hint: () => "No runs yet" },
+    { id: "runs", label: "Total runs", icon: RefreshCw, value: (shown) => shown.reduce((sum, a) => sum + (a.run_count || 0), 0).toLocaleString(), hint: () => "Across the shown automations" },
   ];
 
   const actions: CollectionAction<Automation>[] = [
@@ -226,6 +247,7 @@ export function AutomationsCollection({
       defaultSort={{ id: "name", dir: "asc" }}
       searchText={(a) => [a.name, a.description, triggerLabel(a.trigger_type), actionLabel(a.action_type)].filter(Boolean).join(" ")}
       filters={filters}
+      stats={stats}
       boards={[
         {
           id: "enabled",
@@ -268,7 +290,7 @@ export function AutomationsCollection({
       storageKey="admin-email-automations"
       urlPrefix="auto_"
       defaultView="table"
-      views={["list", "table", "board", "calendar"]}
+      views={["list", "table", "cards", "board", "calendar"]}
       noun={["automation", "automations"]}
       empty={<span>No automations yet. Click &ldquo;New Automation&rdquo; to get started.</span>}
     />
@@ -295,6 +317,7 @@ export function EmailInboxCollection({
 }) {
   // Opening an unread email marks it read once; "Mark unread" from the open preview then sticks.
   const [autoRead] = useState(() => new Set<string>());
+  const weekAgo = daysAgo(7);
   const columns: CollectionColumn<InboxMessage>[] = [
     {
       id: "from",
@@ -316,6 +339,15 @@ export function EmailInboxCollection({
   const filters: CollectionFilter<InboxMessage>[] = [
     { id: "unread", label: "Unread", group: "Read", test: (m) => !m.is_read },
     { id: "read", label: "Read", group: "Read", test: (m) => m.is_read },
+    { id: "week", label: "Last 7 days", icon: Clock, test: (m) => m.received_at >= weekAgo },
+  ];
+
+  const stats: CollectionStat<InboxMessage>[] = [
+    totalStat("Emails", Mail),
+    { id: "unread", label: "Unread", icon: Mail, tone: "warn", filter: "unread", value: (_s, all) => count(all, (m) => !m.is_read), hint: () => "Waiting for a look" },
+    { id: "read", label: "Read", icon: MailOpen, filter: "read", value: (_s, all) => count(all, (m) => m.is_read), hint: () => "Opened" },
+    { id: "week", label: "Last 7 days", icon: Clock, filter: "week", value: (_s, all) => count(all, (m) => m.received_at >= weekAgo), hint: () => "Received this week" },
+    { id: "senders", label: "Senders", icon: Users, value: (shown) => new Set(shown.map((m) => m.from_email.toLowerCase())).size, hint: () => "Different people" },
   ];
 
   const actions: CollectionAction<InboxMessage>[] = [
@@ -375,6 +407,7 @@ export function EmailInboxCollection({
       defaultSort={{ id: "received", dir: "desc" }}
       searchText={(m) => [m.from_name, m.from_email, m.to_email, m.subject, m.body_text].filter(Boolean).join(" ")}
       filters={filters}
+      stats={stats}
       boards={[
         {
           id: "read",
@@ -415,7 +448,7 @@ export function EmailInboxCollection({
       storageKey="admin-email-inbox"
       urlPrefix="einbox_"
       defaultView="list"
-      views={["list", "table", "board", "calendar"]}
+      views={["list", "table", "cards", "board", "calendar"]}
       noun={["email", "emails"]}
       empty={empty}
     />
@@ -442,7 +475,7 @@ export function SubmissionsCollection({
   onRetry: () => void;
   setStatus: (rows: Submission[], status: Submission["status"]) => Promise<CollectionMessage>;
 }) {
-  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const weekAgo = daysAgo(7);
 
   const columns: CollectionColumn<Submission>[] = [
     {
@@ -470,6 +503,14 @@ export function SubmissionsCollection({
     { id: "has-phone", label: "Has phone", icon: Phone, test: (s) => Boolean(s.phone) },
     { id: "has-company", label: "Has company", test: (s) => Boolean(s.company) },
     { id: "has-notes", label: "Has notes", icon: StickyNote, test: (s) => Boolean(s.notes) },
+  ];
+
+  const stats: CollectionStat<Submission>[] = [
+    totalStat("Submissions", FileText),
+    { id: "new", label: "New", icon: CircleDot, tone: "warn", filter: "status-new", value: (_s, all) => count(all, (s) => s.status === "new"), hint: () => "Not opened yet" },
+    { id: "read", label: "Read", icon: MailOpen, filter: "status-read", value: (_s, all) => count(all, (s) => s.status === "read"), hint: () => "Opened, no reply" },
+    { id: "replied", label: "Replied", icon: Reply, tone: "good", filter: "status-replied", value: (_s, all) => count(all, (s) => s.status === "replied"), hint: () => "Answered" },
+    { id: "week", label: "Last 7 days", icon: Clock, filter: "week", value: (_s, all) => count(all, (s) => s.created_at >= weekAgo), hint: () => "Sent in this week" },
   ];
 
   const actions: CollectionAction<Submission>[] = [
@@ -536,6 +577,7 @@ export function SubmissionsCollection({
       defaultSort={{ id: "created", dir: "desc" }}
       searchText={(s) => [s.first_name, s.last_name, s.email, s.phone, s.company, s.subject, s.message, s.notes].filter(Boolean).join(" ")}
       filters={filters}
+      stats={stats}
       boards={[
         {
           id: "status",
@@ -660,6 +702,18 @@ export function HistoryCollection({
     { id: "has-contact", label: "Has a contact", test: (e) => Boolean(e.contact_email) },
   ];
 
+  const stats: CollectionStat<HistoryEvent>[] = [
+    totalStat("Events", Clock),
+    ...types.map((t) => ({
+      id: `type-${t}`,
+      label: typeMeta(t).label,
+      icon: typeMeta(t).icon as CollectionStat<HistoryEvent>["icon"],
+      filter: `type-${t}`,
+      value: (_s: HistoryEvent[], all: HistoryEvent[]) => count(all, (e) => e.type === t),
+    })),
+    { id: "contacts", label: "Contacts", icon: Users, value: (shown) => new Set(shown.map((e) => e.contact_email?.toLowerCase()).filter(Boolean)).size, hint: () => "Different people" },
+  ];
+
   const actions: CollectionAction<HistoryEvent>[] = [
     {
       label: "Copy emails",
@@ -710,6 +764,7 @@ export function HistoryCollection({
       defaultSort={{ id: "when", dir: "desc" }}
       searchText={(e) => [e.title, e.description, e.contact_name, e.contact_email, e.status, typeMeta(e.type).label].filter(Boolean).join(" ")}
       filters={filters}
+      stats={stats}
       boards={[{ id: "type", label: "Type", lanes: types.map((t) => ({ id: t, label: <TypeBadge type={t} /> })), lane: (e) => e.type }]}
       dates={[{ id: "when", label: "When", get: (e) => e.timestamp }]}
       actions={actions}
@@ -745,7 +800,7 @@ export function HistoryCollection({
       storageKey="admin-email-history"
       urlPrefix="hist_"
       defaultView="list"
-      views={["list", "table", "board", "calendar"]}
+      views={["list", "table", "cards", "board", "calendar"]}
       noun={["event", "events"]}
       lead={lead}
       empty={

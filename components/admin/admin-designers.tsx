@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Loader2, Pencil, Plus, Trash2, User, X, CalendarDays, DollarSign, Check, Download, ExternalLink, Inbox, ThumbsDown } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Loader2, Pencil, Plus, Trash2, User, X, CalendarDays, CalendarClock, DollarSign, Check, Download, ExternalLink, Inbox, ThumbsDown, UserCheck, UserX, Hourglass } from "lucide-react";
 
 import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
+import { FINANCE_ROLES, roleIn } from "@/lib/rbac/roles";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -17,11 +18,11 @@ import {
   type CollectionAction,
   type CollectionColumn,
   type CollectionFilter,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { DetailList, IconTile } from "@/components/admin/collection/kit";
 import { bulkMessage, exportCsv, forEachRow } from "@/components/admin/production/csv";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -415,6 +416,8 @@ export function AdminDesigners() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [view, setView] = useState<"roster" | "bookings">("roster");
+  // Session totals and revenue are money: finance roles only.
+  const [canSeeMoney, setCanSeeMoney] = useState(false);
 
   async function load() {
     const profile = await getCurrentAdminProfile();
@@ -422,6 +425,7 @@ export function AdminDesigners() {
       setAuthState("denied");
       return;
     }
+    setCanSeeMoney(roleIn(profile?.role, FINANCE_ROLES));
     setAuthState("allowed");
     setLoading(true);
     try {
@@ -521,20 +525,25 @@ export function AdminDesigners() {
     setSheetOpen(true);
   }
 
-  const stats = useMemo(() => {
-    const active = designers.filter((d) => d.is_active).length;
-    const pending = bookings.filter((b) => b.status === "pending_payment").length;
-    const confirmed = bookings.filter((b) => b.status === "confirmed").length;
-    const revenue = bookings
-      .filter((b) => ["confirmed", "completed"].includes(b.status))
-      .reduce((s, b) => s + Number(b.total_price), 0);
-    return [
-      { label: "Active designers", value: String(active), loading: !loaded },
-      { label: "Pending sessions", value: String(pending), hint: "Awaiting payment", loading: !loaded },
-      { label: "Confirmed sessions", value: String(confirmed), loading: !loaded },
-      { label: "Session revenue", value: fmtMoney(revenue), hint: "Confirmed + completed", loading: !loaded },
-    ];
-  }, [designers, bookings, loaded]);
+  const upcoming = (b: SessionBooking) => new Date(b.start_time).getTime() >= Date.now();
+
+  const rosterStats: CollectionStat<Designer>[] = [
+    { id: "active", label: "Active designers", icon: UserCheck, tone: "good", filter: "active", value: (shown) => shown.filter((d) => d.is_active).length, hint: (_shown, all) => `${all.length} on the roster` },
+    { id: "applied", label: "Applications to review", icon: Hourglass, tone: "warn", filter: "applied", value: (shown) => shown.filter(isPending).length, hint: () => "From the apply page" },
+    { id: "inactive", label: "Inactive", icon: UserX, filter: "inactive", value: (shown) => shown.filter((d) => !d.is_active).length, hint: () => "Hidden from customers" },
+    { id: "no-avatar", label: "Missing photo", icon: User, filter: "no-avatar", value: (shown) => shown.filter((d) => !d.avatar_url).length, hint: () => "Add one to help bookings" },
+    { id: "weekends", label: "Work weekends", icon: CalendarDays, filter: "weekends", value: (shown) => shown.filter((d) => Boolean(d.weekly_schedule?.sat?.enabled || d.weekly_schedule?.sun?.enabled)).length },
+  ];
+
+  const sessionStats: CollectionStat<SessionBooking>[] = [
+    { id: "upcoming", label: "Upcoming sessions", icon: CalendarClock, filter: "upcoming", value: (shown) => shown.filter(upcoming).length, hint: (_shown, all) => `${all.length} booked in all` },
+    { id: "pending", label: "Awaiting payment", icon: Hourglass, tone: "warn", filter: "status-pending_payment", value: (shown) => shown.filter((b) => b.status === "pending_payment").length },
+    { id: "confirmed", label: "Confirmed", icon: Check, tone: "good", filter: "status-confirmed", value: (shown) => shown.filter((b) => b.status === "confirmed").length },
+    { id: "completed", label: "Completed", icon: UserCheck, filter: "status-completed", value: (shown) => shown.filter((b) => b.status === "completed").length },
+    ...(canSeeMoney
+      ? [{ id: "revenue", label: "Session revenue", icon: DollarSign, value: (shown: SessionBooking[]) => fmtMoney(shown.filter((b) => ["confirmed", "completed"].includes(b.status)).reduce((sum, b) => sum + Number(b.total_price), 0)), hint: () => "Confirmed + completed" } satisfies CollectionStat<SessionBooking>]
+      : []),
+  ];
 
   // ── Roster collection ──
   const specialties = useMemo(() => [...new Set(designers.flatMap((d) => d.specialties ?? []))].sort((a, b) => a.localeCompare(b)), [designers]);
@@ -661,7 +670,7 @@ export function AdminDesigners() {
     },
     { id: "designer", label: "Designer", sort: (b) => designerName(b).toLowerCase(), cell: (b) => designerName(b) },
     { id: "status", label: "Status", sort: (b) => sessionStatuses.indexOf(b.status), cell: (b) => <Badge className={cn("text-[10px]", BOOKING_STATUS_COLORS[b.status] ?? "bg-secondary text-secondary-foreground")}>{human(b.status)}</Badge> },
-    { id: "total", label: "Total", sort: (b) => Number(b.total_price), className: "text-right tabular-nums font-medium", cell: (b) => fmtMoney(Number(b.total_price)) },
+    ...(canSeeMoney ? [{ id: "total", label: "Total", sort: (b: SessionBooking) => Number(b.total_price), className: "text-right tabular-nums font-medium", cell: (b: SessionBooking) => fmtMoney(Number(b.total_price)) } satisfies CollectionColumn<SessionBooking>] : []),
   ];
 
   const sessionFilters: CollectionFilter<SessionBooking>[] = [
@@ -702,9 +711,6 @@ export function AdminDesigners() {
                   Add designer
                 </Button>
               </div>
-
-              {/* Stats */}
-              <StatCards pageKey="designers" className="mb-6" gridClassName="grid-cols-2 sm:grid-cols-4" items={stats} />
 
               {/* Tabs */}
               <div className="mb-5 flex gap-1 border-b">
@@ -791,6 +797,11 @@ export function AdminDesigners() {
                   defaultSort={{ id: "order", dir: "asc" }}
                   searchText={(d) => [d.name, d.title, d.bio, ...d.specialties].filter(Boolean).join(" ")}
                   filters={rosterFilters}
+                  stats={rosterStats}
+                  dates={[
+                    { id: "created", label: "Added", get: (d) => d.created_at },
+                    { id: "applied", label: "Applied", get: (d) => d.applied_at ?? null },
+                  ]}
                   boards={[
                     {
                       id: "status",
@@ -829,12 +840,13 @@ export function AdminDesigners() {
                   subtitle={(b) => `${fmtDate(b.start_time)} · ${designerName(b)}`}
                   media={() => <IconTile icon={CalendarDays} />}
                   badge={(b) => <Badge className={cn("text-[10px]", BOOKING_STATUS_COLORS[b.status] ?? "bg-secondary text-secondary-foreground")}>{human(b.status)}</Badge>}
-                  meta={(b) => <span className="font-medium text-foreground">{fmtMoney(Number(b.total_price))}</span>}
+                  meta={(b) => (canSeeMoney ? <span className="font-medium text-foreground">{fmtMoney(Number(b.total_price))}</span> : human(b.status))}
                   columns={sessionColumns}
                   sorts={[{ id: "booked", label: "Booked", get: (b) => b.created_at ?? null }]}
                   defaultSort={{ id: "when", dir: "desc" }}
                   searchText={(b) => [b.customer_first_name, b.customer_last_name, b.customer_email, designerName(b), human(b.status)].filter(Boolean).join(" ")}
                   filters={sessionFilters}
+                  stats={sessionStats}
                   boards={[
                     {
                       // No admin API changes a session's status yet: view-only.
@@ -856,6 +868,15 @@ export function AdminDesigners() {
                   ]}
                   actions={[
                     {
+                      label: "Copy emails",
+                      icon: Inbox,
+                      run: async (rows) => {
+                        const emails = [...new Set(rows.map((b) => b.customer_email).filter(Boolean))];
+                        await navigator.clipboard.writeText(emails.join(", "));
+                        return `Copied ${emails.length} email address${emails.length === 1 ? "" : "es"}.`;
+                      },
+                    },
+                    {
                       label: "Export CSV",
                       icon: Download,
                       run: (rows) =>
@@ -870,7 +891,7 @@ export function AdminDesigners() {
                             ["status", (b) => b.status],
                             ["customer", (b) => `${b.customer_first_name} ${b.customer_last_name}`],
                             ["email", (b) => b.customer_email],
-                            ["total_price", (b) => b.total_price],
+                            ...(canSeeMoney ? [["total_price", (b: SessionBooking) => b.total_price] as [string, (b: SessionBooking) => unknown]] : []),
                           ],
                           SESSION_NOUN,
                         ),
@@ -885,7 +906,7 @@ export function AdminDesigners() {
                         ["Status", <Badge key="status" className={cn("text-[10px]", BOOKING_STATUS_COLORS[b.status] ?? "bg-secondary text-secondary-foreground")}>{human(b.status)}</Badge>],
                         ["Starts", fmtDate(b.start_time)],
                         ["Ends", fmtDate(b.end_time)],
-                        ["Total", fmtMoney(Number(b.total_price))],
+                        ...(canSeeMoney ? [["Total", fmtMoney(Number(b.total_price))] as [string, ReactNode]] : []),
                       ]}
                     />
                   )}

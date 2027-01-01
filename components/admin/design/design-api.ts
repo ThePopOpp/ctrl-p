@@ -6,8 +6,9 @@
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import type { BrandKit, DesignStyle } from "@/lib/design/showcase";
 
-export type AdminBrand = BrandKit & { id: string; description?: string | null; sort?: number; active: boolean };
-export type AdminStyle = DesignStyle & { id: string; sort?: number; active: boolean };
+type Stamps = { created_at?: string | null; updated_at?: string | null };
+export type AdminBrand = BrandKit & Stamps & { id: string; description?: string | null; sort?: number; active: boolean };
+export type AdminStyle = DesignStyle & Stamps & { id: string; sort?: number; active: boolean };
 export type DesignLibrary = { brands: AdminBrand[]; styles: AdminStyle[]; usage: { brands: Record<string, number>; styles: Record<string, number> } };
 
 export async function designFetch<T = Record<string, unknown>>(path: string, options?: RequestInit): Promise<T> {

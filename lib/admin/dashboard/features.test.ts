@@ -13,7 +13,7 @@ describe("dashboard features follow the sidebar's role rules", () => {
 
   it("office staff don't get money or account-admin shortcuts", () => {
     const office = hrefs("customer_support");
-    expect(office).toEqual(expect.arrayContaining(["/admin/orders", "/admin/customers", "/admin/messages"]));
+    expect(office).toEqual(expect.arrayContaining(["/admin/orders", "/admin/customers", "/admin/communications?tab=messages"]));
     for (const hidden of ["/admin/payments", "/admin/coupons", "/admin/reports", "/admin/users", "/admin/settings", "/admin/agent"]) {
       expect(office).not.toContain(hidden);
     }
@@ -22,7 +22,7 @@ describe("dashboard features follow the sidebar's role rules", () => {
   it("installers only see production work", () => {
     const installer = hrefs("installer");
     expect(installer).toEqual(expect.arrayContaining(["/admin/production", "/admin/production-schedule"]));
-    for (const hidden of ["/admin/orders", "/admin/customers", "/admin/payments", "/admin/bookings", "/admin/messages"]) {
+    for (const hidden of ["/admin/orders", "/admin/customers", "/admin/payments", "/admin/bookings", "/admin/communications?tab=messages"]) {
       expect(installer).not.toContain(hidden);
     }
     expect(shortcutFeaturesForRole("installer").every((f) => installer.includes(f.href))).toBe(true);

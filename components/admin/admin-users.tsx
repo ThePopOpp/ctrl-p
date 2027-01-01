@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, CircleDot, Download, KeyRound, Trash2, Mail, Phone, RefreshCw, Send, ShieldCheck, Smartphone, Upload, UserRoundPlus, UserPlus } from "lucide-react";
+import { Bell, CircleDot, Copy, Download, Handshake, KeyRound, Trash2, Mail, MapPin, Phone, RefreshCw, Send, ShieldCheck, Smartphone, Upload, UserRoundPlus, UserPlus, Users } from "lucide-react";
 
 import { getCurrentAdminProfile, loadAdminDashboardData, removeAdminUser, updateAdminUser } from "@/lib/admin/admin-api";
 import { ImportUsersSheet } from "@/components/admin/import-users-sheet";
@@ -27,10 +27,10 @@ import {
   type CollectionDate,
   type CollectionFilter,
   type CollectionMessage,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
-import { exportCsv, runEach } from "@/components/admin/orders/collection-helpers";
+import { exportCsv, loadUserAddresses, runEach } from "@/components/admin/orders/collection-helpers";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 
 const userStatuses = ["active", "pending", "inactive", "suspended"] as const;
 const editableRoles = Object.values(ROLES);
@@ -78,6 +78,7 @@ export function AdminUsers() {
   const [quickSendUser, setQuickSendUser] = useState<AdminUser | null>(null);
   const [quickSendChannel, setQuickSendChannel] = useState<"sms" | "email" | "dashboard">("dashboard");
   const [message, setMessage] = useState<CollectionMessage | null>(null);
+  const [addresses, setAddresses] = useState<Map<string, string>>(() => new Map());
 
   function openQuickSend(user: AdminUser, channel: "sms" | "email" | "dashboard", e: React.MouseEvent) {
     e.stopPropagation();
@@ -94,6 +95,8 @@ export function AdminUsers() {
       if (openUserId) {
         setSelectedUser(nextData.users.find((user) => user.id === openUserId) ?? null);
       }
+      // Saved addresses (default shipping first) for the map view; fails soft.
+      setAddresses(await loadUserAddresses(nextData.users.map((user) => user.id)));
     } catch (error) {
       setLoadError(errorText(error));
     } finally {
@@ -121,10 +124,6 @@ export function AdminUsers() {
   const activityLogs = data?.activityLogs ?? [];
   const assignableRoles = useMemo(() => rolesForActor(profile), [profile]);
   const roleCounts = useMemo(() => summarizeRoles(users), [users]);
-  const activeUsers = users.filter((user) => user.status === "active");
-  const internalUsers = users.filter((user) => roleGroup(user) === "Internal");
-  const partnerUsers = users.filter((user) => roleGroup(user) === "Partner");
-  const smsReadyUsers = users.filter((user) => user.phone);
 
   const patchLocal = (ids: string[], patch: Partial<AdminUser>) =>
     setData((current) => (current ? { ...current, users: current.users.map((user) => (ids.includes(user.id) ? { ...user, ...patch } : user)) } : current));
@@ -195,6 +194,16 @@ export function AdminUsers() {
     ...GROUPS.map((group) => ({ id: `group-${group}`, label: group, group: "Group", test: (user: AdminUser) => roleGroup(user) === group })),
     { id: "no-phone", label: "Missing phone", icon: Phone, test: (user) => !user.phone },
     { id: "never-signed-in", label: "Never signed in", icon: KeyRound, test: (user) => !user.last_login_at },
+    { id: "address", label: "Has address", icon: MapPin, test: (user) => addresses.has(user.id) },
+  ];
+
+  const stats: CollectionStat<AdminUser>[] = [
+    { id: "users", label: "Users", icon: Users, value: (shown, all) => (shown.length === all.length ? all.length : `${shown.length} / ${all.length}`), hint: (shown) => `${shown.filter((user) => user.status === "active").length} active` },
+    { id: "internal", label: "Internal", icon: ShieldCheck, filter: "group-Internal", value: (shown) => shown.filter((user) => roleGroup(user) === "Internal").length, hint: () => "Admin, staff and employee roles" },
+    { id: "partners", label: "Partners", icon: Handshake, filter: "group-Partner", value: (shown) => shown.filter((user) => roleGroup(user) === "Partner").length, hint: () => "Vendor, designer, referral, reseller" },
+    { id: "customers", label: "Customers", icon: Users, filter: "group-Customer", value: (shown) => shown.filter((user) => roleGroup(user) === "Customer").length, hint: () => "Self-service accounts" },
+    { id: "no-phone", label: "Missing phone", icon: Phone, filter: "no-phone", tone: "warn", value: (shown) => shown.filter((user) => !user.phone).length, hint: (shown) => `${shown.filter((user) => user.phone).length} SMS ready` },
+    { id: "never", label: "Never signed in", icon: KeyRound, filter: "never-signed-in", value: (shown) => shown.filter((user) => !user.last_login_at).length, hint: () => "Invite may need a resend" },
   ];
 
   const boards: CollectionBoard<AdminUser>[] = [
@@ -227,6 +236,17 @@ export function AdminUsers() {
     { label: "Status", icon: CircleDot, options: userStatuses.map((status) => ({ value: status, label: `Set ${human(status).toLowerCase()}` })), pick: (targets, status) => updateAccess(targets, { status }, `Set ${human(status).toLowerCase()} on`) },
     { label: "Role", icon: ShieldCheck, options: assignableRoles.map((role) => ({ value: role, label: human(role) })), pick: (targets, role) => updateAccess(targets, { role: role as AppRole }, `Role set to ${human(role)} on`) },
     {
+      label: "Copy emails",
+      icon: Copy,
+      more: true,
+      disabled: (targets) => (targets.some((user) => user.email) ? false : "None of these have an email address."),
+      run: async (targets) => {
+        const emails = [...new Set(targets.map((user) => user.email).filter(Boolean))];
+        await navigator.clipboard.writeText(emails.join(", "));
+        return `Copied ${emails.length} email address${emails.length === 1 ? "" : "es"}.`;
+      },
+    },
+    {
       label: "Export CSV",
       icon: Download,
       more: true,
@@ -244,6 +264,7 @@ export function AdminUsers() {
             ["group", (u) => roleGroup(u)],
             ["created_at", (u) => u.created_at],
             ["last_login_at", (u) => u.last_login_at],
+            ["address", (u) => addresses.get(u.id) ?? ""],
           ],
           ["user", "users"],
         ),
@@ -301,7 +322,6 @@ export function AdminUsers() {
                 </div>
               </div>
 
-              <StatCards pageKey="users" gridClassName="md:grid-cols-2 xl:grid-cols-5" items={[{ label: "Total users", value: String(users.length), hint: `${activeUsers.length} active accounts` }, { label: "Internal", value: String(internalUsers.length), hint: "Admin, staff, employee roles" }, { label: "Partners", value: String(partnerUsers.length), hint: "Vendor, designer, referral, reseller" }, { label: "Customers", value: String(users.filter((user) => roleGroup(user) === "Customer").length), hint: "Self-service accounts" }, { label: "SMS ready", value: String(smsReadyUsers.length), hint: "Users with phone numbers" }]} />
 
               <div className="mb-4">
                 <CollectionView<AdminUser>
@@ -321,8 +341,10 @@ export function AdminUsers() {
                   defaultSort={{ id: "created", dir: "desc" }}
                   searchText={(user) => [user.full_name, user.email, user.phone, user.company, user.role, user.status, roleGroup(user)].filter(Boolean).join(" ")}
                   filters={filters}
+                  stats={stats}
                   boards={boards}
                   dates={dates}
+                  map={{ getLocation: (user) => { const address = addresses.get(user.id); return address ? { address } : null; }, color: (user) => (user.status === "active" ? undefined : "#64748b") }}
                   actions={actions}
                   onOpen={(user) => setSelectedUser(user)}
                   storageKey="admin-users"

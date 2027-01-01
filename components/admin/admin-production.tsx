@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlarmClock, CalendarClock, CalendarRange, CircleDot, Download, Factory, Hash, MapPin, Plus, UserRound } from "lucide-react";
+import { AlarmClock, CalendarClock, CalendarRange, CheckCircle2, CircleDot, Download, Factory, FileCheck2, Hash, MapPin, PauseCircle, Plus, UserRound } from "lucide-react";
 
 import { createProductionJob, getCurrentAdminProfile, loadAdminDashboardData, updateProductionJob } from "@/lib/admin/admin-api";
 import type { AdminDashboardData, ProductionJob } from "@/lib/admin/types";
+import { OFFICE_STAFF_ROLES, roleIn } from "@/lib/rbac/roles";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,11 +25,12 @@ import {
   type CollectionFilter,
   type CollectionMessage,
   type CollectionSort,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { IconTile } from "@/components/admin/collection/kit";
+import { loadOrderExtras, orderAddress, type OrderExtra } from "@/components/admin/orders/collection-helpers";
 import { bulkMessage, exportCsv, forEachRow, localDay } from "@/components/admin/production/csv";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 
 const productionStatuses = ["new", "file_check", "design_needed", "proof_pending", "proof_approved", "print_ready", "printing", "finishing", "install_scheduled", "ready", "completed", "on_hold"];
 const stations = ["Prepress", "Design", "Print", "Finishing", "Install", "QC", "Shipping"];
@@ -70,12 +72,17 @@ export function AdminProduction() {
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedJob, setSelectedJob] = useState<ProductionJob | null>(null);
   const [message, setMessage] = useState<CollectionMessage | null>(null);
+  // Job sites on the map are the order's shipping address: a customer detail,
+  // so only office staff load them (production roles get no contact fields).
+  const [officeStaff, setOfficeStaff] = useState(false);
+  const [extras, setExtras] = useState<{ orders: Map<string, OrderExtra>; userAddresses: Map<string, string> } | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (withAddresses?: boolean) => {
     try {
       const next = await loadAdminDashboardData();
       setData(next);
       setLoadError(null);
+      if (withAddresses) setExtras(await loadOrderExtras(next.productionJobs.map((job) => job.order_id)));
       return next;
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Could not load production jobs.");
@@ -91,13 +98,15 @@ export function AdminProduction() {
         return;
       }
       setAuthState("allowed");
-      await load();
+      const office = roleIn(profile?.role, OFFICE_STAFF_ROLES);
+      setOfficeStaff(office);
+      await load(office);
     }
     boot();
   }, [load]);
 
   async function refresh(openJobId?: string) {
-    const next = await load();
+    const next = await load(officeStaff);
     if (next && openJobId) setSelectedJob(next.productionJobs.find((job) => job.id === openJobId) ?? null);
   }
 
@@ -129,11 +138,25 @@ export function AdminProduction() {
   }, [jobs, orderItems, orders, users]);
   const linkOf = useCallback((job: ProductionJob): JobLinks => links.get(job.id) ?? { orderNumber: job.order_id.slice(0, 8), customer: "Customer not linked", product: "General production job", category: "", assignee: null }, [links]);
 
-  const activeJobs = jobs.filter((job) => !isDone(job));
-  const proofJobs = jobs.filter((job) => job.status === "proof_pending");
-  const designJobs = jobs.filter((job) => job.status === "design_needed");
-  const printJobs = jobs.filter((job) => ["print_ready", "printing", "finishing"].includes(job.status));
-  const holdJobs = jobs.filter((job) => job.status === "on_hold");
+  const siteOf = useCallback(
+    (job: ProductionJob) => {
+      if (!officeStaff || !extras) return null;
+      const order = orders.find((item) => item.id === job.order_id);
+      return orderAddress(extras.orders.get(job.order_id), extras.userAddresses, order?.user_id)?.address ?? null;
+    },
+    [extras, officeStaff, orders],
+  );
+
+  const stats: CollectionStat<ProductionJob>[] = [
+    { id: "active", label: "Active jobs", icon: Factory, filter: "active", value: (shown) => shown.filter((job) => !isDone(job)).length, hint: () => "Not completed or ready" },
+    { id: "overdue", label: "Overdue", icon: AlarmClock, tone: "bad", filter: "overdue", value: (shown) => shown.filter(isOverdue).length, hint: () => "Past the due date" },
+    { id: "due-week", label: "Due in 7 days", icon: CalendarClock, tone: "warn", filter: "due-week", value: (shown) => { const today = startOfDay(); const weekOut = new Date(today.getTime() + 7 * 86400000); return shown.filter((job) => Boolean(job.due_at) && !isDone(job) && new Date(job.due_at as string) >= today && new Date(job.due_at as string) < weekOut).length; } },
+    { id: "design", label: "Design queue", icon: CircleDot, filter: "status-design_needed", value: (shown) => shown.filter((job) => job.status === "design_needed").length, hint: () => "Needs design work" },
+    { id: "proof", label: "Proof pending", icon: FileCheck2, filter: "status-proof_pending", value: (shown) => shown.filter((job) => job.status === "proof_pending").length, hint: () => "Awaiting approval" },
+    { id: "print", label: "Print floor", icon: CheckCircle2, value: (shown) => shown.filter((job) => ["print_ready", "printing", "finishing"].includes(job.status)).length, hint: () => "Print ready, printing, finishing" },
+    { id: "hold", label: "On hold", icon: PauseCircle, filter: "status-on_hold", value: (shown) => shown.filter((job) => job.status === "on_hold").length, hint: () => "Blocked jobs" },
+    { id: "unassigned", label: "Unassigned", icon: UserRound, filter: "unassigned", value: (shown) => shown.filter((job) => !job.assigned_staff_id && !isDone(job)).length },
+  ];
 
   // Saves one job with a few fields changed, keeping the rest as they are.
   const saveJob = useCallback(
@@ -392,23 +415,12 @@ export function AdminProduction() {
                 </div>
               </div>
 
-              <StatCards
-                pageKey="production"
-                gridClassName="md:grid-cols-2 xl:grid-cols-5"
-                items={[
-                  { label: "Active jobs", value: String(activeJobs.length), hint: "Not completed or ready", loading: !data },
-                  { label: "Design queue", value: String(designJobs.length), hint: "Needs design work", loading: !data },
-                  { label: "Proof pending", value: String(proofJobs.length), hint: "Awaiting proof approval", loading: !data },
-                  { label: "Print floor", value: String(printJobs.length), hint: "Print, finishing, or ready", loading: !data },
-                  { label: "On hold", value: String(holdJobs.length), hint: "Blocked jobs", loading: !data },
-                ]}
-              />
 
               <CollectionView<ProductionJob>
                 items={jobs}
                 loading={!data && !loadError}
                 error={loadError}
-                onRetry={() => void load()}
+                onRetry={() => void load(officeStaff)}
                 getId={(job) => job.id}
                 title={(job) => linkOf(job).product}
                 subtitle={(job) => `#${linkOf(job).orderNumber} · ${linkOf(job).customer}`}
@@ -434,8 +446,20 @@ export function AdminProduction() {
                   return [job.status, human(job.status), job.station, job.notes, link.orderNumber, link.customer, link.product, link.category, link.assignee].filter(Boolean).join(" ");
                 }}
                 filters={filters}
+                stats={stats}
                 boards={boards}
                 dates={dates}
+                map={
+                  officeStaff
+                    ? {
+                        getLocation: (job) => {
+                          const address = siteOf(job);
+                          return address ? { address, label: `#${linkOf(job).orderNumber} · ${linkOf(job).product}` } : null;
+                        },
+                        color: (job) => (isOverdue(job) ? "#ef4444" : job.status === "on_hold" ? "#f59e0b" : isDone(job) ? "#10b981" : undefined),
+                      }
+                    : undefined
+                }
                 actions={actions}
                 onOpen={(job) => setSelectedJob(job)}
                 storageKey="admin-production-jobs"

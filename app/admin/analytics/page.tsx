@@ -1,5 +1,5 @@
-import { AdminSectionPage } from "@/components/admin/admin-section-page";
+import { AdminAnalytics } from "@/components/admin/analytics/admin-analytics";
 
 export default function AnalyticsPage() {
-  return <AdminSectionPage section="analytics" />;
+  return <AdminAnalytics />;
 }

@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Ban, CalendarClock, CircleDollarSign, CircleDot, Download, Factory, MapPin, Package, PanelRightOpen, Plus, RefreshCw, Tag, UserRound } from "lucide-react";
+import { AlertTriangle, Ban, CalendarClock, CircleDollarSign, CircleDot, ClipboardList, Download, Factory, FileQuestion, Hourglass, MapPin, NotebookPen, Package, PanelRightOpen, Plus, Printer, RefreshCw, Tag, Truck, UserCog, UserRound, Wallet } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 
-import { createAdminOrder, getCurrentAdminProfile, loadAdminDashboardData, updateAdminOrder } from "@/lib/admin/admin-api";
+import { createAdminOrder, createProductionJob, getCurrentAdminProfile, loadAdminDashboardData, updateAdminOrder, updateProductionJob } from "@/lib/admin/admin-api";
 import type { AdminDashboardData, Order } from "@/lib/admin/types";
+import { FINANCE_ROLES, OFFICE_STAFF_ROLES, PRODUCTION_ROLES, roleIn } from "@/lib/rbac/roles";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,11 +26,12 @@ import {
   type CollectionDate,
   type CollectionFilter,
   type CollectionMessage,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { IconTile } from "@/components/admin/collection/kit";
 import { dateOnly, exportCsv, isPast, loadOrderExtras, localDay, orderAddress, runEach, withinDays } from "@/components/admin/orders/collection-helpers";
+import { loadOrderJobs, printOrders, type OrderJob } from "@/components/admin/orders/order-actions";
 import { AdminShell } from "@/components/admin/shell/admin-shell";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const orderStatuses = ["new", "quote_requested", "awaiting_payment", "paid", "file_review", "proofing", "approved", "in_production", "ready_for_pickup", "ready_to_ship", "shipped", "delivered", "completed", "cancelled", "refunded"];
@@ -60,9 +62,15 @@ type OrderRow = Order & {
   address: string | null;
   address_source: "shipping" | "customer" | null;
   customer: string;
+  /** Latest shipment shipped_at (from the loaded shipments). */
+  shipped_at: string | null;
+  jobs: OrderJob[];
+  /** Staff on the first assigned production job. */
+  assignee_id: string | null;
+  assignee: string | null;
 };
 
-type OrderPatch = { status?: string; paymentStatus?: string; productionStatus?: string; dueAt?: string };
+type OrderPatch = { status?: string; paymentStatus?: string; productionStatus?: string; dueAt?: string; /** Appended to the internal notes. */ note?: string };
 
 function human(value: string | null | undefined) {
   return String(value || "unknown").replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -97,15 +105,42 @@ const shortDate = (value: string | null | undefined) => (value ? new Date(value)
 /** The statuses in `known` order, then any others found in the data. */
 const withPresent = (known: string[], present: string[]) => [...known, ...present.filter((value) => value && !known.includes(value))];
 
+const isQuote = (order: Order) => order.status === "quote_requested";
+/** Live work: not a quote and not delivered, completed, cancelled or refunded. */
+const isOpen = (order: Order) => !isQuote(order) && !DONE_STATUSES.includes(order.status);
+const awaitsPayment = (order: Order) =>
+  !isQuote(order) && !["cancelled", "refunded"].includes(order.status) && (order.status === "awaiting_payment" || ["unpaid", "pending", "partially_paid"].includes(order.payment_status));
+const inProduction = (order: Order) => order.status === "in_production" || ["printing", "finishing"].includes(order.production_status);
+/** Counts toward sales: not a quote, not cancelled or refunded. */
+const isBooked = (order: Order) => !["cancelled", "refunded", "quote_requested"].includes(order.status);
+const shippedThisWeek = (order: OrderRow) => {
+  if (!order.shipped_at) return false;
+  const age = Date.now() - new Date(order.shipped_at).getTime();
+  return age >= -3600 * 1000 && age <= 7 * 86400 * 1000;
+};
+const count = <T,>(rows: T[], test: (row: T) => boolean) => rows.reduce((n, row) => n + (test(row) ? 1 : 0), 0);
+const appendNote = (existing: string | null | undefined, note: string) =>
+  `${existing?.trim() ? `${existing.trimEnd()}\n` : ""}[${new Date().toLocaleDateString()}] ${note.trim()}`;
+const UNASSIGNED = "__unassigned__";
+
 export function AdminOrders() {
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
+  const [role, setRole] = useState<string | null>(null);
   const [data, setData] = useState<AdminDashboardData | null>(null);
   const [extras, setExtras] = useState<Awaited<ReturnType<typeof loadOrderExtras>> | null>(null);
+  const [jobs, setJobs] = useState<Map<string, OrderJob[]>>(() => new Map());
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [message, setMessage] = useState<CollectionMessage | null>(null);
+
+  // Money (totals, revenue, payment status changes) is owners and admins only;
+  // contact details and addresses are front office only (production roles get
+  // neither from /api/admin/dashboard-data either).
+  const finance = roleIn(role, FINANCE_ROLES);
+  const office = roleIn(role, OFFICE_STAFF_ROLES);
+  const canAssign = roleIn(role, PRODUCTION_ROLES);
 
   const refresh = useCallback(async (openOrderId?: string) => {
     setLoading(true);
@@ -114,7 +149,10 @@ export function AdminOrders() {
       setData(next);
       setLoadError(null);
       if (openOrderId) setSelectedOrder(next.orders.find((order) => order.id === openOrderId) ?? null);
-      setExtras(await loadOrderExtras(next.orders.map((order) => order.id)));
+      const ids = next.orders.map((order) => order.id);
+      const [nextExtras, nextJobs] = await Promise.all([loadOrderExtras(ids), loadOrderJobs(ids)]);
+      setExtras(nextExtras);
+      setJobs(nextJobs);
     } catch (error) {
       setLoadError(errorText(error));
     } finally {
@@ -129,6 +167,7 @@ export function AdminOrders() {
         setAuthState("denied");
         return;
       }
+      setRole(profile?.role ?? null);
       setAuthState("allowed");
       await refresh();
     }
@@ -137,31 +176,52 @@ export function AdminOrders() {
 
   const orders = useMemo(() => data?.orders ?? [], [data]);
   const payments = data?.payments ?? [];
-  const artworkFiles = data?.artworkFiles ?? [];
-  const proofs = data?.proofs ?? [];
-
-  const rows: OrderRow[] = useMemo(
-    () =>
-      orders.map((order) => {
-        const extra = extras?.orders.get(order.id);
-        const ship = extras ? orderAddress(extra, extras.userAddresses, order.user_id) : null;
-        return {
-          ...order,
-          created_at: extra?.created_at ?? null,
-          shipping_method: extra?.shipping_method ?? null,
-          address: ship?.address ?? null,
-          address_source: ship?.source ?? null,
-          customer: customerName(order),
-        };
-      }),
-    [orders, extras],
+  const users = useMemo(() => data?.users ?? [], [data]);
+  const staff = useMemo(() => users.filter((user) => roleIn(user.role, PRODUCTION_ROLES) && user.status === "active"), [users]);
+  const personName = useCallback(
+    (id: string | null | undefined) => {
+      if (!id) return null;
+      const user = users.find((item) => item.id === id);
+      return user?.full_name || user?.email || "Staff member";
+    },
+    [users],
   );
+
+  const rows: OrderRow[] = useMemo(() => {
+    const shipped = new Map<string, string>();
+    for (const shipment of data?.shipments ?? []) {
+      if (!shipment.shipped_at) continue;
+      const prev = shipped.get(shipment.order_id);
+      if (!prev || shipment.shipped_at > prev) shipped.set(shipment.order_id, shipment.shipped_at);
+    }
+    return orders.map((order) => {
+      const extra = extras?.orders.get(order.id);
+      const ship = extras && office ? orderAddress(extra, extras.userAddresses, order.user_id) : null;
+      const orderJobs = jobs.get(order.id) ?? [];
+      const assigneeId = orderJobs.find((job) => job.assigned_staff_id)?.assigned_staff_id ?? null;
+      return {
+        ...order,
+        created_at: extra?.created_at ?? null,
+        shipping_method: extra?.shipping_method ?? null,
+        address: ship?.address ?? null,
+        address_source: ship?.source ?? null,
+        customer: customerName(order),
+        shipped_at: shipped.get(order.id) ?? null,
+        jobs: orderJobs,
+        assignee_id: assigneeId,
+        assignee: personName(assigneeId),
+      };
+    });
+  }, [orders, extras, jobs, data, office, personName]);
 
   const patchLocal = (ids: string[], patch: Partial<Order>) =>
     setData((current) => (current ? { ...current, orders: current.orders.map((order) => (ids.includes(order.id) ? { ...order, ...patch } : order)) } : current));
 
-  // One PATCH per order (the API takes one at a time), then reload.
-  const updateOrders = async (targets: OrderRow[], patch: OrderPatch, verb: string) => {
+  // One PATCH per order (the API takes one at a time), then reload. Only
+  // finance roles may change payment status (the API refuses others), so it's
+  // left as it is for everyone else.
+  const updateOrders = async (targets: OrderRow[], requested: OrderPatch, verb: string) => {
+    const patch: OrderPatch = finance ? requested : { ...requested, paymentStatus: undefined };
     const local: Partial<Order> = {};
     if (patch.status) local.status = patch.status;
     if (patch.paymentStatus) local.payment_status = patch.paymentStatus;
@@ -177,7 +237,7 @@ export function AdminOrders() {
             status: patch.status ?? order.status,
             paymentStatus: patch.paymentStatus ?? order.payment_status,
             productionStatus: patch.productionStatus ?? order.production_status,
-            internalNotes: order.internal_notes || "",
+            internalNotes: patch.note ? appendNote(order.internal_notes, patch.note) : order.internal_notes || "",
             dueAt: patch.dueAt ?? dateOnly(order.due_at),
           }),
         { verb, noun: ["order", "orders"], label: orderNo },
@@ -187,9 +247,42 @@ export function AdminOrders() {
     }
   };
 
-  const openPaymentOrders = orders.filter((order) => ["unpaid", "pending", "partially_paid"].includes(order.payment_status)).length;
-  const activeProduction = orders.filter((order) => !["completed", "ready", "delivered"].includes(order.production_status)).length;
-  const revenue = payments.filter((payment) => payment.status === "paid").reduce((sum, payment) => sum + numberValue(payment.amount), 0);
+  // Assigning an order assigns its open production jobs (all of them if every
+  // job is finished). An order with no job gets one, at its production status.
+  const assignOrders = async (targets: OrderRow[], staffId: string | null) => {
+    const fresh = await loadOrderJobs(targets.map((order) => order.id));
+    try {
+      return await runEach(
+        targets,
+        async (order) => {
+          const list = fresh.get(order.id) ?? [];
+          if (!list.length) {
+            if (!staffId) return;
+            await createProductionJob({ orderId: order.id, status: order.production_status, priority: 100, station: "Prepress", dueAt: dateOnly(order.due_at), assignedStaffId: staffId, notes: "" });
+            return;
+          }
+          const open = list.filter((job) => !["ready", "completed"].includes(job.status));
+          for (const job of open.length ? open : list) {
+            await updateProductionJob({
+              jobId: job.id,
+              orderId: order.id,
+              status: job.status,
+              priority: job.priority ?? 100,
+              station: job.station ?? "",
+              dueAt: dateOnly(job.due_at),
+              assignedStaffId: staffId ?? undefined,
+              notes: job.notes ?? "",
+            });
+          }
+        },
+        { verb: staffId ? `Assigned to ${personName(staffId)}:` : "Unassigned", noun: ["order", "orders"], label: orderNo },
+      );
+    } finally {
+      void refresh();
+    }
+  };
+
+  const paidThisWeek = payments.filter((payment) => payment.status === "paid").reduce((sum, payment) => sum + numberValue(payment.amount), 0);
 
   const presentStatuses = useMemo(() => [...new Set(orders.map((order) => order.status))], [orders]);
   const presentPayments = useMemo(() => [...new Set(orders.map((order) => order.payment_status))], [orders]);
@@ -210,13 +303,19 @@ export function AdminOrders() {
       cell: (order) => (
         <div className="min-w-0">
           <div className="truncate font-medium">{order.customer}</div>
-          <div className="truncate text-xs text-muted-foreground">{order.customer_email || order.customer_phone}</div>
+          {office && <div className="truncate text-xs text-muted-foreground">{order.customer_email || order.customer_phone}</div>}
         </div>
       ),
     },
     { id: "status", label: "Status", sort: (order) => orderStatuses.indexOf(order.status), cell: (order) => <StatusBadge status={order.status} /> },
     { id: "payment", label: "Payment", sort: (order) => paymentStatuses.indexOf(order.payment_status), cell: (order) => <StatusBadge status={order.payment_status} /> },
     { id: "production", label: "Production", sort: (order) => productionStatuses.indexOf(order.production_status), cell: (order) => <span className="whitespace-nowrap">{human(order.production_status)}</span> },
+    {
+      id: "assignee",
+      label: "Assigned to",
+      sort: (order) => order.assignee?.toLowerCase(),
+      cell: (order) => (order.assignee ? <span className="whitespace-nowrap">{order.assignee}</span> : <span className="text-muted-foreground">{order.jobs.length ? "Unassigned" : "No job yet"}</span>),
+    },
     {
       id: "due",
       label: "Due",
@@ -232,24 +331,55 @@ export function AdminOrders() {
           <span className="text-muted-foreground">Not set</span>
         ),
     },
-    { id: "total", label: "Total", sort: (order) => numberValue(order.total), className: "text-right font-semibold tabular-nums", cell: (order) => money.format(numberValue(order.total)) },
+    ...(finance
+      ? [{ id: "total", label: "Total", sort: (order: OrderRow) => numberValue(order.total), className: "text-right font-semibold tabular-nums", cell: (order: OrderRow) => money.format(numberValue(order.total)) }]
+      : []),
     { id: "shipping", label: "Fulfilment", sort: (order) => order.shipping_method, cell: (order) => <span className="whitespace-nowrap text-muted-foreground">{order.shipping_method ? human(order.shipping_method) : "—"}</span> },
+    { id: "shipped", label: "Shipped", sort: (order) => order.shipped_at, className: "whitespace-nowrap text-muted-foreground", cell: (order) => shortDate(order.shipped_at) ?? "—" },
     { id: "created", label: "Created", sort: (order) => order.created_at, className: "whitespace-nowrap text-muted-foreground", cell: (order) => shortDate(order.created_at) ?? "—" },
   ];
 
   const filters: CollectionFilter<OrderRow>[] = [
+    { id: "open", label: "Open", group: "Show", icon: ClipboardList, test: isOpen },
+    { id: "quotes", label: "Quotes", group: "Show", icon: FileQuestion, test: isQuote },
+    { id: "awaiting-payment", label: "Awaiting payment", group: "Show", icon: Hourglass, test: awaitsPayment },
+    { id: "in-production", label: "In production", group: "Show", icon: Factory, test: inProduction },
+    { id: "shipped-week", label: "Shipped this week", group: "Show", icon: Truck, test: shippedThisWeek },
     ...withPresent([], presentStatuses).sort((a, b) => orderStatuses.indexOf(a) - orderStatuses.indexOf(b)).map((status) => ({ id: `status-${status}`, label: human(status), group: "Status", test: (order: OrderRow) => order.status === status })),
     ...withPresent([], presentPayments).sort((a, b) => paymentStatuses.indexOf(a) - paymentStatuses.indexOf(b)).map((status) => ({ id: `pay-${status}`, label: human(status), group: "Payment", test: (order: OrderRow) => order.payment_status === status })),
     ...withPresent([], presentProduction).sort((a, b) => productionStatuses.indexOf(a) - productionStatuses.indexOf(b)).map((status) => ({ id: `prod-${status}`, label: human(status), group: "Production", test: (order: OrderRow) => order.production_status === status })),
     { id: "overdue", label: "Overdue", icon: AlertTriangle, test: isOverdue },
     { id: "due-week", label: "Due in 7 days", icon: CalendarClock, test: (order) => withinDays(order.due_at, 7) && !DONE_STATUSES.includes(order.status) },
     { id: "no-due", label: "No due date", test: (order) => !order.due_at },
-    { id: "discount", label: "Discount applied", icon: Tag, test: (order) => numberValue(order.discount_amount) > 0 || Boolean(order.coupon_id) },
+    { id: "unassigned", label: "Open, nobody assigned", icon: UserCog, test: (order) => isOpen(order) && !order.assignee_id },
+    ...(finance ? [{ id: "discount", label: "Discount applied", icon: Tag, test: (order: OrderRow) => numberValue(order.discount_amount) > 0 || Boolean(order.coupon_id) }] : []),
     { id: "guest", label: "No customer account", icon: UserRound, test: (order) => !order.user_id },
-    { id: "has-address", label: "Has ship-to address", icon: MapPin, test: (order) => Boolean(order.address) },
+    ...(office ? [{ id: "has-address", label: "Has ship-to address", icon: MapPin, test: (order: OrderRow) => Boolean(order.address) }] : []),
+  ];
+
+  const stats: CollectionStat<OrderRow>[] = [
+    { id: "open", label: "Open orders", icon: ClipboardList, filter: "open", value: (shown) => count(shown, isOpen), hint: (_shown, all) => `${count(all, isOpen)} open of ${all.length} loaded` },
+    { id: "awaiting-payment", label: "Awaiting payment", icon: Hourglass, tone: "warn", filter: "awaiting-payment", value: (shown) => count(shown, awaitsPayment), hint: () => "Unpaid, pending or part paid" },
+    { id: "in-production", label: "In production", icon: Factory, filter: "in-production", value: (shown) => count(shown, inProduction), hint: (shown) => `${count(shown, (order) => !["completed", "ready", "delivered"].includes(order.production_status))} in the production queue` },
+    { id: "shipped-week", label: "Shipped this week", icon: Truck, tone: "good", filter: "shipped-week", value: (shown) => count(shown, shippedThisWeek), hint: () => "From shipment records" },
+    { id: "quotes", label: "Quotes", icon: FileQuestion, filter: "quotes", value: (shown) => count(shown, isQuote), hint: () => "Waiting on a price" },
+    { id: "overdue", label: "Overdue", icon: AlertTriangle, tone: "bad", filter: "overdue", value: (shown) => count(shown, isOverdue), hint: () => "Past due and not done" },
+    ...(finance
+      ? [
+          {
+            id: "revenue",
+            label: "Order value",
+            icon: Wallet,
+            tone: "good" as const,
+            value: (shown: OrderRow[]) => money.format(shown.filter(isBooked).reduce((sum, order) => sum + numberValue(order.total), 0)),
+            hint: () => `${money.format(paidThisWeek)} paid in the last 7 days`,
+          },
+        ]
+      : []),
   ];
 
   const statusLanes = (known: string[], present: string[]) => withPresent(known, present).map((status) => ({ id: status, label: <StatusBadge status={status} /> }));
+  const assigneeIds = [...new Set(rows.map((order) => order.assignee_id).filter((id): id is string => Boolean(id)))];
 
   const boards: CollectionBoard<OrderRow>[] = [
     {
@@ -268,32 +398,82 @@ export function AdminOrders() {
     },
     { id: "status", label: "Order status", lanes: statusLanes(orderStatuses, presentStatuses), lane: (order) => order.status, onMove: (targets, status) => updateOrders(targets, { status }, `Set ${human(status)} on`) },
     { id: "production", label: "Production", lanes: statusLanes(productionStatuses, presentProduction), lane: (order) => order.production_status, onMove: (targets, status) => updateOrders(targets, { productionStatus: status }, `Production set to ${human(status)} on`) },
-    { id: "payment", label: "Payment", lanes: statusLanes(paymentStatuses, presentPayments), lane: (order) => order.payment_status, onMove: (targets, status) => updateOrders(targets, { paymentStatus: status }, `Payment set to ${human(status)} on`) },
+    {
+      id: "payment",
+      label: "Payment",
+      lanes: statusLanes(paymentStatuses, presentPayments),
+      lane: (order) => order.payment_status,
+      onMove: finance ? (targets, status) => updateOrders(targets, { paymentStatus: status }, `Payment set to ${human(status)} on`) : undefined,
+    },
+    {
+      id: "assignee",
+      label: "Assigned to",
+      lanes: [
+        { id: UNASSIGNED, label: <span className="text-muted-foreground">Unassigned</span> },
+        ...withPresent(staff.map((user) => user.id), assigneeIds).map((id) => ({ id, label: personName(id) ?? "Staff member" })),
+      ],
+      lane: (order) => order.assignee_id ?? UNASSIGNED,
+      onMove: canAssign ? (targets, laneId) => assignOrders(targets, laneId === UNASSIGNED ? null : laneId) : undefined,
+    },
   ];
 
   const dates: CollectionDate<OrderRow>[] = [
     { id: "due", label: "Due date", get: (order) => order.due_at },
     { id: "created", label: "Created", get: (order) => order.created_at },
+    { id: "shipped", label: "Shipped", get: (order) => order.shipped_at },
   ];
+
+  const itemsFor = (orderId: string) => (data?.orderItems ?? []).filter((item) => item.order_id === orderId);
 
   const actions: CollectionAction<OrderRow>[] = [
     { label: "Open", icon: PanelRightOpen, single: true, run: (targets) => setSelectedOrder(targets[0]) },
     { label: "Status", icon: CircleDot, options: orderStatuses.map((status) => ({ value: status, label: human(status) })), pick: (targets, status) => updateOrders(targets, { status }, `Set ${human(status)} on`) },
-    { label: "Payment", icon: CircleDollarSign, options: paymentStatuses.map((status) => ({ value: status, label: human(status) })), pick: (targets, status) => updateOrders(targets, { paymentStatus: status }, `Payment set to ${human(status)} on`) },
+    ...(finance
+      ? [{ label: "Payment", icon: CircleDollarSign, options: paymentStatuses.map((status) => ({ value: status, label: human(status) })), pick: (targets: OrderRow[], status: string) => updateOrders(targets, { paymentStatus: status }, `Payment set to ${human(status)} on`) }]
+      : []),
     { label: "Production", icon: Factory, options: productionStatuses.map((status) => ({ value: status, label: human(status) })), pick: (targets, status) => updateOrders(targets, { productionStatus: status }, `Production set to ${human(status)} on`) },
+    ...(canAssign
+      ? [
+          {
+            label: "Assign",
+            icon: UserCog,
+            options: [{ value: UNASSIGNED, label: "Nobody (unassign)" }, ...staff.map((user) => ({ value: user.id, label: `${user.full_name || user.email || "Staff member"} · ${human(user.role)}` }))],
+            pick: (targets: OrderRow[], value: string) => assignOrders(targets, value === UNASSIGNED ? null : value),
+          },
+        ]
+      : []),
     { label: "Due date", icon: CalendarClock, when: { submit: "Set due date", mode: "date", onSubmit: (targets, iso) => updateOrders(targets, { dueAt: localDay(iso) }, `Due ${new Date(iso).toLocaleDateString()} on`) } },
     {
-      label: "Cancel orders",
-      icon: Ban,
-      destructive: true,
-      more: true,
-      show: (targets) => targets.some((order) => order.status !== "cancelled"),
-      confirm: {
-        title: (targets) => `Cancel ${targets.length === 1 ? orderNo(targets[0]) : `${targets.length} orders`}?`,
-        description: "Sets the order status to Cancelled. Payments, production jobs and history are kept; refunds are handled on the Payments page.",
-        confirmLabel: "Cancel orders",
+      label: "Add note",
+      icon: NotebookPen,
+      input: {
+        placeholder: "Internal note for these orders",
+        submit: "Add note",
+        validate: (value) => (value.trim() ? null : "Write a note first."),
+        onSubmit: (targets, value) => updateOrders(targets, { note: value }, "Added a note to"),
       },
-      run: (targets) => updateOrders(targets.filter((order) => order.status !== "cancelled"), { status: "cancelled" }, "Cancelled"),
+    },
+    {
+      label: "Print work orders",
+      icon: Printer,
+      more: true,
+      run: (targets) =>
+        printOrders(
+          targets.map((order) => ({
+            number: orderNo(order),
+            customer: order.customer,
+            status: human(order.status),
+            production: human(order.production_status),
+            due: shortDate(order.due_at),
+            fulfilment: order.shipping_method ? human(order.shipping_method) : null,
+            shipTo: order.address,
+            total: finance ? money.format(numberValue(order.total)) : null,
+            items: itemsFor(order.id).map((item) => ({ name: item.products?.name || "Product", quantity: Number(item.quantity || 1) })),
+            customerNotes: order.customer_notes,
+            internalNotes: order.internal_notes,
+            assignee: order.assignee,
+          })),
+        ),
     },
     {
       label: "Export CSV",
@@ -307,23 +487,46 @@ export function AdminOrders() {
             ["order_number", (o) => o.order_number],
             ["customer", (o) => o.customer],
             ["company", (o) => o.company],
-            ["email", (o) => o.customer_email],
-            ["phone", (o) => o.customer_phone],
+            ...(office
+              ? ([
+                  ["email", (o) => o.customer_email],
+                  ["phone", (o) => o.customer_phone],
+                ] as [string, (o: OrderRow) => unknown][])
+              : []),
             ["status", (o) => o.status],
             ["payment_status", (o) => o.payment_status],
             ["production_status", (o) => o.production_status],
-            ["subtotal", (o) => o.subtotal],
-            ["discount", (o) => o.discount_amount],
-            ["total", (o) => o.total],
+            ["assigned_to", (o) => o.assignee],
+            ...(finance
+              ? ([
+                  ["subtotal", (o) => o.subtotal],
+                  ["discount", (o) => o.discount_amount],
+                  ["total", (o) => o.total],
+                ] as [string, (o: OrderRow) => unknown][])
+              : []),
             ["due_at", (o) => o.due_at],
             ["created_at", (o) => o.created_at],
+            ["shipped_at", (o) => o.shipped_at],
             ["fulfilment", (o) => o.shipping_method],
-            ["ship_to", (o) => o.address],
+            ...(office ? ([["ship_to", (o) => o.address]] as [string, (o: OrderRow) => unknown][]) : []),
             ["customer_notes", (o) => o.customer_notes],
             ["internal_notes", (o) => o.internal_notes],
           ],
           ["order", "orders"],
         ),
+    },
+    {
+      label: "Cancel orders",
+      icon: Ban,
+      destructive: true,
+      more: true,
+      show: (targets) => targets.some((order) => order.status !== "cancelled"),
+      confirm: {
+        title: (targets) => `Cancel ${targets.length === 1 ? orderNo(targets[0]) : `${targets.length} orders`}?`,
+        description: "Sets the order status to Cancelled. Payments, production jobs and history are kept; refunds are handled on the Payments page.",
+        confirmLabel: "Cancel orders",
+      },
+      run: (targets) => updateOrders(targets.filter((order) => order.status !== "cancelled"), { status: "cancelled" }, "Cancelled"),
     },
   ];
 
@@ -334,13 +537,12 @@ export function AdminOrders() {
           {authState === "checking" && <Card><CardContent className="p-5 text-sm text-muted-foreground">Checking admin access...</CardContent></Card>}
           {authState === "denied" && <Card className="border-red-500/30"><CardContent className="p-5"><div className="font-semibold text-red-600 dark:text-red-300">Admin access required</div><Button className="mt-4" asChild><a href="/login?redirect=/admin/orders">Go to login</a></Button></CardContent></Card>}
           {authState === "allowed" && <>
-            <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between"><div><h1 className="text-[25px] font-semibold tracking-tight">Orders command center</h1><p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">Bird&apos;s-eye order management across customers, users, products, artwork, payments, production, shipping, messages, and completion.</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" size="icon" aria-label="Refresh orders" title="Refresh" onClick={() => void refresh()} disabled={loading}><RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} /></Button><Button onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" /> Create order</Button><Button variant="outline" asChild><Link href="/admin/payments">Process payment</Link></Button></div></div>
-            <StatCards pageKey="orders" gridClassName="md:grid-cols-2 xl:grid-cols-5" items={[{ label: "Orders", value: String(orders.length), hint: "Most recent orders loaded" }, { label: "Open payment", value: String(openPaymentOrders), hint: "Needs billing follow-up" }, { label: "Production", value: String(activeProduction), hint: "Active operational queue" }, { label: "Revenue", value: money.format(revenue), hint: "Paid records loaded" }, { label: "Artwork", value: String(artworkFiles.length + proofs.length), hint: "Files and proofs" }]} />
+            <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between"><div><h1 className="text-[25px] font-semibold tracking-tight">Orders command center</h1><p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">Every order from quote to delivery: status, payment, production, who&apos;s on it, and where it ships. Tick orders to change them together.</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" size="icon" aria-label="Refresh orders" title="Refresh" onClick={() => void refresh()} disabled={loading}><RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} /></Button>{office && <Button onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" /> Create order</Button>}{finance && <Button variant="outline" asChild><Link href="/admin/payments">Process payment</Link></Button>}</div></div>
             <CollectionView<OrderRow>
               items={rows}
               getId={(order) => order.id}
               title={(order) => `${orderNo(order)} · ${order.customer}`}
-              subtitle={(order) => [order.customer_email || order.customer_phone, order.due_at ? `Due ${shortDate(order.due_at)}` : null].filter(Boolean).join(" · ") || "No contact on file"}
+              subtitle={(order) => [office ? order.customer_email || order.customer_phone : null, order.due_at ? `Due ${shortDate(order.due_at)}` : null, order.assignee ? `On ${order.assignee}` : null].filter(Boolean).join(" · ") || (office ? "No contact on file" : "No due date")}
               media={() => <IconTile icon={Package} />}
               badge={(order) => (
                 <span className="flex flex-wrap items-center gap-1">
@@ -350,20 +552,25 @@ export function AdminOrders() {
               )}
               meta={(order) => (
                 <span className="flex items-center gap-2">
-                  <span className="font-semibold text-foreground">{money.format(numberValue(order.total))}</span>
-                  <span className="text-muted-foreground/80">· {human(order.production_status)}</span>
+                  {finance && <span className="font-semibold text-foreground">{money.format(numberValue(order.total))}</span>}
+                  <span className="text-muted-foreground/80">{finance ? "· " : ""}{human(order.production_status)}</span>
                 </span>
               )}
               columns={columns}
               defaultSort={{ id: "created", dir: "desc" }}
-              searchText={(order) => [order.order_number, order.customer, order.company, order.customer_email, order.customer_phone, order.status, order.payment_status, order.production_status, order.address, order.customer_notes, order.internal_notes].filter(Boolean).join(" ")}
+              searchText={(order) => [order.order_number, order.customer, order.company, office ? order.customer_email : null, office ? order.customer_phone : null, order.status, order.payment_status, order.production_status, order.assignee, order.address, order.customer_notes, order.internal_notes].filter(Boolean).join(" ")}
               filters={filters}
+              stats={stats}
               boards={boards}
               dates={dates}
-              map={{
-                getLocation: (order) => (order.address ? { address: order.address, label: `${orderNo(order)} · ${order.customer}${order.address_source === "customer" ? " (customer address)" : ""}` } : null),
-                color: (order) => PIN_COLORS[toneOf(order.status)],
-              }}
+              map={
+                office
+                  ? {
+                      getLocation: (order) => (order.address ? { address: order.address, label: `${orderNo(order)} · ${order.customer}${order.address_source === "customer" ? " (customer address)" : ""}` } : null),
+                      color: (order) => PIN_COLORS[toneOf(order.status)],
+                    }
+                  : undefined
+              }
               actions={actions}
               onOpen={(order) => setSelectedOrder(order)}
               storageKey="admin-orders"
@@ -378,7 +585,7 @@ export function AdminOrders() {
           </>}
 
         <CreateOrderSheet open={createOpen} onOpenChange={setCreateOpen} data={data} onCreated={async (orderId) => { await refresh(orderId); setMessage({ text: "Order created." }); }} />
-        <OrderDrawer order={selectedOrder} data={data} open={Boolean(selectedOrder)} onOpenChange={(open) => !open && setSelectedOrder(null)} onRefresh={refresh} />
+        <OrderDrawer order={selectedOrder} data={data} finance={finance} open={Boolean(selectedOrder)} onOpenChange={(open) => !open && setSelectedOrder(null)} onRefresh={refresh} />
         </>
       )}
     </AdminShell>
@@ -475,7 +682,7 @@ function CreateOrderSheet({ open, onOpenChange, data, onCreated }: { open: boole
   return <Sheet open={open} onOpenChange={onOpenChange}><SheetContent className="overflow-y-auto sm:max-w-[60rem]"><SheetHeader><SheetTitle>Create order</SheetTitle><SheetDescription>Add the customer, user, product, payment, artwork, production, and shipping starting point for a new order.</SheetDescription></SheetHeader><div className="mt-6 space-y-4"><div className="grid gap-3 sm:grid-cols-3"><FieldSelect label="Customer / user" value={userId} onChange={setUserId} items={[{ value: "manual", label: "Manual customer" }, ...users.map((user) => ({ value: user.id, label: `${user.full_name || user.email || user.id.slice(0, 8)} - ${human(user.role)}` }))]} /><FieldSelect label="Product" value={productId} onChange={setProductId} items={products.map((product) => ({ value: product.id, label: `${product.name} - ${product.sku}` }))} placeholder="Select product" /><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Quantity</div><Input value={quantity} onChange={(event) => setQuantity(event.target.value)} inputMode="numeric" /></div></div><div className="grid gap-3 sm:grid-cols-3"><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Unit price</div><Input value={unitPrice} onChange={(event) => setUnitPrice(event.target.value)} inputMode="decimal" /></div><FieldSelect label="Order status" value={status} onChange={setStatus} items={orderStatuses.map((item) => ({ value: item, label: human(item) }))} /><FieldSelect label="Payment status" value={paymentStatus} onChange={setPaymentStatus} items={paymentStatuses.map((item) => ({ value: item, label: human(item) }))} /></div><div className="grid gap-3 sm:grid-cols-3"><FieldSelect label="Production status" value={productionStatus} onChange={setProductionStatus} items={productionStatuses.map((item) => ({ value: item, label: human(item) }))} /><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Due date</div><DatePicker value={dueAt} onChange={setDueAt} /></div><FieldSelect label="Shipping" value={shippingMethod} onChange={setShippingMethod} items={["pickup", "local_delivery", "ship", "install"].map((item) => ({ value: item, label: human(item) }))} /></div><div className="grid gap-3 sm:grid-cols-3"><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Company</div><Input value={company} onChange={(event) => setCompany(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Email</div><Input value={email} onChange={(event) => setEmail(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Phone</div><Input value={phone} onChange={(event) => setPhone(event.target.value)} /></div></div><div className="grid gap-3 sm:grid-cols-2"><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Customer notes</div><Textarea value={customerNotes} onChange={(event) => setCustomerNotes(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Internal notes</div><Textarea value={internalNotes} onChange={(event) => setInternalNotes(event.target.value)} /></div></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Coupon code</div><div className="flex gap-2">{couponResult ? (<div className="flex flex-1 items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300"><span>{couponResult.code} — saves {money.format(couponResult.discount_amount)}</span><button type="button" onClick={() => { setCouponResult(null); setCouponCode(""); setMessage(""); }} className="ml-2 text-xs underline">Remove</button></div>) : (<><Input value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === "Enter" && validateCoupon()} placeholder="COUPON CODE" className="font-mono uppercase" /><Button type="button" variant="outline" onClick={validateCoupon} disabled={couponValidating || !couponCode.trim()}>{couponValidating ? "..." : "Apply"}</Button></>)}</div></div><div className="rounded-lg border bg-secondary/25 px-3 py-2 text-sm text-muted-foreground">{couponResult ? <>Estimated total: {money.format(Math.max(0, Number(quantity || 1) * Number(unitPrice || 0) - couponResult.discount_amount))} (after {couponResult.discount_type === "percentage" ? `${couponResult.discount_value}% discount` : `$${couponResult.discount_value} discount`}).</> : <>Estimated total: {money.format(Number(quantity || 1) * Number(unitPrice || 0))}.</>} A production job is created automatically for the selected product.</div>{message && <div className="rounded-lg border bg-background/35 p-3 text-sm text-muted-foreground">{message}</div>}<div className="flex gap-2"><Button className="flex-1" onClick={create} disabled={saving}>{saving ? "Creating..." : "Create order"}</Button><Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button></div></div></SheetContent></Sheet>;
 }
 
-function OrderDrawer({ order, data, open, onOpenChange, onRefresh }: { order: Order | null; data: AdminDashboardData | null; open: boolean; onOpenChange: (open: boolean) => void; onRefresh: (orderId?: string) => Promise<void> }) {
+function OrderDrawer({ order, data, finance, open, onOpenChange, onRefresh }: { order: Order | null; data: AdminDashboardData | null; finance: boolean; open: boolean; onOpenChange: (open: boolean) => void; onRefresh: (orderId?: string) => Promise<void> }) {
   const [status, setStatus] = useState("new");
   const [paymentStatus, setPaymentStatus] = useState("unpaid");
   const [productionStatus, setProductionStatus] = useState("new");
@@ -507,11 +714,11 @@ function OrderDrawer({ order, data, open, onOpenChange, onRefresh }: { order: Or
     }
   }
 
-  return <Sheet open={open} onOpenChange={onOpenChange}><SheetContent className="overflow-y-auto sm:max-w-[60rem]"><SheetHeader><SheetTitle>#{order?.order_number || "Order"}</SheetTitle><SheetDescription>{order?.users?.full_name || order?.company || "Guest customer"} - {order?.customer_email}</SheetDescription></SheetHeader>{order && <div className="mt-6 space-y-5"><div className="grid gap-3 sm:grid-cols-3"><FieldSelect label="Order status" value={status} onChange={setStatus} items={orderStatuses.map((item) => ({ value: item, label: human(item) }))} /><FieldSelect label="Payment status" value={paymentStatus} onChange={setPaymentStatus} items={paymentStatuses.map((item) => ({ value: item, label: human(item) }))} /><FieldSelect label="Production" value={productionStatus} onChange={setProductionStatus} items={productionStatuses.map((item) => ({ value: item, label: human(item) }))} /></div><div className="grid gap-3 sm:grid-cols-3"><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Due date</div><DatePicker value={dueAt} onChange={setDueAt} /></div><LinkedMeta label="Total" value={money.format(numberValue(order.total))} subvalue={numberValue(order.discount_amount) > 0 ? `Subtotal ${money.format(numberValue(order.subtotal))} — Discount -${money.format(numberValue(order.discount_amount))}` : "Order total"} /><Button asChild variant="outline" className="h-full min-h-[62px]"><Link href="/admin/payments">Process payment</Link></Button></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Internal notes</div><Textarea value={notes} onChange={(event) => setNotes(event.target.value)} /></div>{message && <div className="rounded-lg border bg-background/35 p-3 text-sm text-muted-foreground">{message}</div>}<Button onClick={saveOrder} disabled={saving}>{saving ? "Saving..." : "Save order"}</Button><div className="grid gap-4 xl:grid-cols-2"><Section title="Products" count={items.length}>{items.map((item) => <Row key={item.id} title={item.products?.name || "Unassigned product"} detail={`${item.products?.category || "Catalog"} - Qty ${item.quantity}`} value={money.format(numberValue(item.line_total))} />)}</Section><Section title="Payments" count={payments.length}>{payments.map((payment) => <Row key={payment.id} title={`${human(payment.provider)} ${human(payment.status)}`} detail={payment.payment_link_url || payment.notes || "Payment record"} value={money.format(numberValue(payment.amount))} />)}</Section><Section title="Artwork and proofs" count={artwork.length + proofs.length}>{artwork.map((file) => <Row key={file.id} title={file.filename} detail={human(file.review_status)} value={fileSize(file.file_size_bytes)} />)}{proofs.map((proof) => <Row key={proof.id} title={`Proof v${proof.revision_number || 1}`} detail={human(proof.status)} value={proof.customer_approved_at ? "Approved" : "Open"} />)}</Section><Section title="Production / shipping" count={jobs.length}>{jobs.map((job) => <Row key={job.id} title={job.station || "Production"} detail={human(job.status)} value={job.due_at ? new Date(job.due_at).toLocaleDateString() : "No due"} />)}</Section><Section title="Messages and notes" count={messages.length}>{messages.map((item) => <Row key={item.id} title={item.subject || human(item.channel)} detail={item.body || human(item.direction)} value={human(item.channel)} />)}</Section></div></div>}</SheetContent></Sheet>;
+  return <Sheet open={open} onOpenChange={onOpenChange}><SheetContent className="overflow-y-auto sm:max-w-[60rem]"><SheetHeader><SheetTitle>#{order?.order_number || "Order"}</SheetTitle><SheetDescription>{order?.users?.full_name || order?.company || "Guest customer"} - {order?.customer_email}</SheetDescription></SheetHeader>{order && <div className="mt-6 space-y-5"><div className="grid gap-3 sm:grid-cols-3"><FieldSelect label="Order status" value={status} onChange={setStatus} items={orderStatuses.map((item) => ({ value: item, label: human(item) }))} /><FieldSelect label="Payment status" value={paymentStatus} onChange={setPaymentStatus} disabled={!finance} items={paymentStatuses.map((item) => ({ value: item, label: human(item) }))} /><FieldSelect label="Production" value={productionStatus} onChange={setProductionStatus} items={productionStatuses.map((item) => ({ value: item, label: human(item) }))} /></div><div className="grid gap-3 sm:grid-cols-3"><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Due date</div><DatePicker value={dueAt} onChange={setDueAt} /></div>{finance && <><LinkedMeta label="Total" value={money.format(numberValue(order.total))} subvalue={numberValue(order.discount_amount) > 0 ? `Subtotal ${money.format(numberValue(order.subtotal))} — Discount -${money.format(numberValue(order.discount_amount))}` : "Order total"} /><Button asChild variant="outline" className="h-full min-h-[62px]"><Link href="/admin/payments">Process payment</Link></Button></>}</div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Internal notes</div><Textarea value={notes} onChange={(event) => setNotes(event.target.value)} /></div>{message && <div className="rounded-lg border bg-background/35 p-3 text-sm text-muted-foreground">{message}</div>}<Button onClick={saveOrder} disabled={saving}>{saving ? "Saving..." : "Save order"}</Button><div className="grid gap-4 xl:grid-cols-2"><Section title="Products" count={items.length}>{items.map((item) => <Row key={item.id} title={item.products?.name || "Unassigned product"} detail={`${item.products?.category || "Catalog"} - Qty ${item.quantity}`} value={finance ? money.format(numberValue(item.line_total)) : `Qty ${item.quantity}`} />)}</Section>{finance && <Section title="Payments" count={payments.length}>{payments.map((payment) => <Row key={payment.id} title={`${human(payment.provider)} ${human(payment.status)}`} detail={payment.payment_link_url || payment.notes || "Payment record"} value={money.format(numberValue(payment.amount))} />)}</Section>}<Section title="Artwork and proofs" count={artwork.length + proofs.length}>{artwork.map((file) => <Row key={file.id} title={file.filename} detail={human(file.review_status)} value={fileSize(file.file_size_bytes)} />)}{proofs.map((proof) => <Row key={proof.id} title={`Proof v${proof.revision_number || 1}`} detail={human(proof.status)} value={proof.customer_approved_at ? "Approved" : "Open"} />)}</Section><Section title="Production / shipping" count={jobs.length}>{jobs.map((job) => <Row key={job.id} title={job.station || "Production"} detail={human(job.status)} value={job.due_at ? new Date(job.due_at).toLocaleDateString() : "No due"} />)}</Section><Section title="Messages and notes" count={messages.length}>{messages.map((item) => <Row key={item.id} title={item.subject || human(item.channel)} detail={item.body || human(item.direction)} value={human(item.channel)} />)}</Section></div></div>}</SheetContent></Sheet>;
 }
 
-function FieldSelect({ label, value, onChange, items, placeholder }: { label: string; value: string; onChange: (value: string) => void; items: { value: string; label: string }[]; placeholder?: string }) {
-  return <div><div className="mb-1.5 text-xs font-medium text-muted-foreground">{label}</div><Select value={value} onValueChange={onChange}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{placeholder && <SelectItem value="none">{placeholder}</SelectItem>}{items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></div>;
+function FieldSelect({ label, value, onChange, items, placeholder, disabled }: { label: string; value: string; onChange: (value: string) => void; items: { value: string; label: string }[]; placeholder?: string; disabled?: boolean }) {
+  return <div><div className="mb-1.5 text-xs font-medium text-muted-foreground">{label}</div><Select value={value} onValueChange={onChange} disabled={disabled}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{placeholder && <SelectItem value="none">{placeholder}</SelectItem>}{items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></div>;
 }
 
 function LinkedMeta({ label, value, subvalue }: { label: string; value: string; subvalue?: string }) {

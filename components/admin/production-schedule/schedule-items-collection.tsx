@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
-import { AlarmClock, CalendarClock, CheckCircle2, CircleDot, Download, Eye, EyeOff, Flag, Lock, Trash2, UserRound, Users } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlarmClock, Building2, CalendarClock, CheckCircle2, CircleDot, Download, Eye, EyeOff, Flag, Gauge, Layers, Lock, MapPin, Trash2, UserRound, Users } from "lucide-react";
 
+import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
 import type { AdminUser, Order, Product } from "@/lib/admin/types";
+import { OFFICE_STAFF_ROLES, roleIn } from "@/lib/rbac/roles";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -15,9 +17,11 @@ import {
   type CollectionFilter,
   type CollectionMessage,
   type CollectionSort,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { IconTile } from "@/components/admin/collection/kit";
 import { exportCsv, localDay } from "@/components/admin/production/csv";
+import { loadOrderExtras, orderAddress, type OrderExtra } from "@/components/admin/orders/collection-helpers";
 import {
   departments,
   formatDate,
@@ -84,6 +88,40 @@ export function ScheduleItemsCollection({
   toolbar?: React.ReactNode;
 }) {
   const orderById = useMemo(() => new Map(orders.map((order) => [order.id, order])), [orders]);
+
+  // Job sites for the map: the order's shipping address (else the customer's
+  // saved one). That's a customer detail, so only office staff load it;
+  // production managers, installers and designers get no map.
+  const [officeStaff, setOfficeStaff] = useState(false);
+  const [extras, setExtras] = useState<{ orders: Map<string, OrderExtra>; userAddresses: Map<string, string> } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void getCurrentAdminProfile().then((profile) => {
+      if (live) setOfficeStaff(roleIn(profile?.role, OFFICE_STAFF_ROLES));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const orderIdsKey = useMemo(() => [...new Set(items.map((item) => item.order_id).filter(Boolean))].sort().join(","), [items]);
+  useEffect(() => {
+    if (!officeStaff || !orderIdsKey) return;
+    let live = true;
+    void loadOrderExtras(orderIdsKey.split(",")).then((next) => {
+      if (live) setExtras(next);
+    });
+    return () => {
+      live = false;
+    };
+  }, [officeStaff, orderIdsKey]);
+  const siteOf = useCallback(
+    (item: ScheduleItem) => {
+      if (!officeStaff || !extras || !item.order_id) return null;
+      return orderAddress(extras.orders.get(item.order_id), extras.userAddresses, orderById.get(item.order_id)?.user_id)?.address ?? null;
+    },
+    [extras, officeStaff, orderById],
+  );
+
   const userById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
   const productById = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
 
@@ -195,8 +233,22 @@ export function ScheduleItemsCollection({
       ...present(itemTypes, (item) => item.item_type).map((type) => ({ id: `type-${type}`, label: human(type), group: "Type", test: (item: ScheduleItem) => item.item_type === type })),
       ...usedDepartments.map((department) => ({ id: `dept-${department}`, label: department, group: "Department", test: (item: ScheduleItem) => item.assigned_department === department })),
       ...present(phases, (item) => item.phase).map((phase) => ({ id: `phase-${phase}`, label: phase, group: "Phase", test: (item: ScheduleItem) => item.phase === phase })),
+      ...(officeStaff ? [{ id: "has-site", label: "Has a job site", icon: MapPin, test: (item: ScheduleItem) => Boolean(siteOf(item)) }] : []),
     ];
-  }, [items]);
+  }, [items, officeStaff, siteOf]);
+
+  const stats: CollectionStat<ScheduleItem>[] = useMemo(() => {
+    const weekOut = localDay(new Date(Date.now() + 7 * 86400000).toISOString());
+    const waiting = (item: ScheduleItem) => item.status.startsWith("waiting_on_") || item.status.startsWith("needs_");
+    return [
+      { id: "open", label: "Open", icon: CircleDot, filter: "open", value: (shown) => shown.filter((item) => !isDone(item)).length, hint: (_shown, all) => `${all.filter(isDone).length} done` },
+      { id: "overdue", label: "Overdue", icon: AlarmClock, tone: "bad", filter: "overdue", value: (shown) => shown.filter(isOverdue).length, hint: () => "Past the due date" },
+      { id: "due-week", label: "Due in 7 days", icon: CalendarClock, tone: "warn", filter: "due-week", value: (shown) => shown.filter((item) => Boolean(item.due_date) && !isDone(item) && String(item.due_date).slice(0, 10) >= today() && String(item.due_date).slice(0, 10) <= weekOut).length },
+      { id: "blocked", label: "Blocked", icon: Lock, tone: "bad", filter: "blocked", value: (shown) => shown.filter((item) => item.is_blocked || item.status === "blocked").length },
+      { id: "waiting", label: "Waiting on others", icon: Users, value: (shown) => shown.filter(waiting).length, hint: () => "Customer, artwork, proof, vendor" },
+      { id: "unassigned", label: "Unassigned", icon: UserRound, filter: "unassigned", value: (shown) => shown.filter((item) => !item.assigned_to_user_id && !isDone(item)).length },
+    ];
+  }, []);
 
   const dates: CollectionDate<ScheduleItem>[] = useMemo(
     () => [
@@ -273,6 +325,54 @@ export function ScheduleItemsCollection({
       when: { submit: "Set due date", mode: "date", onSubmit: (rows, iso) => editable(rows, { due_date: localDay(iso) }, `Due ${formatDate(localDay(iso))} on`) },
     },
     {
+      label: "Department",
+      icon: Building2,
+      more: true,
+      disabled: ownOnly,
+      options: [{ value: NONE, label: "No department" }, ...departments.map((department) => ({ value: department, label: department }))],
+      pick: (rows, value) => editable(rows, { assigned_department: value === NONE ? "" : value }, value === NONE ? "Cleared the department on" : `Moved to ${value}:`),
+    },
+    {
+      label: "Phase",
+      icon: Layers,
+      more: true,
+      disabled: ownOnly,
+      options: [{ value: NONE, label: "No phase" }, ...phases.map((phase) => ({ value: phase, label: phase }))],
+      pick: (rows, value) => editable(rows, { phase: value === NONE ? "" : value }, value === NONE ? "Cleared the phase on" : `Moved to ${value}:`),
+    },
+    {
+      label: "Progress",
+      icon: Gauge,
+      more: true,
+      disabled: ownOnly,
+      input: {
+        placeholder: "0 to 100",
+        submit: "Set progress",
+        type: "number",
+        min: 0,
+        max: 100,
+        step: 5,
+        validate: (value) => (Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 100 ? null : "A number from 0 to 100."),
+        onSubmit: (rows, value) => editable(rows, { progress_percent: Math.round(Number(value)) }, `Progress ${Math.round(Number(value))}% on`),
+      },
+    },
+    {
+      label: "Block",
+      icon: Lock,
+      more: true,
+      disabled: ownOnly,
+      show: (rows) => rows.some((row) => !isAppointment(row) && !row.is_blocked),
+      run: (rows) => editable(rows.filter((row) => !row.is_blocked), { is_blocked: true }, "Marked blocked:"),
+    },
+    {
+      label: "Unblock",
+      icon: CheckCircle2,
+      more: true,
+      disabled: ownOnly,
+      show: (rows) => rows.some((row) => !isAppointment(row) && row.is_blocked),
+      run: (rows) => editable(rows.filter((row) => row.is_blocked), (row) => ({ is_blocked: false, ...(row.status === "blocked" ? { status: "in_progress" } : {}) }), "Unblocked"),
+    },
+    {
       label: "Hide from Gantt",
       icon: EyeOff,
       more: true,
@@ -317,6 +417,7 @@ export function ScheduleItemsCollection({
             ["customer_visible", (item) => item.customer_visible],
             ["hidden_from_gantt", (item) => item.hidden_from_schedule],
             ["description", (item) => item.description],
+            ...(officeStaff ? [["job_site", (item: ScheduleItem) => siteOf(item)] as [string, (item: ScheduleItem) => unknown]] : []),
           ],
           NOUN,
         ),
@@ -374,8 +475,20 @@ export function ScheduleItemsCollection({
           .join(" ")
       }
       filters={filters}
+      stats={stats}
       boards={boards}
       dates={dates}
+      map={
+        officeStaff
+          ? {
+              getLocation: (item) => {
+                const address = siteOf(item);
+                return address ? { address, label: `${item.title}${orderNumber(item) ? ` · #${orderNumber(item)}` : ""}` } : null;
+              },
+              color: (item) => (isOverdue(item) || item.is_blocked ? "#ef4444" : isDone(item) ? "#10b981" : undefined),
+            }
+          : undefined
+      }
       actions={actions}
       onOpen={onOpen}
       storageKey="admin-production-schedule-items"

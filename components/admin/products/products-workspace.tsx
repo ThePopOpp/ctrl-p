@@ -41,6 +41,7 @@ import {
   type CollectionFilter,
   type CollectionMessage,
   type CollectionSort,
+  type CollectionStat,
 } from "@/components/admin/collection/collection-view";
 import { DetailList } from "@/components/admin/collection/kit";
 import { fmtDate, fmtDateTime, usd } from "@/components/admin/pipeline/pipeline-ui";
@@ -63,10 +64,11 @@ import {
 } from "@/components/admin/products/product-ui";
 import { SaleDialog, type SaleInput } from "@/components/admin/products/sale-dialog";
 import { ShareProductDialog, productUrl } from "@/components/admin/products/share-product-dialog";
-import { StatCards } from "@/components/admin/shell/stat-cards";
 import { Button } from "@/components/ui/button";
+import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
 import { apiRequest, errorMessage } from "@/lib/pipeline/client";
 import { PRODUCT_STATUSES, type AdminProduct, type ProductStatus } from "@/lib/products/admin-types";
+import { FINANCE_ROLES, roleIn } from "@/lib/rbac/roles";
 import { cn } from "@/lib/utils";
 import { hasPendingChanges, isVendorPendingReview, pendingChangesOf } from "@/lib/vendor/product-review";
 
@@ -140,6 +142,14 @@ export function ProductsWorkspace() {
   const [aiOpen, setAiOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
   const [tiersOpen, setTiersOpen] = useState(false);
+  // Markup and sales move prices: only FINANCE roles see those actions (the bulk API enforces the same).
+  const [canPrice, setCanPrice] = useState(false);
+
+  useEffect(() => {
+    getCurrentAdminProfile()
+      .then((profile) => setCanPrice(roleIn(profile?.role, FINANCE_ROLES)))
+      .catch(() => setCanPrice(false));
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -180,17 +190,20 @@ export function ProductsWorkspace() {
   const vendors = useMemo(() => [...new Set(products.map((p) => p.vendor ?? "in_house"))].sort(), [products]);
   const methods = useMemo(() => [...new Set(products.map((p) => p.pricing_method ?? "flat"))].sort(), [products]);
 
-  const stats = useMemo(() => {
-    const now = new Date();
-    return {
-      total: products.length,
-      active: products.filter((p) => p.status === "active").length,
-      draft: products.filter((p) => p.status === "draft").length,
-      archived: products.filter((p) => p.status === "archived").length,
-      onSale: products.filter((p) => saleState(p, now) === "live").length,
-      designer: products.filter((p) => p.customizer_enabled).length,
-    };
-  }, [products]);
+  // Stat tiles for the rows that match the search and chips; most toggle their chip.
+  const stats: CollectionStat<AdminProduct>[] = useMemo(
+    () => [
+      { id: "total", label: "Products", icon: Package, value: (shown) => shown.length.toLocaleString(), hint: (shown, all) => (shown.length === all.length ? "In the catalog" : `of ${all.length.toLocaleString()}`) },
+      { id: "active", label: "Active", icon: Rocket, tone: "good", filter: "status-active", value: (shown) => shown.filter((p) => p.status === "active").length.toLocaleString() },
+      { id: "draft", label: "Draft", icon: Pencil, tone: "warn", filter: "status-draft", value: (shown) => shown.filter((p) => p.status === "draft").length.toLocaleString() },
+      { id: "archived", label: "Archived", icon: Archive, filter: "status-archived", value: (shown) => shown.filter((p) => p.status === "archived").length.toLocaleString() },
+      { id: "on-sale", label: "On sale", icon: Percent, filter: "on-sale", value: (shown) => shown.filter((p) => saleState(p) === "live").length.toLocaleString() },
+      { id: "designer", label: "Designer", icon: Palette, filter: "designer", value: (shown) => shown.filter((p) => p.customizer_enabled).length.toLocaleString() },
+      { id: "no-image", label: "Missing image", icon: ImageOff, tone: "warn", filter: "no-image", value: (shown) => shown.filter((p) => !p.image_url).length.toLocaleString() },
+      { id: "vendor-review", label: "Vendor edits to review", icon: CheckCircle2, tone: "bad", filter: "vendor-pending-review", value: (shown) => shown.filter((p) => isVendorPendingReview(p)).length.toLocaleString() },
+    ],
+    [],
+  );
 
   // ── Columns, sorts, filters ──
   const productIds = useMemo(() => products.map((p) => p.id), [products]);
@@ -357,6 +370,7 @@ export function ProductsWorkspace() {
     {
       label: "Markup %",
       icon: TrendingUp,
+      show: () => canPrice,
       input: {
         placeholder: "75",
         submit: "Set markup",
@@ -375,11 +389,11 @@ export function ProductsWorkspace() {
         onSubmit: async (rows, value) => summarize(await bulk(rows, "markup", Number(value)), `Markup set to ${Number(value)}% on`),
       },
     },
-    { label: "Start sale", icon: Percent, run: (rows) => setSaleFor(rows) },
+    { label: "Start sale", icon: Percent, show: () => canPrice, run: (rows) => setSaleFor(rows) },
     {
       label: "End sale",
       icon: XCircle,
-      show: (rows) => rows.some((r) => saleState(r) !== null),
+      show: (rows) => canPrice && rows.some((r) => saleState(r) !== null),
       run: async (rows) => summarize(await bulk(rows.filter((r) => saleState(r) !== null), "end_sale"), "Ended the sale on"),
     },
     {
@@ -554,21 +568,6 @@ export function ProductsWorkspace() {
         </div>
       </div>
 
-      {/* Stats */}
-      <StatCards
-        pageKey="products"
-        className="mb-0"
-        gridClassName="grid-cols-2 sm:grid-cols-3 xl:grid-cols-6"
-        items={[
-          { label: "Products", value: stats.total.toLocaleString(), loading: loading && !products.length },
-          { label: "Active", value: stats.active.toLocaleString(), tone: "success", loading: loading && !products.length },
-          { label: "Draft", value: stats.draft.toLocaleString(), tone: "warning", loading: loading && !products.length },
-          { label: "Archived", value: stats.archived.toLocaleString(), loading: loading && !products.length },
-          { label: "On sale", value: stats.onSale.toLocaleString(), icon: Percent, loading: loading && !products.length },
-          { label: "Designer", value: stats.designer.toLocaleString(), icon: Palette, loading: loading && !products.length },
-        ]}
-      />
-
       <CollectionView<AdminProduct>
         items={products}
         getId={(p) => p.id}
@@ -603,6 +602,7 @@ export function ProductsWorkspace() {
         defaultSort={{ id: "updated", dir: "desc" }}
         searchText={(p) => [p.name, p.sku, p.slug, p.category, p.vendor, p.vendor_sku, p.tagline, ...(p.tags ?? [])].filter(Boolean).join(" ")}
         filters={filters}
+        stats={stats}
         boards={boards}
         dates={dates}
         actions={actions}
