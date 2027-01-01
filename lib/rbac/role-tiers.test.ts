@@ -151,10 +151,16 @@ describe("money routes use FINANCE_ROLES", () => {
     }
   });
 
-  it("user management stays owners and admins only", () => {
-    for (const file of ["app/api/admin/users/route.ts", "app/api/admin/users/import/route.ts"]) {
-      expect(read(file), file).toMatch(/\["super_admin", "admin"\]\.includes\(actor\.role\)/);
-    }
+  it("user management stays owners and admins only; office staff only manage customers", () => {
+    expect(read("app/api/admin/users/import/route.ts")).toMatch(/\["super_admin", "admin"\]\.includes\(actor\.role\)/);
+    const users = read("app/api/admin/users/route.ts");
+    expect(users).toMatch(/isAdmin: roleIn\(actor\.role, ACCOUNT_ADMIN_ROLES\)/);
+    // Non-admins: customer rows only, customer role only, no email change, no removal.
+    expect(users).toMatch(/if \(!verified\.isAdmin\) query = query\.eq\("role", ROLES\.CUSTOMER\)/);
+    expect(users).toMatch(/if \(!verified\.isAdmin && role !== ROLES\.CUSTOMER\)/);
+    expect(users).toMatch(/target\.data\.role !== ROLES\.CUSTOMER \|\| role !== ROLES\.CUSTOMER/);
+    expect(users).toMatch(/Only admins can change a customer's sign-in email/);
+    expect(users).toMatch(/export async function DELETE[\s\S]*?if \(!verified\.isAdmin\) return jsonError\(CUSTOMERS_ONLY, 403\)/);
     expect(read("lib/integrations/server.ts")).toMatch(/INTEGRATION_MANAGER_ROLES: readonly string\[\] = ACCOUNT_ADMIN_ROLES/);
   });
 

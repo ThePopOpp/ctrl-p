@@ -5,7 +5,7 @@ import { Building2, CircleDot, Download, Mail, MapPin, PanelRightOpen, Phone, Re
 
 import { getCurrentAdminProfile, loadAdminDashboardData, removeAdminUser, updateAdminUser } from "@/lib/admin/admin-api";
 import type { AdminDashboardData, AdminProfile, AdminUser } from "@/lib/admin/types";
-import { ROLES } from "@/lib/rbac/roles";
+import { ACCOUNT_ADMIN_ROLES, ROLES, roleIn } from "@/lib/rbac/roles";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -83,6 +83,7 @@ export function AdminCustomers() {
   const [selectedCustomer, setSelectedCustomer] = useState<AdminUser | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [message, setMessage] = useState<CollectionMessage | null>(null);
+  const isAdmin = roleIn(profile?.role, ACCOUNT_ADMIN_ROLES);
 
   const refresh = useCallback(async (openCustomerId?: string) => {
     setLoading(true);
@@ -232,6 +233,8 @@ export function AdminCustomers() {
       icon: Trash2,
       destructive: true,
       more: true,
+      // Removing an account is admin-only (/api/admin/users DELETE).
+      show: () => isAdmin,
       confirm: {
         title: (targets) => `Remove ${targets.length === 1 ? customerName(targets[0]) : `${targets.length} customers`}?`,
         description: "This suspends each profile, marks it deleted and removes the login when possible. Existing orders and records stay for audit history.",
@@ -289,7 +292,7 @@ export function AdminCustomers() {
             />
           </>}
 
-        <CustomerSheet customer={selectedCustomer} open={Boolean(selectedCustomer)} onOpenChange={(open) => !open && setSelectedCustomer(null)} onRefresh={refresh} orders={orders} />
+        <CustomerSheet customer={selectedCustomer} open={Boolean(selectedCustomer)} onOpenChange={(open) => !open && setSelectedCustomer(null)} onRefresh={refresh} orders={orders} canEditEmail={isAdmin} />
         <AddCustomerSheet open={addOpen} onOpenChange={setAddOpen} onCreated={async () => { await refresh(); setMessage({ text: "Customer saved." }); }} profile={profile} />
         </>
       )}
@@ -305,7 +308,7 @@ function StatusBadge({ status }: { status: string }) {
   return <Badge className={cn("border", statusTone(status))}>{human(status)}</Badge>;
 }
 
-function CustomerSheet({ customer, open, onOpenChange, onRefresh, orders }: { customer: AdminUser | null; open: boolean; onOpenChange: (open: boolean) => void; onRefresh: (openCustomerId?: string) => Promise<void>; orders: AdminDashboardData["orders"] }) {
+function CustomerSheet({ customer, open, onOpenChange, onRefresh, orders, canEditEmail }: { customer: AdminUser | null; open: boolean; onOpenChange: (open: boolean) => void; onRefresh: (openCustomerId?: string) => Promise<void>; orders: AdminDashboardData["orders"]; canEditEmail: boolean }) {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -343,7 +346,7 @@ function CustomerSheet({ customer, open, onOpenChange, onRefresh, orders }: { cu
     }
   }
 
-  return <Sheet open={open} onOpenChange={onOpenChange}><SheetContent className="overflow-y-auto sm:max-w-[60rem]"><SheetHeader><SheetTitle>{customer.full_name || customer.email || "Customer"}</SheetTitle><SheetDescription>Customer contact profile and connected orders.</SheetDescription></SheetHeader><div className="mt-6 space-y-5"><div className="grid gap-3 sm:grid-cols-2"><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Full name</div><Input value={fullName} onChange={(event) => setFullName(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Email</div><Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Phone number</div><Input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Company</div><Input value={company} onChange={(event) => setCompany(event.target.value)} /></div></div><div className="rounded-lg border bg-secondary/30 p-3 text-sm text-muted-foreground"><Phone className="mr-2 inline h-4 w-4" />This phone number powers SMS campaigns, payment links, proof notifications, order updates, and shipping tracking.</div>{message && <div className="rounded-lg border bg-background/35 p-3 text-sm text-muted-foreground">{message}</div>}<Button className="w-full" disabled={!canSave} onClick={save}>{saving ? "Saving..." : "Save customer"}</Button><Card><CardHeader className="pb-3"><CardTitle className="text-base">Connected orders</CardTitle><CardDescription>{customerOrders.length} orders linked by customer id or email.</CardDescription></CardHeader><CardContent className="space-y-2">{customerOrders.slice(0, 8).map((order) => <div key={order.id} className="flex items-center justify-between rounded-lg border bg-background/35 p-3 text-sm"><div><div className="font-medium">{order.order_number || order.id.slice(0, 8)}</div><div className="text-xs text-muted-foreground">{human(order.status)} - {human(order.payment_status)}</div></div><Badge variant="outline">{order.total ? `$${Number(order.total).toFixed(2)}` : "$0.00"}</Badge></div>)}{!customerOrders.length && <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">No orders connected yet.</div>}</CardContent></Card></div></SheetContent></Sheet>;
+  return <Sheet open={open} onOpenChange={onOpenChange}><SheetContent className="overflow-y-auto sm:max-w-[60rem]"><SheetHeader><SheetTitle>{customer.full_name || customer.email || "Customer"}</SheetTitle><SheetDescription>Customer contact profile and connected orders.</SheetDescription></SheetHeader><div className="mt-6 space-y-5"><div className="grid gap-3 sm:grid-cols-2"><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Full name</div><Input value={fullName} onChange={(event) => setFullName(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Email</div><Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} disabled={!canEditEmail} title={canEditEmail ? undefined : "The sign-in email can only be changed by an admin."} />{!canEditEmail && <div className="mt-1 text-[11px] text-muted-foreground">Sign-in email: only an admin can change it.</div>}</div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Phone number</div><Input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} /></div><div><div className="mb-1.5 text-xs font-medium text-muted-foreground">Company</div><Input value={company} onChange={(event) => setCompany(event.target.value)} /></div></div><div className="rounded-lg border bg-secondary/30 p-3 text-sm text-muted-foreground"><Phone className="mr-2 inline h-4 w-4" />This phone number powers SMS campaigns, payment links, proof notifications, order updates, and shipping tracking.</div>{message && <div className="rounded-lg border bg-background/35 p-3 text-sm text-muted-foreground">{message}</div>}<Button className="w-full" disabled={!canSave} onClick={save}>{saving ? "Saving..." : "Save customer"}</Button><Card><CardHeader className="pb-3"><CardTitle className="text-base">Connected orders</CardTitle><CardDescription>{customerOrders.length} orders linked by customer id or email.</CardDescription></CardHeader><CardContent className="space-y-2">{customerOrders.slice(0, 8).map((order) => <div key={order.id} className="flex items-center justify-between rounded-lg border bg-background/35 p-3 text-sm"><div><div className="font-medium">{order.order_number || order.id.slice(0, 8)}</div><div className="text-xs text-muted-foreground">{human(order.status)} - {human(order.payment_status)}</div></div><Badge variant="outline">{order.total ? `$${Number(order.total).toFixed(2)}` : "$0.00"}</Badge></div>)}{!customerOrders.length && <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">No orders connected yet.</div>}</CardContent></Card></div></SheetContent></Sheet>;
 }
 
 function AddCustomerSheet({ open, onOpenChange, onCreated, profile }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: () => Promise<void>; profile: AdminProfile | null }) {

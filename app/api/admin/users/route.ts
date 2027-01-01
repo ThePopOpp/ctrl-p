@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import { isEmailConfigured, sendEmail } from "@/lib/email/mailer";
-import { isAppRole, ROLES } from "@/lib/rbac/roles";
+import { ACCOUNT_ADMIN_ROLES, isAppRole, OFFICE_STAFF_ROLES, roleIn, ROLES } from "@/lib/rbac/roles";
 
 const userStatuses = new Set(["active", "pending", "inactive", "suspended"]);
 
@@ -130,12 +130,17 @@ async function verifyAdmin(request: Request, supabaseUrl: string, publishableKey
   }
 
   const actor = actorResult.data;
-  if (!["super_admin", "admin"].includes(actor.role) || actor.status !== "active" || actor.deleted_at) {
-    return { error: jsonError("Only active admins can manage users.", 403) };
+  if (!roleIn(actor.role, OFFICE_STAFF_ROLES) || actor.status !== "active" || actor.deleted_at) {
+    return { error: jsonError("Only active staff can manage customers.", 403) };
   }
 
-  return { actor, actorId };
+  // Admins manage every account. Other office staff (the Customers page) only
+  // list, create and edit customer accounts: never a role, a sign-in email,
+  // or a removal.
+  return { actor, actorId, isAdmin: roleIn(actor.role, ACCOUNT_ADMIN_ROLES) };
 }
+
+const CUSTOMERS_ONLY = "Only admins can manage staff accounts, roles, sign-in emails and removals.";
 
 export async function GET(request: Request) {
   const config = getSupabaseEnv();
@@ -147,11 +152,13 @@ export async function GET(request: Request) {
   const admin = createClient(config.supabaseUrl, config.serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const result = await admin
+  let query = admin
     .from("users")
     .select("id, full_name, email, phone, company, role, status, created_at, deleted_at")
     .is("deleted_at", null)
     .order("created_at", { ascending: false });
+  if (!verified.isAdmin) query = query.eq("role", ROLES.CUSTOMER);
+  const result = await query;
 
   if (result.error) return jsonError(result.error.message, 400);
   return NextResponse.json({ users: result.data ?? [] });
@@ -199,6 +206,10 @@ export async function POST(request: Request) {
     return jsonError("Only a super admin can create another super admin.", 403);
   }
 
+  if (!verified.isAdmin && role !== ROLES.CUSTOMER) {
+    return jsonError(CUSTOMERS_ONLY, 403);
+  }
+
   if (!userStatuses.has(profileStatus)) {
     return jsonError("Selected status is not valid.");
   }
@@ -206,6 +217,16 @@ export async function POST(request: Request) {
   const adminClient = createClient(config.supabaseUrl, config.serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+
+  if (!verified.isAdmin) {
+    // Creating or inviting an existing email would send that account a
+    // sign-in link and overwrite its profile and role. Admins only.
+    // Case-insensitive exact match: escape ilike's wildcards (_ is common in emails).
+    const pattern = email.replace(/[\\%_]/g, (c) => `\\${c}`);
+    const existing = await adminClient.from("users").select("id").ilike("email", pattern).limit(1);
+    if (existing.error) return jsonError(existing.error.message, 400);
+    if (existing.data?.length) return jsonError("An account with this email already exists. Ask an admin to update it.", 409);
+  }
 
   const appUrl = cleanAppUrl(request);
   const redirectTo = `${appUrl}/login`;
@@ -348,6 +369,17 @@ export async function PATCH(request: Request) {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
+  if (!verified.isAdmin) {
+    const target = await adminClient.from("users").select("role, email, deleted_at").eq("id", userId).maybeSingle();
+    if (target.error) return jsonError(target.error.message, 400);
+    if (!target.data || target.data.deleted_at || target.data.role !== ROLES.CUSTOMER || role !== ROLES.CUSTOMER) {
+      return jsonError(CUSTOMERS_ONLY, 403);
+    }
+    if (email !== undefined && email !== String(target.data.email || "").toLowerCase()) {
+      return jsonError("Only admins can change a customer's sign-in email.", 403);
+    }
+  }
+
   const updates: Record<string, unknown> = { role, status };
   if (email !== undefined) updates.email = email;
   if (fullName !== undefined) updates.full_name = fullName;
@@ -382,6 +414,7 @@ export async function DELETE(request: Request) {
 
   const verified = await verifyAdmin(request, config.supabaseUrl, config.publishableKey);
   if (verified.error) return verified.error;
+  if (!verified.isAdmin) return jsonError(CUSTOMERS_ONLY, 403);
 
   const body = await request.json().catch(() => null) as {
     user_id?: string;
