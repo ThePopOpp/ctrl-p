@@ -74,7 +74,8 @@ export function PrintLocationsStep({
 }) {
   const [bigOpen, setBigOpen] = useState(false);
 
-  const fullZones = [...zones, ...(preview ? [preview] : [])].filter((z) => z.full);
+  // One note per side (the chosen full print and its hover preview are the same spot).
+  const fullZones = [...zones, ...(preview ? [preview] : [])].filter((z, i, all) => z.full && all.findIndex((y) => y.full && y.view === z.view) === i);
   const hoverHandlers = (key: string, disabled = false) => disabled ? {} : {
     onMouseEnter: () => onHover(key), onMouseLeave: () => onHover(null),
     onFocus: () => onHover(key), onBlur: () => onHover(null),
@@ -93,7 +94,6 @@ export function PrintLocationsStep({
     <span className="min-w-0 flex-1">
       <span className="block text-sm font-semibold leading-tight">{title}</span>
       {o.area && <span className="block text-xs text-muted-foreground">{zoneSizeText(o.area)}</span>}
-      {o.area && printZone(o)?.full && <span className="block text-[11px] text-muted-foreground">Edge to edge · trimmed at the seams</span>}
       {reason && <span className="mt-0.5 block text-[11px] font-medium text-amber-700 dark:text-amber-400">{reason}</span>}
     </span>
   );

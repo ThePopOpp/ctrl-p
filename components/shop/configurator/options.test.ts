@@ -443,7 +443,7 @@ describe("print zones and full prints", () => {
     expect(zoneOptionName("Oversize (up to 14\" × 16\")")).toBe("Oversize");
     expect(zoneOptionName("Full color, up to 3.5\" × 3.5\"")).toBe("Full color");
     expect(zoneOptionName("Bottom of the shirt, 1 color (up to 12\" × 4\")")).toBe("Bottom of the shirt, 1 color");
-    expect(zoneOptionName("Full front (edge to edge)")).toBe("Full front (edge to edge)");
+    expect(zoneOptionName("Full front (edge to edge)")).toBe("Full front");
   });
 
   it("places zones on the tee photo at their true size", () => {

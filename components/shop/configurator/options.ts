@@ -242,7 +242,7 @@ export const zoneSizeText = (a: Pick<PrintArea, "w" | "h">) => `Up to ${inch(a.w
 
 /** An option label without its size ("Oversize (up to 14" × 16")" → "Oversize"; "Full color, up to 3.5" × 3.5"" → "Full color"). */
 export function zoneOptionName(label: string): string {
-  const out = label.replace(/\s*\(up to[^)]*\)/i, "").replace(/,?\s*\bup to\b.*$/i, "").trim();
+  const out = label.replace(/\s*\((?:up to[^)]*|edge to edge)\)/i, "").replace(/,?\s*\bup to\b.*$/i, "").trim();
   return out || label;
 }
 
