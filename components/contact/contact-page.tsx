@@ -203,7 +203,7 @@ export function ContactPage({ contact }: { contact: ContactInfo }) {
         </div>
 
         {/* Sidebar */}
-        <aside className="space-y-4 lg:pt-[92px]">
+        <aside className="space-y-4 lg:sticky lg:top-20 lg:mt-[92px] lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain lg:pb-1 lg:[scrollbar-width:thin]">
           <div className="rounded-2xl border border-zinc-200 p-6 dark:border-zinc-800">
             <h3 className="text-[17px] font-semibold">Reach us</h3>
             <ul className="mt-4 space-y-4 text-[14.5px]">
