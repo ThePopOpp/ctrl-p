@@ -322,4 +322,6 @@ export type AdminDashboardData = {
   users: AdminUser[];
   activityLogs: ActivityLog[];
   products: Product[];
+  /** Settings -> Organization time zone: what "today" means on the dashboard. */
+  timeZone?: string;
 };

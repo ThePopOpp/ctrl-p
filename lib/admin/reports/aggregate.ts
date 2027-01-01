@@ -41,7 +41,7 @@ export type ReportInput = {
   coupons?: ReportCoupon[];
 };
 
-export type ReportWindow = { since: string; until: string; bucket: Bucket };
+export type ReportWindow = { since: string; until: string; bucket: Bucket; /** IANA zone days are counted in (default Phoenix). */ timeZone?: string };
 
 /** Orders that count as sales: not drafts, quotes or cancelled. */
 const NOT_BOOKED = new Set(["draft", "quote_requested", "cancelled"]);
@@ -60,7 +60,7 @@ export const human = (value: string | null | undefined) =>
 /** Rows created within [since, until] in shop-local days. */
 function inWindow<T extends { created_at?: string | null }>(rows: T[] | undefined, window: ReportWindow) {
   return (rows ?? []).filter((row) => {
-    const day = localDay(row.created_at ?? null);
+    const day = localDay(row.created_at ?? null, window.timeZone);
     return !!day && day >= window.since && day <= window.until;
   });
 }
@@ -83,7 +83,7 @@ export function runReport(kind: ReportKind, input: ReportInput, window: ReportWi
     case "sales_by_period": {
       const rows = new Map(periodsBetween(window.since, window.until, window.bucket).map((period) => [period, { period, orders: 0, revenue: 0, discounts: 0, shipping: 0, tax: 0 }]));
       for (const order of booked) {
-        const period = periodOf(localDay(order.created_at)!, window.bucket);
+        const period = periodOf(localDay(order.created_at, window.timeZone)!, window.bucket);
         const row = rows.get(period);
         if (!row) continue;
         row.orders += 1;
@@ -139,7 +139,7 @@ export function runReport(kind: ReportKind, input: ReportInput, window: ReportWi
         const group = groups.get(key) ?? { customer: customerLabel(order, customers), email, orders: 0, revenue: 0, last: "" };
         group.orders += 1;
         group.revenue += num(order.total);
-        const day = localDay(order.created_at) ?? "";
+        const day = localDay(order.created_at, window.timeZone) ?? "";
         if (day > group.last) group.last = day;
         groups.set(key, group);
       }
@@ -153,7 +153,7 @@ export function runReport(kind: ReportKind, input: ReportInput, window: ReportWi
       const ordered = new Set((input.orders ?? []).filter(isBooked).map((order) => order.user_id).filter(Boolean) as string[]);
       const rows = new Map(periodsBetween(window.since, window.until, window.bucket).map((period) => [period, { period, signups: 0, ordered: 0 }]));
       for (const customer of signups) {
-        const row = rows.get(periodOf(localDay(customer.created_at)!, window.bucket));
+        const row = rows.get(periodOf(localDay(customer.created_at, window.timeZone)!, window.bucket));
         if (!row) continue;
         row.signups += 1;
         if (ordered.has(customer.id)) row.ordered += 1;
@@ -187,7 +187,7 @@ export function runReport(kind: ReportKind, input: ReportInput, window: ReportWi
           return {
             order: order.order_number || order.id.slice(0, 8),
             customer: customerLabel(order, customers),
-            placed: localDay(order.created_at),
+            placed: localDay(order.created_at, window.timeZone),
             payment_status: human(order.payment_status),
             total: round2(total),
             paid: round2(paid),

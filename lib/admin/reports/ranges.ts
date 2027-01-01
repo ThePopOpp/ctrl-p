@@ -1,7 +1,19 @@
-// Date ranges for Reports, counted in the shop's time zone (Phoenix, no DST).
-// Dates are "YYYY-MM-DD"; `until` is inclusive.
+// Date ranges for Reports and the dashboard, counted in the organization's
+// time zone (Settings -> Organization; Phoenix by default). Dates are
+// "YYYY-MM-DD"; `until` is inclusive. Zones with daylight saving are handled.
 
 export const SHOP_TIME_ZONE = "America/Phoenix";
+
+/** The zone if Intl knows it, otherwise the shop default. */
+export function safeTimeZone(timeZone: string | null | undefined): string {
+  if (!timeZone) return SHOP_TIME_ZONE;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return timeZone;
+  } catch {
+    return SHOP_TIME_ZONE;
+  }
+}
 
 export const RANGES = [
   { id: "7d", label: "7 days" },
@@ -48,20 +60,44 @@ export function rangeDates(range: RangeId, today: string, custom?: { since?: str
   return { since, until, bucket: bucketFor(since, until) };
 }
 
-/** Shop-local calendar day of a timestamp. */
+/** Shop-local calendar day of a timestamp. A bare "YYYY-MM-DD" is already a day. */
 export function localDay(iso: string | null | undefined, timeZone = SHOP_TIME_ZONE): string | null {
   if (!iso) return null;
+  if (DAY.test(iso)) return iso;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
   return todayIn(timeZone, date);
 }
 
-/**
- * UTC instants bounding [since, until] in the shop's zone, for database
- * filters. Phoenix is UTC-7 all year, so local midnight is 07:00Z.
- */
-export function rangeInstants(since: string, until: string) {
-  return { from: `${since}T07:00:00.000Z`, to: `${shiftDay(until, 1)}T07:00:00.000Z` };
+/** Minutes the zone is ahead of UTC at this instant (Phoenix: -420). */
+export function zoneOffsetMinutes(timeZone: string, at: number): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date(at));
+  const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute"), get("second"));
+  return Math.round((asUtc - Math.floor(at / 1000) * 1000) / 60_000);
+}
+
+/** The UTC instant of local midnight at the start of `day` in the zone. */
+export function zoneMidnight(day: string, timeZone = SHOP_TIME_ZONE): string {
+  const guess = Date.parse(`${day}T00:00:00Z`);
+  let at = guess - zoneOffsetMinutes(timeZone, guess) * 60_000;
+  // Once more with the offset at the answer itself, for days that change offset.
+  at = guess - zoneOffsetMinutes(timeZone, at) * 60_000;
+  return new Date(at).toISOString();
+}
+
+/** UTC instants bounding [since, until] in the zone, for database filters. */
+export function rangeInstants(since: string, until: string, timeZone = SHOP_TIME_ZONE) {
+  return { from: zoneMidnight(since, timeZone), to: zoneMidnight(shiftDay(until, 1), timeZone) };
 }
 
 export function periodOf(day: string, bucket: Bucket) {

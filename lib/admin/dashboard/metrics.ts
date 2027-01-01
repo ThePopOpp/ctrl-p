@@ -1,3 +1,4 @@
+import { localDay as zoneDay, safeTimeZone, shiftDay, todayIn } from "@/lib/admin/reports/ranges";
 import type { AdminDashboardData, Order, ProductionJob } from "@/lib/admin/types";
 
 // Everything the dashboard's cards show, worked out once from the data the
@@ -32,20 +33,24 @@ export type DashboardMetrics = {
   revenueByDay: DayTotal[];
   due: DueItem[];
   dueThisWeek: number;
+  /** The IANA zone the day figures above were counted in. */
+  timeZone: string;
 };
 
-const dayKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-export const localDay = (iso: string | null | undefined) => {
-  if (!iso) return null;
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? null : dayKey(date);
-};
+/** "YYYY-MM-DD" for a calendar date's parts (no time zone involved). */
+export const dayKey = (year: number, monthIndex: number, day: number) => `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+/**
+ * The calendar day of a timestamp in the organization's time zone
+ * (Settings -> Organization; Phoenix by default). A bare date is returned as is.
+ */
+export const localDay = (iso: string | null | undefined, timeZone?: string) => zoneDay(iso, safeTimeZone(timeZone));
 
 export const PRODUCTION_ORDER = [
   "new", "file_check", "design_needed", "proof_pending", "proof_approved", "print_ready", "printing", "finishing", "install_scheduled", "ready", "completed", "on_hold",
 ];
 
-export function computeMetrics(data: AdminDashboardData | null, now = new Date()): DashboardMetrics {
+export function computeMetrics(data: AdminDashboardData | null, now = new Date(), timeZone = safeTimeZone(data?.timeZone)): DashboardMetrics {
   const orders = data?.orders ?? [];
   const jobs = data?.productionJobs ?? [];
   const payments = data?.payments ?? [];
@@ -83,13 +88,11 @@ export function computeMetrics(data: AdminDashboardData | null, now = new Date()
   };
   const jobsByStatus = [...statusCounts.entries()].map(([status, count]) => ({ status, count })).sort((a, b) => rank(a.status) - rank(b.status));
 
+  const todayKey = todayIn(timeZone, now);
   const revenueByDay: DayTotal[] = [];
-  for (let i = 6; i >= 0; i--) {
-    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    revenueByDay.push({ day: dayKey(date), total: 0 });
-  }
+  for (let i = 6; i >= 0; i--) revenueByDay.push({ day: shiftDay(todayKey, -i), total: 0 });
   for (const p of paid) {
-    const key = localDay(p.received_at ?? p.created_at);
+    const key = localDay(p.received_at ?? p.created_at, timeZone);
     const slot = revenueByDay.find((d) => d.day === key);
     if (slot) slot.total += num(p.amount);
   }
@@ -107,11 +110,11 @@ export function computeMetrics(data: AdminDashboardData | null, now = new Date()
     })),
   ].sort((a, b) => Date.parse(a.due) - Date.parse(b.due));
 
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const weekOut = today + 8 * 86_400_000;
+  // Today through the next 7 days, in the organization's time zone.
+  const weekOut = shiftDay(todayKey, 7);
   const dueThisWeek = due.filter((d) => {
-    const t = Date.parse(d.due);
-    return t >= today && t < weekOut;
+    const day = localDay(d.due, timeZone);
+    return !!day && day >= todayKey && day <= weekOut;
   }).length;
 
   return {
@@ -135,6 +138,7 @@ export function computeMetrics(data: AdminDashboardData | null, now = new Date()
     revenueByDay,
     due,
     dueThisWeek,
+    timeZone,
   };
 }
 

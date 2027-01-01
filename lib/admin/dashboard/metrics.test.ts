@@ -76,3 +76,25 @@ describe("ordersCsv", () => {
     expect(csv[1].startsWith('1001,"Acme, Inc",a@x.io,file_review,unpaid,file_check,100,')).toBe(true);
   });
 });
+
+describe("computeMetrics in the organization's time zone", () => {
+  // 02:00 UTC on Jan 2 is still Jan 1 in Phoenix, already Jan 2 in London.
+  const at = new Date("2027-01-02T02:00:00Z");
+  const paidAt = (isoAt: string) => ({ ...data, payments: [{ id: "p", order_id: "o2", amount: 10, status: "paid", received_at: isoAt, created_at: isoAt }] }) as unknown as AdminDashboardData;
+
+  it("ends the revenue week on the zone's today", () => {
+    expect(computeMetrics(paidAt("2027-01-02T01:00:00Z"), at, "America/Phoenix").revenueByDay.at(-1)).toEqual({ day: "2027-01-01", total: 10 });
+    expect(computeMetrics(paidAt("2027-01-02T01:00:00Z"), at, "Europe/London").revenueByDay.at(-1)).toEqual({ day: "2027-01-02", total: 10 });
+  });
+
+  it("uses data.timeZone by default and reports the zone it used", () => {
+    expect(computeMetrics({ ...data, timeZone: "Europe/London" }, at).timeZone).toBe("Europe/London");
+    expect(computeMetrics({ ...data, timeZone: "Nope/Nowhere" }, at).timeZone).toBe("America/Phoenix");
+  });
+
+  it("counts due dates from the zone's today, including bare dates", () => {
+    const withDue = { ...data, orders: [{ ...data.orders[0], due_at: "2027-01-01" }], productionJobs: [] } as unknown as AdminDashboardData;
+    expect(computeMetrics(withDue, at, "America/Phoenix").dueThisWeek).toBe(1);
+    expect(computeMetrics(withDue, at, "Europe/London").dueThisWeek).toBe(0);
+  });
+});

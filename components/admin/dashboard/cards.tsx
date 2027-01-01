@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CARDS } from "@/lib/admin/dashboard/cards";
 import type { Card } from "@/lib/admin/dashboard/layout";
-import { localDay, num, type DashboardMetrics } from "@/lib/admin/dashboard/metrics";
+import { dayKey, localDay, num, type DashboardMetrics } from "@/lib/admin/dashboard/metrics";
 import { readNote, writeNote } from "@/lib/admin/dashboard/storage";
 import type { AdminCardType } from "@/lib/admin/dashboard/templates";
 import type { AdminDashboardData, Order } from "@/lib/admin/types";
@@ -354,25 +354,28 @@ function ProductionChart({ m }: { m: DashboardMetrics }) {
 }
 
 function ScheduleCalendar({ ctx }: { ctx: CardContext }) {
+  const zone = ctx.m.timeZone;
+  const todayKey = localDay(new Date().toISOString(), zone);
+  // Open on the current month in the organization's time zone.
   const [month, setMonth] = useState(() => {
+    const [year, m] = (todayKey ?? "").split("-").map(Number);
     const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), 1);
+    return year && m ? new Date(year, m - 1, 1) : new Date(now.getFullYear(), now.getMonth(), 1);
   });
-  const todayKey = localDay(new Date().toISOString());
   const [picked, setPicked] = useState<string | null>(todayKey);
   const byDay = useMemo(() => {
     const map = new Map<string, typeof ctx.m.due>();
     for (const item of ctx.m.due) {
-      const key = localDay(item.due);
+      const key = localDay(item.due, zone);
       if (!key) continue;
       map.set(key, [...(map.get(key) ?? []), item]);
     }
     return map;
-  }, [ctx.m.due]);
+  }, [ctx.m.due, zone]);
   const first = month.getDay();
   const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const cells: (number | null)[] = [...Array(first).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
-  const keyOf = (d: number) => localDay(new Date(month.getFullYear(), month.getMonth(), d, 12).toISOString())!;
+  const keyOf = (d: number) => dayKey(month.getFullYear(), month.getMonth(), d);
   const pickedItems = picked ? byDay.get(picked) ?? [] : [];
   const shift = (delta: number) => setMonth((m) => new Date(m.getFullYear(), m.getMonth() + delta, 1));
   return (

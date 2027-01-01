@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { runReport, reportSources, type ReportInput } from "@/lib/admin/reports/aggregate";
 import { csvCell, formatCell, reportToCsv, reportTotals } from "@/lib/admin/reports/csv";
 import { REPORTS, reportDef } from "@/lib/admin/reports/definitions";
-import { bucketFor, localDay, periodsBetween, rangeDates, rangeInstants } from "@/lib/admin/reports/ranges";
+import { bucketFor, localDay, periodsBetween, rangeDates, rangeInstants, safeTimeZone, todayIn, zoneMidnight } from "@/lib/admin/reports/ranges";
 
 const window = { since: "2026-12-01", until: "2026-12-03", bucket: "day" as const };
 
@@ -59,6 +59,37 @@ describe("ranges", () => {
     expect(periodsBetween("2026-12-30", "2027-01-01", "day")).toEqual(["2026-12-30", "2026-12-31", "2027-01-01"]);
     expect(localDay("2026-12-02T03:00:00Z")).toBe("2026-12-01");
     expect(rangeInstants("2026-12-01", "2026-12-03")).toEqual({ from: "2026-12-01T07:00:00.000Z", to: "2026-12-04T07:00:00.000Z" });
+  });
+});
+
+describe("organization time zone", () => {
+  it("finds local midnight in zones with and without daylight saving", () => {
+    expect(zoneMidnight("2026-07-01", "America/Phoenix")).toBe("2026-07-01T07:00:00.000Z");
+    expect(zoneMidnight("2026-01-15", "America/New_York")).toBe("2026-01-15T05:00:00.000Z");
+    expect(zoneMidnight("2026-07-01", "America/New_York")).toBe("2026-07-01T04:00:00.000Z");
+    // The day clocks spring forward (2026-03-08 in the US) still starts at midnight EST.
+    expect(zoneMidnight("2026-03-08", "America/New_York")).toBe("2026-03-08T05:00:00.000Z");
+    expect(zoneMidnight("2026-03-09", "America/New_York")).toBe("2026-03-09T04:00:00.000Z");
+    expect(zoneMidnight("2026-07-01", "Europe/London")).toBe("2026-06-30T23:00:00.000Z");
+    expect(zoneMidnight("2026-07-01", "Asia/Kolkata")).toBe("2026-06-30T18:30:00.000Z");
+    expect(zoneMidnight("2026-07-01", "UTC")).toBe("2026-07-01T00:00:00.000Z");
+  });
+
+  it("bounds a range in the given zone", () => {
+    expect(rangeInstants("2026-07-01", "2026-07-02", "America/New_York")).toEqual({ from: "2026-07-01T04:00:00.000Z", to: "2026-07-03T04:00:00.000Z" });
+  });
+
+  it("counts days and today in the zone", () => {
+    expect(localDay("2026-07-01T03:30:00Z", "America/New_York")).toBe("2026-06-30");
+    expect(localDay("2026-07-01T03:30:00Z", "Europe/London")).toBe("2026-07-01");
+    expect(localDay("2026-07-04")).toBe("2026-07-04");
+    expect(todayIn("Pacific/Auckland", new Date("2026-07-01T13:00:00Z"))).toBe("2026-07-02");
+  });
+
+  it("falls back to Phoenix for unknown zones", () => {
+    expect(safeTimeZone("Mars/Olympus")).toBe("America/Phoenix");
+    expect(safeTimeZone("")).toBe("America/Phoenix");
+    expect(safeTimeZone("Europe/Paris")).toBe("Europe/Paris");
   });
 });
 

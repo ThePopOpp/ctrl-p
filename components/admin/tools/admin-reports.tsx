@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 // or shared with staff).
 
 type Selection = { kind: string; range: RangeId; since: string; until: string };
-type RunResult = { report: ReportDef; rows: ReportRow[]; since: string; until: string; bucket: string };
+type RunResult = { report: ReportDef; rows: ReportRow[]; since: string; until: string; bucket: string; timeZone?: string };
 
 function initialSelection(): Selection {
   const params = typeof window === "undefined" ? new URLSearchParams() : new URLSearchParams(window.location.search);
@@ -195,7 +195,7 @@ function ReportsBody() {
 
           <div>
             <h2 className="text-base font-semibold">{def.title}</h2>
-            <p className="text-sm text-muted-foreground">{def.description}{result ? ` ${result.since} to ${result.until}.` : ""}</p>
+            <p className="text-sm text-muted-foreground">{def.description}{result ? ` ${result.since} to ${result.until}${result.timeZone ? ` (${result.timeZone.replace(/_/g, " ")} time)` : ""}.` : ""}</p>
           </div>
 
           {error ? (

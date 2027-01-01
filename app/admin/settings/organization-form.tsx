@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { SHOP_TIME_ZONE } from "@/lib/admin/reports/ranges";
 import {
   DEFAULT_ORG_SETTINGS,
   MAX_SALES_TAX_RATE,
@@ -272,7 +271,7 @@ export function OrganizationForm() {
             </select>
             <Helper error={errors.time_zone}>
               What &quot;today&quot; means on the dashboard, analytics and reports.
-              {draft.time_zone !== SHOP_TIME_ZONE && <span className="text-amber-700 dark:text-amber-300"> Reports still count days in {SHOP_TIME_ZONE} until they&apos;re switched over.</span>}
+              
             </Helper>
           </div>
         </div>

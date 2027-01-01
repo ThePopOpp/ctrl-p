@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { runReport, reportSources, type ReportInput, type ReportOrder } from "@/lib/admin/reports/aggregate";
 import { REPORTS, reportDef } from "@/lib/admin/reports/definitions";
-import { isRange, rangeDates, rangeInstants, todayIn } from "@/lib/admin/reports/ranges";
+import { isRange, rangeDates, rangeInstants, safeTimeZone, todayIn } from "@/lib/admin/reports/ranges";
+import { loadOrgSettings } from "@/lib/org/settings";
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
 import { FINANCE_ROLES } from "@/lib/rbac/roles";
 
@@ -107,13 +108,15 @@ export async function GET(request: Request) {
   const def = reportDef(url.searchParams.get("kind")) ?? REPORTS[0];
   const rangeParam = url.searchParams.get("range");
   const range = isRange(rangeParam) ? rangeParam : "90d";
-  const { since, until, bucket } = rangeDates(range, todayIn(), { since: url.searchParams.get("since"), until: url.searchParams.get("until") });
-  const { from, to } = rangeInstants(since, until);
+  // Days are counted in the organization's time zone (Settings -> Organization).
+  const timeZone = safeTimeZone((await loadOrgSettings({ db: verified.adminClient })).time_zone);
+  const { since, until, bucket } = rangeDates(range, todayIn(timeZone), { since: url.searchParams.get("since"), until: url.searchParams.get("until") });
+  const { from, to } = rangeInstants(since, until, timeZone);
 
   try {
     const input = await loadInput(verified.adminClient, reportSources(def.kind), from, to);
-    const rows = runReport(def.kind, input, { since, until, bucket });
-    return NextResponse.json({ report: def, rows, since, until, bucket, range });
+    const rows = runReport(def.kind, input, { since, until, bucket, timeZone });
+    return NextResponse.json({ report: def, rows, since, until, bucket, range, timeZone });
   } catch (error) {
     return jsonError(error instanceof Error ? error.message : "Couldn't run that report.", 500);
   }

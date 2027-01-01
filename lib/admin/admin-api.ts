@@ -64,6 +64,10 @@ export async function loadAdminDashboardData(): Promise<AdminDashboardData> {
   if (!db) return mockAdminData;
 
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  // Staff can read organization_settings (RLS); the default is used if not.
+  const timeZoneQuery = Promise.resolve(db.from("organization_settings").select("time_zone").eq("id", 1).maybeSingle())
+    .then(({ data }) => (data as { time_zone?: string } | null)?.time_zone ?? undefined)
+    .catch(() => undefined);
   const [staffOnly, orderItems, productionJobs, artworkFiles, proofs, designDrafts, shipments, payments, messages, users, activityLogs] = await Promise.all([
     loadStaffOnlyDashboardRows(db),
     db
@@ -145,6 +149,7 @@ export async function loadAdminDashboardData(): Promise<AdminDashboardData> {
     users: users.data ?? [],
     activityLogs: activityLogs.data ?? [],
     products: products.data ?? [],
+    timeZone: await timeZoneQuery,
   } as AdminDashboardData;
 }
 
