@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { jsonError } from "@/lib/admin/server-auth";
 import { AI_MODES, aiPrompt, buildOpportunityBrief, isAiMode } from "@/lib/pipeline/ai-brief";
+import { fillOrgPlaceholders } from "@/lib/org/settings";
 import { draftWithAi, fetchCallOutcome, sendEmailMessage, sendSmsMessage } from "@/lib/pipeline/comm-server";
 import {
   cleanText,
@@ -99,10 +100,12 @@ async function outboundMessage(ctx: PipelineContext, opportunity: Opportunity, r
 }
 
 async function sendText(ctx: PipelineContext, opportunity: Opportunity, body: ActionBody) {
-  const text = cleanText(body.body, 1600);
+  const draft = cleanText(body.body, 1600);
   const to = cleanText(body.to, 40);
   if (!to) return jsonError("Enter the mobile number to text.");
-  if (!text) return jsonError("Write a message.");
+  if (!draft) return jsonError("Write a message.");
+  // {{org_name}}, {{org_phone}} etc. from Settings -> Organization.
+  const text = await fillOrgPlaceholders(draft);
 
   const result = await sendSmsMessage({ to, from: body.from, body: text });
   if (!result.ok) {
@@ -127,11 +130,14 @@ async function sendText(ctx: PipelineContext, opportunity: Opportunity, body: Ac
 
 async function sendEmail(ctx: PipelineContext, opportunity: Opportunity, body: ActionBody) {
   const to = (cleanText(body.to, 320) ?? "").toLowerCase();
-  const subject = cleanText(body.subject, 300);
-  const text = cleanText(body.body, 20000);
+  const subjectDraft = cleanText(body.subject, 300);
+  const draft = cleanText(body.body, 20000);
   if (!EMAIL_RE.test(to)) return jsonError("Enter a valid email address.");
-  if (!subject) return jsonError("Add a subject.");
-  if (!text) return jsonError("Write a message.");
+  if (!subjectDraft) return jsonError("Add a subject.");
+  if (!draft) return jsonError("Write a message.");
+  // {{org_name}}, {{org_address}} etc. from Settings -> Organization.
+  const subject = await fillOrgPlaceholders(subjectDraft, { mode: "inline" });
+  const text = await fillOrgPlaceholders(draft);
 
   const result = await sendEmailMessage({ to, subject, body: text });
   if (!result.ok) {

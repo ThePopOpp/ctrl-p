@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { getCurrentAdminProfile, loadAdminDashboardData } from "@/lib/admin/admin-api";
 import type { AdminDashboardData } from "@/lib/admin/types";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -31,11 +31,13 @@ async function loadMessagingConfig(): Promise<MessagingConfig | null> {
 
 
 /**
- * Settings -> Organization: account and workflow counts, integration
- * readiness and recent audit activity. Rendered inside the tabbed settings
+ * Settings -> Organization: the organization form (name, contact, address,
+ * time zone, brand; app/admin/settings/organization-form.tsx, passed in as
+ * `form`), with integration readiness and recent audit activity beside it on
+ * wide screens and account and workflow counts above. Rendered inside the tabbed settings
  * page (app/admin/settings), which supplies the admin shell.
  */
-export function OrganizationSettings() {
+export function OrganizationSettings({ form }: { form?: ReactNode } = {}) {
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
   const [data, setData] = useState<AdminDashboardData | null>(null);
   const [config, setConfig] = useState<MessagingConfig | null>(null);
@@ -68,7 +70,10 @@ export function OrganizationSettings() {
   return (
     <>
       <StatCards pageKey="settings" gridClassName="md:grid-cols-2 xl:grid-cols-5" items={[{ label: "Users", value: String(users.length), hint: "Accounts governed" }, { label: "Internal", value: String(internalCount), hint: "Admin console roles" }, { label: "Orders", value: String(orders.length), hint: "Workflow records" }, { label: "Payments", value: String(payments.length), hint: "Billing records" }, { label: "Messages", value: String(messages.length), hint: "Notification context" }]} />
-      <section className="grid gap-4 xl:grid-cols-2"><Card><CardHeader className="pb-3"><CardTitle className="text-base">Integration readiness</CardTitle><CardDescription>Details and keys in the Integrations tab.</CardDescription></CardHeader><CardContent className="space-y-2"><ReadyRow title="Twilio SMS" detail={config?.twilio?.phoneNumber || "TWILIO_* env vars"} ready={Boolean(config?.twilio?.configured)} /><ReadyRow title="SMTP email" detail={`${config?.smtp?.host || "SMTP_HOST"}:${config?.smtp?.port || "465"}`} ready={Boolean(config?.smtp?.configured)} /><ReadyRow title="IMAP inbox" detail={`${config?.imap?.host || "IMAP_HOST"} / ${config?.imap?.mailbox || "INBOX"}`} ready={Boolean(config?.imap?.configured)} /><ReadyRow title="Square payments" detail="SQUARE_* env vars configured in Coolify" ready /><ReadyRow title="UPS / USPS" detail="UPS_* and USPS_* ready for live rate wiring" ready /></CardContent></Card><Card><CardHeader className="pb-3"><CardTitle className="text-base">Recent audit activity</CardTitle><CardDescription>The full record is in the Audit log tab.</CardDescription></CardHeader><CardContent className="space-y-2">{activity.slice(0, 8).map((item) => <div key={item.id} className="rounded-lg border bg-background/35 p-3"><div className="text-sm font-medium">{human(item.action)}</div><div className="text-xs text-muted-foreground">{human(item.entity_type)} - {new Date(item.created_at).toLocaleString()}</div></div>)}{!activity.length && <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">No recent audit activity loaded.</div>}</CardContent></Card></section>
+      <div className={form ? "grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]" : undefined}>
+      {form}
+      <section className={form ? "grid gap-4 md:grid-cols-2 xl:grid-cols-1" : "grid gap-4 xl:grid-cols-2"}><Card><CardHeader className="pb-3"><CardTitle className="text-base">Integration readiness</CardTitle><CardDescription>Details and keys in the Integrations tab.</CardDescription></CardHeader><CardContent className="space-y-2"><ReadyRow title="Twilio SMS" detail={config?.twilio?.phoneNumber || "TWILIO_* env vars"} ready={Boolean(config?.twilio?.configured)} /><ReadyRow title="SMTP email" detail={`${config?.smtp?.host || "SMTP_HOST"}:${config?.smtp?.port || "465"}`} ready={Boolean(config?.smtp?.configured)} /><ReadyRow title="IMAP inbox" detail={`${config?.imap?.host || "IMAP_HOST"} / ${config?.imap?.mailbox || "INBOX"}`} ready={Boolean(config?.imap?.configured)} /><ReadyRow title="Square payments" detail="SQUARE_* env vars configured in Coolify" ready /><ReadyRow title="UPS / USPS" detail="UPS_* and USPS_* ready for live rate wiring" ready /></CardContent></Card><Card><CardHeader className="pb-3"><CardTitle className="text-base">Recent audit activity</CardTitle><CardDescription>The full record is in the Audit log tab.</CardDescription></CardHeader><CardContent className="space-y-2">{activity.slice(0, 8).map((item) => <div key={item.id} className="rounded-lg border bg-background/35 p-3"><div className="text-sm font-medium">{human(item.action)}</div><div className="text-xs text-muted-foreground">{human(item.entity_type)} - {new Date(item.created_at).toLocaleString()}</div></div>)}{!activity.length && <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">No recent audit activity loaded.</div>}</CardContent></Card></section>
+      </div>
     </>
   );
 }

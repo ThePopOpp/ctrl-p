@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { AuditTab } from "./audit-tab";
 import { IntegrationsPanel } from "./integrations-panel";
+import { OrganizationForm } from "./organization-form";
 import { SecurityTab } from "./security-tab";
 import { isManagerRole, loadIntegrationsState, type IntegrationsState } from "./settings-api";
 import { TrackingTab } from "./tracking-tab";
@@ -84,7 +85,7 @@ function SettingsTabs({ role }: { role: string }) {
           <TabsTrigger value="security">Security</TabsTrigger>
           <TabsTrigger value="audit">Audit log</TabsTrigger>
         </TabsList>
-        <TabsContent value="organization"><OrganizationSettings /></TabsContent>
+        <TabsContent value="organization"><OrganizationSettings form={<OrganizationForm />} /></TabsContent>
         {manager && (
           <TabsContent value="integrations">
             {state ? <IntegrationsPanel state={state} readOnly={!manager} initialGroup={group} notice={notice} onChanged={() => void reload()} /> : pending}

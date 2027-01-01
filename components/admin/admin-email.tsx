@@ -65,6 +65,9 @@ const MERGE_TAGS = [
   "{{first_name}}", "{{last_name}}", "{{full_name}}", "{{email}}",
   "{{order_id}}", "{{order_total}}", "{{order_status}}", "{{business_name}}",
   "{{site_url}}", "{{unsubscribe_url}}",
+  // Settings -> Organization (lib/org/fields.ts ORG_PLACEHOLDER_TOKENS).
+  "{{org_name}}", "{{org_legal_name}}", "{{org_email}}", "{{org_support_email}}", "{{org_phone}}",
+  "{{org_address}}", "{{org_pickup_address}}", "{{org_website}}", "{{org_hours}}", "{{org_logo_url}}",
 ];
 
 const BLOCK_LIBRARY: { type: EmailBlockType; label: string; desc: string; icon: React.ElementType }[] = [
@@ -88,7 +91,7 @@ const BLOCK_DEFAULTS: Record<EmailBlockType, EmailBlockProps> = {
   columns: { col1: "<p>Column 1 content</p>", col2: "<p>Column 2 content</p>", bgColor: "#ffffff", padTop: 20, padBottom: 20, padSide: 40 },
   divider: { color: "#dddddd", padTop: 12, padBottom: 12, bgColor: "#ffffff" },
   spacer:  { height: 40, bgColor: "#ffffff" },
-  footer:  { companyName: "Ctrl+P", address: "123 Print Ave, Austin, TX 78701", preferencesUrl: "{{preferences_url}}", unsubscribeUrl: "{{unsubscribe_url}}", bgColor: "#f5f5f5", color: "#888888", padTop: 24, padBottom: 24, padSide: 40 },
+  footer:  { companyName: "{{org_name}}", address: "{{org_address}}", preferencesUrl: "{{preferences_url}}", unsubscribeUrl: "{{unsubscribe_url}}", bgColor: "#f5f5f5", color: "#888888", padTop: 24, padBottom: 24, padSide: 40 },
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -416,6 +419,7 @@ function BlockSettings({ block, onChange }: { block: EmailBlock; onChange: (prop
           {sectionTitle("Footer Content")}
           <Field label="Company Name" propKey="companyName" />
           <Field label="Address" propKey="address" />
+          <p className="text-[11px] leading-4 text-muted-foreground">{"{{org_name}}"} and {"{{org_address}}"} come from Settings → Organization. Marketing emails must show a postal address (CAN-SPAM).</p>
           <Field label="Preferences URL" propKey="preferencesUrl" />
           <Field label="Unsubscribe URL" propKey="unsubscribeUrl" />
           {sectionTitle("Style")}

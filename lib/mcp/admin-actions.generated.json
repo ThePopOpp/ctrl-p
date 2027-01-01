@@ -2921,6 +2921,32 @@
       "multipart": false
     },
     {
+      "path": "/api/admin/settings/organization",
+      "file": "app/api/admin/settings/organization/route.ts",
+      "domain": "settings",
+      "description": "Admin -> Settings -> Organization. GET: the saved settings (or the defaults), whether the table exists yet, and whether the caller may edit. Any admin console role. PUT { settings: {...} }: validate and save. Owners and admins only.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "PUT": {
+          "risk": "write",
+          "reason": "changes data"
+        }
+      },
+      "body_fields": [
+        "settings"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
       "path": "/api/admin/shipping",
       "file": "app/api/admin/shipping/route.ts",
       "domain": "shipping",

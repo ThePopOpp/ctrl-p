@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { jsonError, serverEnv, verifyAdminRequest } from "@/lib/admin/server-auth";
 import { isEmailConfigured, sendEmail as sendMail } from "@/lib/email/mailer";
+import { fillOrgPlaceholders } from "@/lib/org/settings";
 
 type SendChannel = "email" | "sms" | "email_sms" | "dashboard" | "internal";
 type SendMode = "single" | "bulk";
@@ -164,8 +165,9 @@ export async function POST(request: Request) {
 
   const channel = payload.channel || "email";
   const mode = payload.mode || "single";
-  const body = String(payload.body || "").trim();
-  const subject = String(payload.subject || "").trim();
+  // {{org_name}}, {{org_address}} etc. from Settings -> Organization.
+  const body = (await fillOrgPlaceholders(String(payload.body || ""))).trim();
+  const subject = (await fillOrgPlaceholders(String(payload.subject || ""), { mode: "inline" })).trim();
 
   if (!VALID_CHANNELS.has(channel)) return jsonError("Unsupported message channel.");
   if (!VALID_MODES.has(mode)) return jsonError("Unsupported send mode.");

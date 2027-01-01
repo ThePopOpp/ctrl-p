@@ -189,6 +189,14 @@ describe("money routes use FINANCE_ROLES", () => {
     expect(read("lib/integrations/server.ts")).toMatch(/INTEGRATION_MANAGER_ROLES: readonly string\[\] = ACCOUNT_ADMIN_ROLES/);
   });
 
+  it("organization settings: any console role reads, only owners and admins write", () => {
+    const file = "app/api/admin/settings/organization/route.ts";
+    const checks = roleChecks(file);
+    expect(checks.filter((c) => c.method === "GET").map((c) => c.roles)).toEqual(["ADMIN_CONSOLE_ROLES"]);
+    expect(checks.filter((c) => c.method === "PUT").map((c) => c.roles)).toEqual(["ACCOUNT_ADMIN_ROLES"]);
+    expect(checks.every((c) => c.method === "GET" || c.roles === "ACCOUNT_ADMIN_ROLES")).toBe(true);
+  });
+
   it("no admin route hands money or customers to installers by default", () => {
     expect(read("lib/admin/server-auth.ts")).toMatch(/allowedRoles: readonly string\[\] = OFFICE_STAFF_ROLES/);
     expect(read("lib/mcp/auth.ts")).toMatch(/new Set<string>\(OFFICE_STAFF_ROLES\)/);
