@@ -26,6 +26,8 @@ export type ContactField = {
   /** Takes the full row on desktop. */
   wide?: boolean;
   max?: number;
+  /** Small print under the field. */
+  hint?: string;
 };
 
 export type ContactFormSpec = {
@@ -48,7 +50,7 @@ const NAME_FIELDS: ContactField[] = [
   { key: "first_name", label: "First name", kind: "text", required: true, max: 80 },
   { key: "last_name", label: "Last name", kind: "text", required: true, max: 80 },
   { key: "email", label: "Email", kind: "email", required: true, max: 320 },
-  { key: "phone", label: "Phone", kind: "tel", max: 40 },
+  { key: "phone", label: "Phone", kind: "tel", max: 40, hint: "We'll text you a quick confirmation. Msg & data rates may apply. Reply STOP to opt out." },
 ];
 
 /** Private storage bucket for files sent with the forms (service role only). */

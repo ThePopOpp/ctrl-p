@@ -450,7 +450,7 @@ function FieldRow({
       {f.required && <span className="ml-0.5 text-red-500" aria-hidden>*</span>}
     </label>
   );
-  const describedBy = error ? `${id}-err` : undefined;
+  const describedBy = [f.hint ? `${id}-hint` : "", error ? `${id}-err` : ""].filter(Boolean).join(" ") || undefined;
   const common = { id, "aria-invalid": Boolean(error) || undefined, "aria-describedby": describedBy, "aria-required": f.required || undefined };
   let control: React.ReactNode;
 
@@ -553,6 +553,7 @@ function FieldRow({
     <div className={cn(f.wide && "sm:col-span-2")}>
       {f.kind === "chips" ? <p className="mb-2 block text-[14px] font-medium">{f.label}{f.required && <span className="ml-0.5 text-red-500">*</span>}</p> : label}
       {control}
+      {f.hint && <p id={`${id}-hint`} className="mt-1.5 text-[12px] leading-snug text-zinc-500">{f.hint}</p>}
       {error && <p id={`${id}-err`} className="mt-1.5 text-[12.5px] text-red-600">{error}</p>}
     </div>
   );

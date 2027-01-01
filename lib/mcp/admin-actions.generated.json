@@ -499,6 +499,38 @@
       "multipart": false
     },
     {
+      "path": "/api/admin/contact-replies",
+      "file": "app/api/admin/contact-replies/route.ts",
+      "domain": "contact-replies",
+      "description": "Admin -> Settings -> Contact replies: the confirmation email each contact form sends, and the one text message. GET: saved wording (or the defaults), the org details the preview fills in, and whether email and texting are set up. Any admin console role. PUT { key, template }: validate and save one.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only"
+        },
+        "POST": {
+          "risk": "high",
+          "reason": "can email or text people"
+        },
+        "PUT": {
+          "risk": "high",
+          "reason": "can email or text people"
+        }
+      },
+      "body_fields": [
+        "action",
+        "key",
+        "template"
+      ],
+      "query_params": [],
+      "tables": [
+        "activity_logs",
+        "users"
+      ],
+      "multipart": false
+    },
+    {
       "path": "/api/admin/contact-submissions",
       "file": "app/api/admin/contact-submissions/route.ts",
       "domain": "communications",
@@ -537,6 +569,28 @@
           "risk": "read",
           "reason": "reads only",
           "note": "GET ?id=<submission id>: short-lived download links for the files sent with a contact form. The bucket is private; links last 10 minutes and download rather than open in the browser."
+        }
+      },
+      "body_fields": [],
+      "query_params": [
+        "id"
+      ],
+      "tables": [
+        "contact_submissions"
+      ],
+      "multipart": false
+    },
+    {
+      "path": "/api/admin/contact-submissions/replies",
+      "file": "app/api/admin/contact-submissions/replies/route.ts",
+      "domain": "communications",
+      "description": "GET ?id=<submission id>: the automatic replies for one contact submission. sent: what actually went out (contact_submissions.replies), including the email's HTML exactly as it was sent. current: what today's wording (Settings -> Contact replies) would send this person, for rows from before replies were recorded.",
+      "params": [],
+      "methods": {
+        "GET": {
+          "risk": "read",
+          "reason": "reads only",
+          "note": "GET ?id=<submission id>: the automatic replies for one contact submission. sent: what actually went out (contact_submissions.replies), including the email's HTML exactly as it was sent."
         }
       },
       "body_fields": [],

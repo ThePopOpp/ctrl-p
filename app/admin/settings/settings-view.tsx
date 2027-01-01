@@ -8,13 +8,14 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { AuditTab } from "./audit-tab";
+import { ContactRepliesTab } from "./contact-replies-tab";
 import { IntegrationsPanel } from "./integrations-panel";
 import { OrganizationForm } from "./organization-form";
 import { SecurityTab } from "./security-tab";
 import { isManagerRole, loadIntegrationsState, type IntegrationsState } from "./settings-api";
 import { TrackingTab } from "./tracking-tab";
 
-const TABS = ["organization", "integrations", "tracking", "security", "audit"] as const;
+const TABS = ["organization", "contact-replies", "integrations", "tracking", "security", "audit"] as const;
 type Tab = (typeof TABS)[number];
 const MANAGER_TABS = new Set<Tab>(["integrations", "tracking"]);
 
@@ -74,18 +75,20 @@ function SettingsTabs({ role }: { role: string }) {
     <>
       <div className="mb-5">
         <h1 className="text-[25px] font-semibold tracking-tight">Settings</h1>
-        <p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">Your organization, service integrations and keys, website tracking tags, staff security, and the record of admin actions.</p>
+        <p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">Your organization, contact page replies, service integrations and keys, website tracking tags, staff security, and the record of admin actions.</p>
       </div>
       {notice.calendar && <div className="mb-4 rounded-xl border p-3 text-sm">{notice.calendar}</div>}
       <Tabs value={tab} onValueChange={choose}>
         <TabsList className="mb-5 h-auto flex-wrap justify-start">
           <TabsTrigger value="organization">Organization</TabsTrigger>
+          <TabsTrigger value="contact-replies">Contact replies</TabsTrigger>
           {manager && <TabsTrigger value="integrations">Integrations</TabsTrigger>}
           {manager && <TabsTrigger value="tracking">Tracking tags</TabsTrigger>}
           <TabsTrigger value="security">Security</TabsTrigger>
           <TabsTrigger value="audit">Audit log</TabsTrigger>
         </TabsList>
         <TabsContent value="organization"><OrganizationSettings form={<OrganizationForm />} /></TabsContent>
+        <TabsContent value="contact-replies"><ContactRepliesTab /></TabsContent>
         {manager && (
           <TabsContent value="integrations">
             {state ? <IntegrationsPanel state={state} readOnly={!manager} initialGroup={group} notice={notice} onChanged={() => void reload()} /> : pending}

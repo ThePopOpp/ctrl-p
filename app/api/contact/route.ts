@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import {
@@ -13,6 +13,7 @@ import {
   validateContact,
   type ContactValues,
 } from "@/lib/contact/forms";
+import { sendContactReplies } from "@/lib/contact/autoreply-server";
 import { publicFormLimiter, rateLimitResponse } from "@/lib/security/public-rate-limit";
 
 function env(key: string) {
@@ -111,6 +112,17 @@ async function formSubmission(request: Request) {
   // Staff see it in Communications -> Messages -> Contact Page (and
   // Affiliates). No copy goes to the messages table: its channel enum has no
   // contact-form value, so the old form's copy there never saved either.
+
+  // The confirmation email (and a text when they gave a phone number) go out
+  // after the response, so the visitor doesn't wait on Resend or Twilio. The
+  // wording is edited in Admin -> Settings -> Contact replies.
+  after(async () => {
+    try {
+      await sendContactReplies(db, id, sub);
+    } catch (error) {
+      console.error("[contact] auto-reply failed:", error instanceof Error ? error.message : error);
+    }
+  });
 
   return NextResponse.json({ ok: true, thanks: CONTACT_FORMS[sub.form_type].thanks });
 }
