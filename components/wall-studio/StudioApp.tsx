@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+
 import { cn } from "@/lib/utils";
 import { BookingDialog } from "@/components/wall-studio/BookingDialog";
 import { DesignCard } from "@/components/wall-studio/DesignCard";
@@ -18,8 +20,17 @@ const CATS: Array<{ value: WsCategory | "all"; label: string }> = [
 ];
 
 export function StudioApp() {
-  const { products, selected, openVisualizer, openSizeDialog, setInstallOpen, setBookingOpen, cat, setCat } =
+  const { products, selected, openVisualizer, openLook, openSizeDialog, setInstallOpen, setBookingOpen, cat, setCat } =
     useWallStudio();
+
+  // Deep links: /studio?look=<id> opens a saved look, /studio?visualize=1 the editor.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const look = params.get("look");
+    if (look && /^[0-9a-f-]{36}$/i.test(look)) openLook(look);
+    else if (params.get("visualize") === "1") openVisualizer();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on load
+  }, []);
   const accent = selected?.accent_hex ?? "#2f6b4f";
   const list = products.filter((p) => cat === "all" || p.category === cat);
 

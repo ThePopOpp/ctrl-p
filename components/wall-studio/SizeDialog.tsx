@@ -5,31 +5,23 @@ import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useCart } from "@/lib/cart/cart-context";
-import { estimatedDims, quadArea } from "@/lib/wall-studio/geometry";
+import { wallCartLine } from "@/lib/wall-studio/cart";
 import { billedSqft, money, rawSqft } from "@/lib/wall-studio/pricing";
 import { useWallStudio } from "@/lib/wall-studio/store";
-import { tileSrc } from "@/lib/wall-studio/tiles";
 
 export function SizeDialog() {
-  const { sizeDialog, closeSizeDialog, corners, calibArea, dims, rules } = useWallStudio();
+  const { sizeDialog, closeSizeDialog, rules } = useWallStudio();
   const { addItem } = useCart();
   const [w, setW] = useState(10);
   const [h, setH] = useState(8);
 
   const product = sizeDialog?.product ?? null;
 
-  // Prefill from the visualizer's estimated wall size when opened from there.
+  // Prefill with a measured wall size when one is passed (the editor), else 10 × 8.
   useEffect(() => {
     if (!sizeDialog) return;
-    if (sizeDialog.fromViz) {
-      const d = estimatedDims(quadArea(corners), calibArea, dims);
-      setW(d.w);
-      setH(d.h);
-    } else {
-      setW(10);
-      setH(8);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setW(sizeDialog.dims?.w ?? 10);
+    setH(sizeDialog.dims?.h ?? 8);
   }, [sizeDialog]);
 
   if (!product) return null;
@@ -40,15 +32,7 @@ export function SizeDialog() {
 
   function confirm() {
     if (!product) return;
-    addItem({
-      product_id: product.id,
-      name: `${product.name} — ${w}′ × ${h}′`,
-      sku: `WS-${product.slug.toUpperCase()}`,
-      unit_price: Number(materials.toFixed(2)),
-      quantity: 1,
-      image: tileSrc(product) || null,
-      wallStudio: { kind: "wall_design", wsProductId: product.id, category: product.category, w, h, sqft: billed },
-    });
+    addItem(wallCartLine(product, w, h, rules));
     closeSizeDialog();
   }
 
