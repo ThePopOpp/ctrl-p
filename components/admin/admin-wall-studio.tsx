@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CalendarCheck, CalendarDays, CheckCircle2, CircleDot, Copy, DollarSign, Download, EyeOff, Hammer, Hourglass, LayoutTemplate, Pencil, Repeat, Save, XCircle } from "lucide-react";
 
 import { getCurrentAdminProfile } from "@/lib/admin/admin-api";
+import { FINANCE_ROLES, roleIn } from "@/lib/rbac/roles";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -95,7 +96,10 @@ function fromDisplay(kind: string, str: string): number {
   return n;
 }
 
-function DesignForm({ initial, onSave, onCancel }: { initial: Design; onSave: (d: Partial<Design>) => Promise<void>; onCancel: () => void }) {
+// Prices (per-sq-ft rates and pricing rules) are FINANCE_ROLES only; the API enforces it too.
+const PRICES_ONLY = "Only admins can change Wall Studio prices.";
+
+function DesignForm({ initial, onSave, onCancel, canEditPrice }: { initial: Design; onSave: (d: Partial<Design>) => Promise<void>; onCancel: () => void; canEditPrice: boolean }) {
   const [name, setName] = useState(initial.name);
   const [price, setPrice] = useState(String(initial.price_per_sqft));
   const [accent, setAccent] = useState(initial.accent_hex);
@@ -110,7 +114,7 @@ function DesignForm({ initial, onSave, onCancel }: { initial: Design; onSave: (d
     setSaving(true);
     setError("");
     try {
-      await onSave({ name: name.trim(), price_per_sqft: Number(price), accent_hex: accent, blend_mode: blend, repeat_pattern: repeat, active });
+      await onSave({ name: name.trim(), ...(canEditPrice ? { price_per_sqft: Number(price) } : {}), accent_hex: accent, blend_mode: blend, repeat_pattern: repeat, active });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save design.");
     } finally {
@@ -127,7 +131,7 @@ function DesignForm({ initial, onSave, onCancel }: { initial: Design; onSave: (d
       <div className="grid grid-cols-2 gap-3">
         <div>
           <div className="mb-1.5 text-xs font-medium text-muted-foreground">Price / sq ft ($)</div>
-          <Input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" />
+          <Input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" disabled={!canEditPrice} title={canEditPrice ? undefined : PRICES_ONLY} />
         </div>
         <div>
           <div className="mb-1.5 text-xs font-medium text-muted-foreground">Accent color</div>
@@ -217,6 +221,7 @@ function RequestBadge({ status }: { status: string }) {
 
 export function AdminWallStudio() {
   const [authState, setAuthState] = useState<"checking" | "allowed" | "denied">("checking");
+  const [isFinance, setIsFinance] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [designs, setDesigns] = useState<Design[]>([]);
@@ -241,6 +246,7 @@ export function AdminWallStudio() {
         setAuthState("denied");
         return;
       }
+      setIsFinance(roleIn(profile?.role, FINANCE_ROLES));
       setAuthState("allowed");
       load();
       loadRequests();
@@ -508,6 +514,7 @@ export function AdminWallStudio() {
     {
       label: "Price / sq ft",
       icon: DollarSign,
+      show: () => isFinance,
       input: {
         placeholder: "6.50",
         submit: "Set price",
@@ -719,6 +726,10 @@ export function AdminWallStudio() {
                 <WallStudioPriceCalculator
                   designs={designs}
                   onApply={async (rows, price) => {
+                    if (!isFinance) {
+                      setNotice(PRICES_ONLY);
+                      return { text: PRICES_ONLY, error: true };
+                    }
                     const ids = new Set(rows.map((r) => r.id));
                     const msg = await patchDesigns(designs.filter((d) => ids.has(d.id)), { price_per_sqft: price }, `Set ${money.format(price)}/sq ft on`);
                     setNotice(msg.text);
@@ -762,9 +773,12 @@ export function AdminWallStudio() {
                           ))}
                         </div>
                       </div>
-                      <Button onClick={saveRules} disabled={savingRules}>
-                        <Save className="h-4 w-4" />{savingRules ? "Saving…" : "Save pricing rules"}
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Button onClick={saveRules} disabled={savingRules || !isFinance}>
+                          <Save className="h-4 w-4" />{savingRules ? "Saving…" : "Save pricing rules"}
+                        </Button>
+                        {!isFinance && <span className="text-xs text-muted-foreground">{PRICES_ONLY}</span>}
+                      </div>
                     </CardContent>
                   </Card>
                 )
@@ -779,7 +793,7 @@ export function AdminWallStudio() {
               <SheetDescription>Update pricing and appearance. Installation labor rate is set by category in Installation pricing.</SheetDescription>
             </SheetHeader>
             <div className="mt-6">
-              {editing && <DesignForm initial={editing} onSave={saveDesign} onCancel={() => { setSheetOpen(false); setEditing(null); }} />}
+              {editing && <DesignForm initial={editing} canEditPrice={isFinance} onSave={saveDesign} onCancel={() => { setSheetOpen(false); setEditing(null); }} />}
             </div>
           </SheetContent>
         </Sheet>

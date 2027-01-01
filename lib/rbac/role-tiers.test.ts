@@ -170,6 +170,7 @@ describe("money routes use FINANCE_ROLES", () => {
       "app/api/admin/orders/route.ts",
       "app/api/cards/route.ts",
       "app/api/cards/[cardId]/route.ts",
+      "app/api/admin/wall-studio/route.ts",
     ]) {
       expect(read(file), file).toMatch(/roleIn\([^)]*, FINANCE_ROLES\)/);
     }

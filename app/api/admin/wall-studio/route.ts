@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 
 import { jsonError, verifyAdminRequest } from "@/lib/admin/server-auth";
+import { FINANCE_ROLES, roleIn } from "@/lib/rbac/roles";
+
+const PRICES_ONLY = "Only admins can change Wall Studio prices.";
 
 // GET: all Wall Studio designs + pricing rules (admin management view).
 export async function GET(request: Request) {
@@ -23,6 +26,8 @@ export async function GET(request: Request) {
 }
 
 // PATCH: update a design ({target:'product'}) or a pricing rule ({target:'rule'}).
+// Office staff may edit a design's name, look and active flag; prices
+// (per-sq-ft rates and pricing rules) are FINANCE_ROLES only.
 export async function PATCH(request: Request) {
   const verified = await verifyAdminRequest(request);
   if (verified.error) return verified.error;
@@ -45,7 +50,10 @@ export async function PATCH(request: Request) {
       }
     | null;
 
+  const finance = roleIn(verified.actor.role, FINANCE_ROLES);
+
   if (body?.target === "rule") {
+    if (!finance) return jsonError(PRICES_ONLY, 403);
     const key = String(body.key || "").trim();
     if (!key) return jsonError("Rule key is required.");
     if (body.value === undefined) return jsonError("Rule value is required.");
@@ -63,6 +71,7 @@ export async function PATCH(request: Request) {
   if (!body?.id) return jsonError("Design id is required.");
   const updates: Record<string, unknown> = {};
   if (typeof body.name === "string" && body.name.trim()) updates.name = body.name.trim();
+  if (!finance && (body.price_per_sqft !== undefined || body.install_rate_per_sqft !== undefined)) return jsonError(PRICES_ONLY, 403);
   if (body.price_per_sqft !== undefined) {
     const v = Number(body.price_per_sqft);
     if (!(v >= 0)) return jsonError("price_per_sqft must be a non-negative number.");
