@@ -37,8 +37,12 @@ function rand(seed) {
   };
 }
 
-const svg = (w, h, body, defs = "") =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${defs ? `<defs>${defs}</defs>` : ""}${body}</svg>`;
+/**
+ * `inches`: the tile's real width. Wall Studio draws such designs true to the
+ * wall's measured width (lib/wall-studio/tiles tileInches / drawnTilePx).
+ */
+const svg = (w, h, body, defs = "", inches = null) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"${inches ? ` data-tile-in="${inches}"` : ""}>${defs ? `<defs>${defs}</defs>` : ""}${body}</svg>`;
 
 /**
  * A seamless noise layer: `color` painted where the noise is strong.
@@ -75,37 +79,139 @@ function venetian(base, seed, { vein = shade(base, -0.45), veins = 0.55 } = {}) 
 
 // ─── wall panels ─────────────────────────────────────────────────────────────
 
+// Panels are drawn at 10 units per inch and tagged with their real tile
+// width, so the studio shows slats and flutes at true size.
+
+/** Fluted MDF panel: 1 in concave flutes. */
 function fluted(base, n = 24) {
   const W = 240;
   const fw = W / n;
   const defs = `<linearGradient id="f"><stop offset="0" stop-color="${shade(base, 0.2)}"/><stop offset="0.35" stop-color="${shade(base, 0.05)}"/><stop offset="0.8" stop-color="${shade(base, -0.22)}"/><stop offset="1" stop-color="${shade(base, -0.32)}"/></linearGradient>`;
   let body = "";
   for (let i = 0; i < n; i++) body += `<rect x="${(i * fw).toFixed(2)}" width="${fw.toFixed(2)}" height="${W}" fill="url(#f)"/>`;
-  return svg(W, W, body, defs);
+  return svg(W, W, body, defs, W / 10);
 }
 
-function tambour(base, n = 16) {
+/** Tambour: 1 in rounded half-dowel reeds. */
+function tambour(base, n = 24) {
   const W = 240;
   const fw = W / n;
   const defs = `<linearGradient id="t"><stop offset="0" stop-color="${shade(base, -0.35)}"/><stop offset="0.18" stop-color="${shade(base, -0.08)}"/><stop offset="0.5" stop-color="${shade(base, 0.22)}"/><stop offset="0.82" stop-color="${shade(base, -0.08)}"/><stop offset="1" stop-color="${shade(base, -0.4)}"/></linearGradient>`;
   let body = "";
   for (let i = 0; i < n; i++) body += `<rect x="${(i * fw).toFixed(2)}" width="${fw.toFixed(2)}" height="${W}" fill="url(#t)"/>`;
-  return svg(W, W, body, defs);
+  return svg(W, W, body, defs, W / 10);
 }
 
+/**
+ * Acoustic slat panel at true size, like the common 27 mm slat / 13 mm gap
+ * panels: 15 slats per 24 in, so a slat is about 1.06 in with a 0.54 in felt
+ * gap. Flat wood faces with vertical grain and a little tone variation from
+ * slat to slat, crisp edges, and a soft shadow each slat casts into the gap.
+ */
 function slats(wood, felt = "#1d1d1f", seed = 3) {
-  const W = 240;
-  const slat = 17;
-  const gap = 7;
-  const n = Math.round(W / (slat + gap));
+  const INCHES = 24;
+  const W = INCHES * 10;
+  const n = 15;
   const step = W / n;
+  const slat = 10.6;
+  const gap = step - slat;
+  const r = rand(seed * 7 + 1);
   const defs =
-    `<linearGradient id="w"><stop offset="0" stop-color="${shade(wood, -0.18)}"/><stop offset="0.3" stop-color="${shade(wood, 0.06)}"/><stop offset="0.75" stop-color="${wood}"/><stop offset="1" stop-color="${shade(wood, -0.22)}"/></linearGradient>` +
-    `<filter id="g" x="0" y="0" width="${W}" height="${W}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.09 0.004" numOctaves="3" seed="${seed}" stitchTiles="stitch"/><feColorMatrix type="matrix" values="0 0 0 0 ${unit(shade(wood, -0.45)).join(" 0 0 0 0 ")} 1.6 0 0 0 -0.62"/><feComposite in2="SourceGraphic" operator="in"/></filter>` +
-    noiseFilter("fe", { w: W, h: W, fx: 0.9, oct: 1, seed: seed + 1, color: "#000000", k: 0.5, c: -0.15 });
-  let slatsBody = "";
-  for (let i = 0; i < n; i++) slatsBody += `<rect x="${(i * step + gap / 2).toFixed(2)}" width="${slat}" height="${W}" fill="url(#w)"/>`;
-  return svg(W, W, `<rect width="${W}" height="${W}" fill="${felt}"/>${noiseRect("fe", W, W)}<g>${slatsBody}</g><g filter="url(#g)">${slatsBody}</g>`, defs);
+    `<linearGradient id="w"><stop offset="0" stop-color="${shade(wood, 0.08)}"/><stop offset="0.1" stop-color="${wood}"/><stop offset="0.88" stop-color="${wood}"/><stop offset="1" stop-color="${shade(wood, -0.14)}"/></linearGradient>` +
+    `<linearGradient id="s"><stop offset="0" stop-color="#000" stop-opacity="0.5"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>` +
+    `<filter id="g" x="0" y="0" width="${W}" height="${W}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.16 0.0035" numOctaves="3" seed="${seed}" stitchTiles="stitch"/><feColorMatrix type="matrix" values="0 0 0 0 ${unit(shade(wood, -0.42)).join(" 0 0 0 0 ")} 1.5 0 0 0 -0.6"/><feComposite in2="SourceGraphic" operator="in"/></filter>` +
+    noiseFilter("fe", { w: W, h: W, fx: 0.9, oct: 1, seed: seed + 1, color: "#000000", k: 0.45, c: -0.15 });
+  let faces = "";
+  let tones = "";
+  let edges = "";
+  let shadows = "";
+  for (let i = 0; i < n; i++) {
+    const x = (i * step).toFixed(2);
+    faces += `<rect x="${x}" width="${slat}" height="${W}" fill="url(#w)"/>`;
+    // Real slats differ a little in tone.
+    const t = r() - 0.5;
+    tones += `<rect x="${x}" width="${slat}" height="${W}" fill="${t > 0 ? "#fff" : "#000"}" opacity="${(Math.abs(t) * 0.14).toFixed(3)}"/>`;
+    edges += `<rect x="${x}" width="0.5" height="${W}" fill="${shade(wood, 0.22)}" opacity="0.55"/><rect x="${(i * step + slat - 0.6).toFixed(2)}" width="0.6" height="${W}" fill="${shade(wood, -0.4)}"/>`;
+    shadows += `<rect x="${(i * step + slat).toFixed(2)}" width="${(gap * 0.75).toFixed(2)}" height="${W}" fill="url(#s)"/>`;
+  }
+  return svg(
+    W,
+    W,
+    `<rect width="${W}" height="${W}" fill="${felt}"/>${noiseRect("fe", W, W)}${shadows}<g>${faces}</g><g filter="url(#g)">${faces}</g>${tones}${edges}`,
+    defs,
+    INCHES,
+  );
+}
+
+/**
+ * Shou sugi ban slats: charred black wood, 15 per 24 in over black felt. The
+ * char has a fine alligator crackle with a faint silver sheen on the raised
+ * grain, and the gaps read as deep shadow rather than a second colour.
+ */
+function shouSugiBan(seed = 21) {
+  const INCHES = 24;
+  const W = INCHES * 10;
+  const n = 15;
+  const step = W / n;
+  const slat = 11.4;
+  const gap = step - slat;
+  const base = "#2d2b28";
+  const r = rand(seed);
+  const defs =
+    `<linearGradient id="s"><stop offset="0" stop-color="#000" stop-opacity="0.6"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>` +
+    // Crackle: tight, blocky turbulence; sheen: long vertical streaks.
+    `<filter id="c" x="0" y="0" width="${W}" height="${W}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feTurbulence type="turbulence" baseFrequency="0.42 0.07" numOctaves="2" seed="${seed}" stitchTiles="stitch"/><feColorMatrix type="matrix" values="0 0 0 0 0.03 0 0 0 0 0.03 0 0 0 0 0.03 -2.4 0 0 0 0.72"/><feComposite in2="SourceGraphic" operator="in"/></filter>` +
+    `<filter id="h" x="0" y="0" width="${W}" height="${W}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.2 0.006" numOctaves="3" seed="${seed + 4}" stitchTiles="stitch"/><feColorMatrix type="matrix" values="0 0 0 0 0.42 0 0 0 0 0.4 0 0 0 0 0.38 1.9 0 0 0 -1.05"/><feComposite in2="SourceGraphic" operator="in"/></filter>` +
+    noiseFilter("fe", { w: W, h: W, fx: 0.9, oct: 1, seed: seed + 1, color: "#000000", k: 0.4, c: -0.1 });
+  let faces = "";
+  let tones = "";
+  let edges = "";
+  let shadows = "";
+  for (let i = 0; i < n; i++) {
+    const x = (i * step).toFixed(2);
+    faces += `<rect x="${x}" width="${slat}" height="${W}" fill="${base}"/>`;
+    const t = r() - 0.5;
+    tones += `<rect x="${x}" width="${slat}" height="${W}" fill="${t > 0 ? "#fff" : "#000"}" opacity="${(Math.abs(t) * 0.07).toFixed(3)}"/>`;
+    edges += `<rect x="${x}" width="0.5" height="${W}" fill="#6a635c" opacity="0.7"/><rect x="${(i * step + slat - 0.6).toFixed(2)}" width="0.6" height="${W}" fill="#050505"/>`;
+    shadows += `<rect x="${(i * step + slat).toFixed(2)}" width="${(gap * 0.8).toFixed(2)}" height="${W}" fill="url(#s)"/>`;
+  }
+  return svg(
+    W,
+    W,
+    `<rect width="${W}" height="${W}" fill="#060606"/>${noiseRect("fe", W, W)}${shadows}<g>${faces}</g><g filter="url(#h)">${faces}</g><g filter="url(#c)">${faces}</g>${tones}${edges}`,
+    defs,
+    INCHES,
+  );
+}
+
+/**
+ * Colour-matched slats: slats and the wall behind them painted one colour,
+ * so the pattern is all light and shadow. Wider 1.7 in slats with 0.7 in
+ * gaps (10 per 24 in), flat matte faces, a lit left edge and a soft shadow
+ * in each gap.
+ */
+function colorMatchSlats(color, seed = 31) {
+  const [cr, cg, cb] = rgb(color);
+  const light = (0.299 * cr + 0.587 * cg + 0.114 * cb) / 255 > 0.6;
+  const INCHES = 24;
+  const W = INCHES * 10;
+  const n = 10;
+  const step = W / n;
+  const slat = 17;
+  const gap = step - slat;
+  const defs =
+    `<linearGradient id="s"><stop offset="0" stop-color="#000" stop-opacity="${light ? 0.22 : 0.42}"/><stop offset="1" stop-color="#000" stop-opacity="${light ? 0.03 : 0.08}"/></linearGradient>` +
+    `<linearGradient id="f"><stop offset="0" stop-color="${shade(color, 0.1)}"/><stop offset="0.08" stop-color="${color}"/><stop offset="0.9" stop-color="${color}"/><stop offset="1" stop-color="${shade(color, -0.12)}"/></linearGradient>` +
+    noiseFilter("p", { w: W, h: W, fx: 0.7, oct: 2, seed, color: shade(color, -0.25), k: 0.35, c: -0.12 });
+  let body = `<rect width="${W}" height="${W}" fill="${shade(color, light ? -0.1 : -0.2)}"/>`;
+  for (let i = 0; i < n; i++) {
+    const x = i * step;
+    body += `<rect x="${(x + slat).toFixed(2)}" width="${gap.toFixed(2)}" height="${W}" fill="url(#s)"/>`;
+    body += `<rect x="${x.toFixed(2)}" width="${slat}" height="${W}" fill="url(#f)"/>`;
+    body += `<rect x="${(x + slat - 0.7).toFixed(2)}" width="0.7" height="${W}" fill="${shade(color, light ? -0.22 : -0.35)}"/>`;
+  }
+  body += noiseRect("p", W, W);
+  return svg(W, W, body, defs, INCHES);
 }
 
 function wainscot(base) {
@@ -402,6 +508,12 @@ export const DESIGNS = [
   { ...WP, slug: "wp-slat-walnut", name: "Acoustic Slat · Walnut", price: 23.5, accent: "#6e4a32", style: "Luxe", svg: slats("#6e4a32", "#1b1a19", 9), description: "Dark walnut slats, quiet and rich." },
   { ...WP, slug: "wp-slat-ash", name: "Acoustic Slat · White Ash", price: 22.0, accent: "#dccdb6", style: "Minimal", svg: slats("#dccdb6", "#2c2c2e", 13), description: "Pale ash slats over grey felt." },
   { ...WP, slug: "wp-tambour-walnut", name: "Tambour · Walnut", price: 20.5, accent: "#7a5238", style: "Luxe", svg: tambour("#7a5238"), description: "Rounded half-dowel reeds." },
+  { ...WP, slug: "wp-slat-shou-sugi-ban", name: "Acoustic Slat · Shou Sugi Ban", price: 26.0, accent: "#1f1d1b", style: "Luxe", svg: shouSugiBan(21), description: "Charred black slats with a fine crackle, over black felt." },
+  { ...WP, slug: "wp-slat-match-sage", name: "Color-Match Slat · Sage", price: 19.5, accent: "#62806a", style: "Organic", svg: colorMatchSlats("#62806a", 31), description: "Slats and wall painted one sage green, all light and shadow." },
+  { ...WP, slug: "wp-slat-match-white", name: "Color-Match Slat · Warm White", price: 19.5, accent: "#ebe6dc", style: "Minimal", svg: colorMatchSlats("#ebe6dc", 33), description: "Tone-on-tone warm white slats for quiet texture." },
+  { ...WP, slug: "wp-slat-match-greige", name: "Color-Match Slat · Greige", price: 19.5, accent: "#b6ab9b", style: "Modern", svg: colorMatchSlats("#b6ab9b", 35), description: "Soft greige slats and wall in one colour." },
+  { ...WP, slug: "wp-slat-match-black", name: "Color-Match Slat · Matte Black", price: 19.5, accent: "#2a2a2c", style: "Bold", svg: colorMatchSlats("#2a2a2c", 37), description: "Matte black slats painted to match a black wall." },
+  { ...WP, slug: "wp-slat-match-navy", name: "Color-Match Slat · Navy", price: 19.5, accent: "#2f3e55", style: "Classic", svg: colorMatchSlats("#2f3e55", 39), description: "Deep navy slats and wall, painted to match." },
   { ...WP, slug: "wp-wainscot-white", name: "Picture-Frame Moulding · White", price: 16.0, accent: "#f1efe9", style: "Classic", svg: wainscot("#f1efe9"), description: "Classic raised frame panels." },
   { ...WP, slug: "wp-wainscot-navy", name: "Picture-Frame Moulding · Navy", price: 16.0, accent: "#2c3e5c", style: "Classic", svg: wainscot("#2c3e5c"), description: "Painted navy moulding for libraries and dens." },
   { ...WP, slug: "wp-board-batten", name: "Board & Batten · White", price: 14.5, accent: "#f0eee8", style: "Classic", svg: boardBatten("#f0eee8"), description: "Farmhouse vertical battens." },
@@ -462,8 +574,8 @@ export const INSTALL_BASE_RATES = { wall_panel: 6.5, roman_clay: 9.5, venetian_p
 
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 
-export function seedSql({ active }) {
-  const rows = DESIGNS.map(
+export function seedSql({ active, slugs = null }) {
+  const rows = DESIGNS.filter((d) => !slugs || slugs.includes(d.slug)).map(
     (d, i) =>
       `  (${q(d.slug)}, ${q(d.name)}, ${q(d.category)}, ${d.price.toFixed(2)}, ${d.install.toFixed(2)}, ${q(d.accent)}, ${q(d.blend)}, ${d.repeat}, ${q(d.style)}, ${q(d.description)}, ${active}, now() + interval '${i + 1} milliseconds',\n   ${q(d.svg)})`,
   );
@@ -526,6 +638,38 @@ where p.slug = v.slug and p.style is null;
 ${seedSql({ active }).replace("insert into ws_products", "insert into public.ws_products")}`;
 }
 
+/** Redraw existing designs in place: tile_svg only, by slug. */
+export function updateSvgSql(slugs) {
+  const rows = DESIGNS.filter((d) => slugs.includes(d.slug));
+  const missing = slugs.filter((s) => !rows.some((d) => d.slug === s));
+  if (missing.length) throw new Error(`Unknown slugs: ${missing.join(", ")}`);
+  return rows.map((d) => `update public.ws_products set tile_svg = ${q(d.svg)} where slug = ${q(d.slug)};`).join("\n\n") + "\n";
+}
+
+/** Slats at true size: redraw the original panels, add Shou Sugi Ban and the colour-match slats. */
+export const PANEL_REDRAW_SLUGS = ["wp-slat-oak", "wp-slat-walnut", "wp-slat-ash", "wp-fluted-white", "wp-fluted-oak", "wp-fluted-black", "wp-fluted-sage", "wp-tambour-walnut"];
+export const PANEL_NEW_SLUGS = ["wp-slat-shou-sugi-ban", "wp-slat-match-sage", "wp-slat-match-white", "wp-slat-match-greige", "wp-slat-match-black", "wp-slat-match-navy"];
+
+export function panelMigrationSql({ active }) {
+  return `-- Wall Studio: slat, fluted and tambour panels at true size, plus Shou Sugi
+-- Ban and colour-match slats.
+--
+-- Redraws the eight original panel designs (tile_svg only) and tags each with
+-- its real tile width (data-tile-in="24"), so the studio draws them true to
+-- the wall's measured width (lib/wall-studio/tiles drawnTilePx). Acoustic
+-- slats are now about 1.06 in wide with 0.54 in felt gaps (15 per 24 in, like
+-- 27 mm / 13 mm panels) with flat grained faces; fluted and tambour are 1 in.
+--
+-- Adds ${PANEL_NEW_SLUGS.length} designs${active ? "" : " (hidden until turned on in Admin -> Wall Studio)"}: charred-black Shou Sugi Ban slats, and colour-match
+-- slats (slats and wall painted one colour) in five colours.
+--
+-- Generated by scripts/wall-studio/designs.mjs (--panels). Safe to re-run:
+-- updates set the drawing only; new designs insert "on conflict (slug) do nothing".
+
+${updateSvgSql(PANEL_REDRAW_SLUGS)}
+${seedSql({ active, slugs: PANEL_NEW_SLUGS }).replace("insert into ws_products", "insert into public.ws_products")}`;
+}
+
 const args = process.argv.slice(2);
 const at = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
 const isMain = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
@@ -533,6 +677,8 @@ if (isMain) {
   if (at("--sql")) writeFileSync(at("--sql"), seedSql({ active: !args.includes("--inactive") }));
   if (at("--migration")) writeFileSync(at("--migration"), migrationSql({ active: !args.includes("--inactive") }));
   if (at("--html")) writeFileSync(at("--html"), previewHtml());
+  if (at("--panels")) writeFileSync(at("--panels"), panelMigrationSql({ active: !args.includes("--inactive") }));
+  if (at("--update-svg")) writeFileSync(at("--update-svg"), updateSvgSql(String(at("--slugs") ?? "").split(",").filter(Boolean)));
   const by = {};
   for (const d of DESIGNS) by[d.category] = (by[d.category] ?? 0) + 1;
   console.log(`${DESIGNS.length} designs`, by);

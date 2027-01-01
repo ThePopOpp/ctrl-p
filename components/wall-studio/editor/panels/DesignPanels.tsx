@@ -8,6 +8,7 @@ import type { Editor } from "@/components/wall-studio/editor/use-wall-editor";
 import { cn } from "@/lib/utils";
 import { SURFACE_W } from "@/lib/wall-studio/constants";
 import { tileWidthInches } from "@/lib/wall-studio/editor-geometry";
+import { drawnTilePx, REAL_SIZE_SCALE } from "@/lib/wall-studio/tiles";
 import { money } from "@/lib/wall-studio/pricing";
 import { tileSrc } from "@/lib/wall-studio/tiles";
 import { WS_CATEGORIES, WS_CATEGORY_LABEL, WS_STYLES, type WsCategory } from "@/lib/wall-studio/types";
@@ -184,7 +185,11 @@ export function AdjustPanel({ ed }: { ed: Editor }) {
     onLive: (v: number) => ed.actLive({ type: "setAdjust", id: w.id, patch: { [key]: v } }),
     onEnd: ed.endGesture,
   });
-  const offsetRange = d?.repeat ? Math.max(120, Math.round(a.scale)) : 700;
+  const tilePx = drawnTilePx(a.scale, d?.tileInches, dims.w, SURFACE_W);
+  const offsetRange = d?.repeat ? Math.max(120, Math.round(tilePx)) : 700;
+  const scaleLabel = d?.tileInches
+    ? `${Math.round((a.scale / REAL_SIZE_SCALE) * 100) === 100 ? "True size" : `${Math.round((a.scale / REAL_SIZE_SCALE) * 100)}% of true size`} · ${tileWidthInches(tilePx, dims.w, SURFACE_W)} in tile`
+    : `tile ≈ ${tileWidthInches(a.scale, dims.w, SURFACE_W)} in wide`;
 
   return (
     <>
@@ -268,7 +273,7 @@ export function AdjustPanel({ ed }: { ed: Editor }) {
             }
           >
             {d.repeat ? (
-              <RangeRow label="Pattern scale" min={60} max={600} value={Math.round(a.scale)} display={`tile ≈ ${tileWidthInches(a.scale, dims.w, SURFACE_W)} in wide`} {...slider("scale")} />
+              <RangeRow label="Pattern scale" min={60} max={600} value={Math.round(a.scale)} display={scaleLabel} {...slider("scale")} />
             ) : (
               <RangeRow label="Zoom" min={1} max={3} step={0.05} value={a.zoom} display={`${Math.round(a.zoom * 100)}%`} {...slider("zoom")} />
             )}

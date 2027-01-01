@@ -7,6 +7,7 @@ import { SURFACE_H, SURFACE_W } from "@/lib/wall-studio/constants";
 import { buildMaskUrl } from "@/lib/wall-studio/cutouts";
 import { muralRect, patternLayout, quadOutline } from "@/lib/wall-studio/editor-geometry";
 import { matrix3dString, projection } from "@/lib/wall-studio/homography";
+import { drawnTilePx } from "@/lib/wall-studio/tiles";
 import { wallDims, type Wall } from "@/lib/wall-studio/walls";
 
 /**
@@ -47,7 +48,8 @@ export const WallSurface = memo(function WallSurface({
   };
   if (design.repeat) {
     inner.backgroundRepeat = "repeat";
-    inner.backgroundSize = `${a.scale}px auto`;
+    // Designs with a real tile size are drawn true to the wall's measured width.
+    inner.backgroundSize = `${drawnTilePx(a.scale, design.tileInches, dims.w, SURFACE_W)}px auto`;
     inner.backgroundPosition = `${a.offsetX}px ${a.offsetY}px`;
   } else {
     const m = muralAspect ? muralRect(muralAspect, L.rectW, L.rectH, a.zoom) : { w: L.rectW * a.zoom, h: L.rectH * a.zoom };

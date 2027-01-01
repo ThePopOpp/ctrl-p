@@ -15,6 +15,7 @@ import { solveCalibration } from "@/lib/wall-studio/calibration";
 import { estimatedDims, quadArea } from "@/lib/wall-studio/geometry";
 import { newWallCorners, translatePoints } from "@/lib/wall-studio/editor-geometry";
 import { billedSqft, computeInstall, rawSqft } from "@/lib/wall-studio/pricing";
+import { REAL_SIZE_SCALE } from "@/lib/wall-studio/tiles";
 import type { Corner, Cutout, InstallFactors, PricingRules, WsProduct } from "@/lib/wall-studio/types";
 
 export type WallAdjust = {
@@ -36,7 +37,7 @@ export type WallAdjust = {
 };
 
 export const DEFAULT_ADJUST: WallAdjust = {
-  scale: 220,
+  scale: REAL_SIZE_SCALE,
   zoom: 1,
   rotation: 0,
   offsetX: 0,
