@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>A sign-in method was removed</title>
+</head>
+<body style="margin:0;padding:0;background:#f4f4f5;-webkit-text-size-adjust:100%;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">One way of signing in to Ctrl+P was removed from your account.&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f4f4f5" style="background:#f4f4f5;">
+<tr><td align="center" style="padding:36px 14px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+    <tr><td bgcolor="#18181b" style="background:#18181b;border-radius:14px 14px 0 0;padding:20px 32px;">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+  <td style="border:2px solid #ffffff;border-radius:6px;padding:4px 9px;font-family:'Courier New',monospace;font-size:15px;line-height:15px;font-weight:700;color:#ffffff;letter-spacing:1px;">ctrl</td>
+  <td style="padding:0 6px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:16px;font-weight:700;color:#ffffff;">+</td>
+  <td bgcolor="#a3e635" style="background:#a3e635;border:2px solid #a3e635;border-radius:6px;padding:4px 8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:15px;font-weight:800;color:#18181b;">P</td>
+</tr></table>
+    </td></tr>
+    <tr><td bgcolor="#ffffff" style="background:#ffffff;border:1px solid #e4e4e7;border-top:0;border-radius:0 0 14px 14px;padding:34px 32px 18px;">
+      <h1 style="margin:0 0 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:24px;line-height:31px;font-weight:700;letter-spacing:-0.3px;color:#18181b;">A sign-in method was removed</h1>
+<p style="margin:0 0 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#3f3f46;">{{ if .Data.full_name }}Hi {{ .Data.full_name }},{{ else }}Hi there,{{ end }}</p>
+<p style="margin:0 0 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#3f3f46;">A way to sign in was removed from your Ctrl+P account. You can't use it to sign in anymore, but your other sign-in methods still work. If this was you, there's nothing else to do.</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fafafa" style="background:#fafafa;border:1px solid #e4e4e7;border-radius:10px;margin:4px 0 20px;">
+<tr><td style="padding:9px 16px;border-bottom:1px solid #f0f0f1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:20px;color:#71717a;vertical-align:top;width:38%;">Account</td><td style="padding:9px 16px;border-bottom:1px solid #f0f0f1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:20px;color:#18181b;vertical-align:top;word-break:break-word;">{{ .Email }}</td></tr>
+<tr><td style="padding:9px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:20px;color:#71717a;vertical-align:top;width:38%;">Sign-in method</td><td style="padding:9px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:20px;color:#18181b;vertical-align:top;word-break:break-word;">{{ if eq .Provider "google" }}Google{{ else if eq .Provider "apple" }}Apple{{ else if eq .Provider "email" }}Email and password{{ else if eq .Provider "phone" }}Phone number{{ else }}{{ .Provider }}{{ end }}</td></tr>
+</table>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr>
+  <td bgcolor="#18181b" style="background:#18181b;border-radius:10px;">
+    <a href="{{ .SiteURL }}/dashboard/customer/settings" target="_blank" style="display:inline-block;padding:13px 24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:20px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px;">Review account settings &rarr;</a>
+  </td>
+</tr></table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fef2f2" style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;margin:4px 0 20px;"><tr>
+  <td style="padding:14px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:22px;color:#7f1d1d;"><strong>Wasn't you?</strong> Please <a href="{{ .SiteURL }}/forgot-password" style="color:#7f1d1d;font-weight:700;">reset your password</a> now, then call us at <a href="tel:+14809999906" style="color:#7f1d1d;font-weight:700;">(480) 999-9906</a> or email <a href="mailto:hello@controlp.io" style="color:#7f1d1d;font-weight:700;">hello@controlp.io</a> right away so we can help secure your account.</td>
+</tr></table>
+      <p style="margin:4px 0 16px;padding-top:16px;border-top:1px solid #f0f0f1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13.5px;line-height:21px;color:#71717a;">Questions? Call <a href="tel:+14809999906" style="color:#18181b;">(480) 999-9906</a> or email <a href="mailto:hello@controlp.io" style="color:#18181b;">hello@controlp.io</a>.</p>
+    </td></tr>
+    <tr><td align="center" style="padding:22px 16px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:19px;color:#71717a;">
+      <p style="margin:0 0 8px;">This security notice was sent to {{ .Email }} because a sign-in method was removed on your Ctrl+P account. We send these for every change, so you'll always know.</p>
+      <p style="margin:0 0 4px;"><strong style="color:#18181b;">Ctrl+P</strong> &middot; Signs, banners, wraps and print</p>
+      <p style="margin:0 0 4px;color:#a1a1aa;">Chandler: 2330 W Ray Rd. #3, Chandler, AZ 85224<br>Scottsdale: 7314 E Osborn Dr, Suite C, Scottsdale, AZ 85251</p>
+      <p style="margin:0;"><a href="tel:+14809999906" style="color:#71717a;">(480) 999-9906</a> &middot; <a href="mailto:hello@controlp.io" style="color:#71717a;">hello@controlp.io</a> &middot; <a href="{{ .SiteURL }}" style="color:#71717a;">controlp.io</a></p>
+    </td></tr>
+  </table>
+</td></tr>
+</table>
+</body>
+</html>
