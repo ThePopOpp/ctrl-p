@@ -5,6 +5,7 @@ import { getServerSupabaseConfig, jsonError } from "@/lib/admin/server-auth";
 import { normalizeConstraints, normalizeSurfaces } from "@/lib/designer/designer-products";
 import { fromPrice, type PricingProduct } from "@/lib/pricing/product-price";
 import { garmentColors } from "@/lib/products/garment-colors";
+import { layeredMockup } from "@/lib/products/layered-mockups";
 import { loadPricing, PRICING_PRODUCT_COLUMNS } from "@/lib/products/pricing-server";
 
 // Public: every live product the online designer (public/designer.html) can
@@ -63,6 +64,8 @@ export async function GET() {
         mockup_base_image_url: p.mockup_base_image_url,
         // Apparel: shirt / hat colors (products.attributes.garment_colors).
         garment_colors: garmentColors(p.attributes),
+        // A layered mockup (all-over print tee): the designer draws it from its layer set.
+        layered_mockup: layeredMockup(p.attributes),
         pricing: retail,
         from_price: retail ? fromPrice(retail) : null,
       };

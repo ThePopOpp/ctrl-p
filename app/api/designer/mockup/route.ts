@@ -113,7 +113,7 @@ export async function POST(request: Request) {
   const references: InlineImage[] = [design];
   // Only a photo listed on the product (a garment color's image) may stand in for the base image.
   const wanted = photoUrl(body.base_image_url);
-  const colorPhoto = wanted && garmentColors(product.attributes).some((c) => c.image === wanted || Object.values(c.images).includes(wanted)) ? wanted : null;
+  const colorPhoto = wanted && garmentColors(product.attributes).some((c) => c.image === wanted || Object.values(c.images).includes(wanted) || Object.values(c.back_images ?? {}).includes(wanted)) ? wanted : null;
   const baseUrl = colorPhoto ?? product.mockup_base_image_url;
   if (baseUrl) {
     const base = await fetchImageAsInline(baseUrl);

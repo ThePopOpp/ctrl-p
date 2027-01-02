@@ -8623,6 +8623,8 @@ function genTeeSurfaces(rec, base) {
 // Apparel wording and decoration areas. Hats: Hat Style / Decoration; garments:
 // Garment / Print Method (matches the product page configurator's labels).
 function genApparelKind(rec = genRecord()) {
+  // A layered mockup (all-over print tee): its own look, not the tee photo / print location system.
+  if (genLayeredMockup(rec)) return 'layered';
   if (String(rec?.category || '') !== 'custom-merch') return null;
   const name = String(rec?.name || '');
   if (/bottle|tumbler|mug/i.test(name)) return null;
@@ -8631,7 +8633,7 @@ function genApparelKind(rec = genRecord()) {
 function genSpecLabels(rec = genRecord()) {
   const kind = genApparelKind(rec);
   if (kind === 'hat') return { stock: 'Hat Style', colorspec: 'Decoration', apparel: true };
-  if (kind === 'garment') return { stock: 'Garment', colorspec: 'Print Method', apparel: true };
+  if (kind === 'garment' || kind === 'layered') return { stock: 'Garment', colorspec: 'Print Method', apparel: true };
   return { stock: 'Material', colorspec: 'Printed Sides', apparel: false };
 }
 // Garment colors (products.attributes.garment_colors via /api/designer/products);
@@ -8653,6 +8655,15 @@ function genColorImage(color = genColor(), style = gen.stock) {
   const images = color.images || {};
   const own = s ? Object.keys(images).find(k => k.toLowerCase() === s) : null;
   return (own ? images[own] : null) || color.image || null;
+}
+// The back-view photo of this color in this style (same frame as its front photo), or null
+// to draw the back. Mirrors colorBackImage() in lib/products/garment-colors.ts.
+function genColorBackImage(color = genColor(), style = gen.stock) {
+  if (!color) return null;
+  const s = String(style || '').trim().toLowerCase();
+  const map = color.back_images || {};
+  const own = s ? Object.keys(map).find(k => k.toLowerCase() === s) : null;
+  return own ? map[own] : null;
 }
 // Where the front print area sits on our blank apparel photos: photo size (px),
 // photo px per inch, and the print area's center (px). Mirrors
@@ -8677,6 +8688,100 @@ function genPhotoFrame(kind, style) {
 }
 function genStyleFrontArea(kind, style) {
   return kind === 'hat' && /beanie/i.test(String(style || '')) ? { w: 4.5, h: 2, label: 'Front cuff' } : null;
+}
+// ── Layered mockups ──
+// A product with attributes.layered_mockup (e.g. 'aop-tee', via /api/designer/products)
+// is drawn from a stack of aligned layers in /designer/mockups/<key>/, all in frame px
+// (w × h). Bottom to top: the color shape (colorPath, filled with the chosen color),
+// the backdrop (grey studio with the shirt cut out), the floor shadow, the shirt's
+// lighting, then the customer's art trimmed to the shirt (mask), then shading over
+// the art (shade-mul multiply, shade-scr screen: made from the lighting layer) and
+// the fabric texture. The print area is the shirt's bounding box (shirt, frame px):
+// the print file is that whole rectangle (sublimation: cut to the pattern pieces), the
+// shirt-shaped trim is on screen only (#pp-garment-wrap, see designer/product-previews.js).
+// Mirrors lib/products/layered-mockups.ts.
+const LAYERED_MOCKUPS = {
+  'aop-tee': {
+    base: '/designer/mockups/aop-tee/',
+    w: 1400, h: 1281,
+    shirt: { x0: 137, y0: 63, x1: 1125, y1: 1188 },
+    // t-shirt-color-control-back-layer.svg (viewBox 1314 × 1497) placed on the shirt.
+    colorPath: 'M274.903,622.68l-4.167,7.858c-5.279,11.581 -4.157,26.878 -52.384,15.238c-80.866,-19.517 -216.814,-90.411 -218.345,-97.159c-0.29,-1.28 8,-29.18 17.07,-42.876c7.388,-11.156 95.185,-261.579 139.699,-323.693c10.318,-14.397 10.739,-13.921 19.412,-29.44c15.149,-27.112 218.311,-100.049 252.818,-121.343c23.579,-14.555 27.57,-6.08 42.338,-17.566c19.73,-15.343 21.603,-17.67 56.03,-7.623c78.329,22.862 188.075,25.694 267.505,-2.006c37.989,-13.25 34.957,10.83 64.371,16.448c22.295,4.258 18.921,11.706 40.199,20.047c18.863,7.394 165.029,65.918 197.225,84.022c37.062,20.84 38.063,22.679 39.877,26.024c15.264,28.129 30.328,38.614 48.807,82.379c35.407,83.846 36.245,83.325 68.625,168.381c17.628,46.317 20.664,46.968 39.753,100.283c2.694,7.524 4.946,6.247 7.64,13.829c12.278,34.586 13.525,34.94 11.577,37.393c-6.936,8.716 -8.762,6.455 -124.676,61.935c-13.833,6.622 -120.938,54.487 -137.166,29.122c-1.413,-2.21 -1.009,-2.394 -15.668,-28.809c-0.063,-0.113 -9.471,-25.561 -9.546,-10.923c-0.609,120.989 -5.914,120.605 -6.189,173.649c-0.096,18.863 1.489,45.058 1.722,48.97c1.01,16.786 0.959,16.648 1.631,33.409c0.171,3.028 1.393,24.418 2.068,37.868c0.355,5.909 0.709,11.823 1.064,17.733c6.139,125.196 -0.83,125 -0.496,180.303c0.129,21.012 18.241,79.671 13.353,151.296c-0.371,6.694 -0.742,13.388 -1.109,20.082c0.755,40.333 7.186,39.748 6.944,80.099c-0.359,60.589 38.802,97.454 -58.749,122.882c-54.183,14.123 -276.726,28.557 -365.123,26.192c-84.239,-2.254 -109.804,-6.702 -202.529,-13.41c-153.46,-11.102 -155.524,-46.574 -156.301,-59.943c-0.771,-13.259 1.815,-13.074 1.361,-26.803c-0.449,-13.573 5.331,-12.883 4.834,-31.092c-1.104,-40.383 1.241,-40.116 5.401,-80.144c5.206,-50.087 -7.127,-50.989 12.729,-193.721c9.553,-68.669 -4.287,-111.717 2.81,-204.672c5.879,-77.02 3.697,-102.459 2.936,-111.338c-4.456,-51.956 -2.806,-159.741 -2.593,-173.629c0.183,-11.965 -9.804,12.149 -14.758,20.748Z',
+    colorTransform: 'translate(136.989 62.473) scale(0.751543 0.752185)',
+    // Front: the inside of the neck opening (the back of the collar) is not printed.
+    neck: 'M497 60 C500 150 560 178 633 178 C706 178 766 150 768 60 Z',
+    // Back: the front collar's shading there is faded out and a back collar drawn instead.
+    backNeck: 'M462 52 C466 186 558 226 633 226 C708 226 800 186 804 52 Z',
+    backCollar: 'M474 76 Q633 112 792 76',
+    backFill: 300,
+  },
+};
+// Screen px per inch on the canvas for layered mockups (a 29" shirt ≈ 580 px before zoom).
+const LAYERED_CANVAS_PPI = 20;
+function genLayeredMockup(rec = genRecord()) {
+  const key = rec?.layered_mockup || rec?.attributes?.layered_mockup;
+  return key && Object.prototype.hasOwnProperty.call(LAYERED_MOCKUPS, key) ? LAYERED_MOCKUPS[key] : null;
+}
+/** How strong the lighting layer is on this shirt color: full on dark cloth, faint on white (it is a dark shirt's shading). */
+function genLayeredLightingOpacity(hex) {
+  const n = parseInt(String(hex || '#ffffff').slice(1), 16);
+  if (!Number.isFinite(n)) return 0.2;
+  const lum = ((n >> 16) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114) / 255;
+  return Math.max(0.16, Math.min(1, 1 - 0.85 * lum));
+}
+function genLayeredOutline(surface, w, h) {
+  const M = genLayeredMockup();
+  const S = M.shirt;
+  const kx = (S.x1 - S.x0) / w, ky = (S.y1 - S.y0) / h; // frame px per inch
+  const x = -S.x0 / kx, y = -S.y0 / ky, fw = M.w / kx, fh = M.h / ky;
+  const back = surface?.key === 'back' || /back/i.test(String(surface?.label || ''));
+  return {
+    layered: { M, back, x, y, w: fw, h: fh, kx, ky, hex: genColor()?.hex || '#ffffff' },
+    shapes: [], ppi: LAYERED_CANVAS_PPI, full: true,
+    minX: x, maxX: x + fw, minY: y, maxY: y + fh,
+  };
+}
+/** Frame px → canvas px, for the layered mockup at this scale. */
+function genLayeredXf(L, ppi) {
+  return `translate(${+(L.x * ppi).toFixed(3)} ${+(L.y * ppi).toFixed(3)}) scale(${+(ppi / L.kx).toFixed(6)} ${+(ppi / L.ky).toFixed(6)})`;
+}
+function genLayeredImg(L, ppi, file, attrs = '', dy = 0) {
+  const f = n => +(n * ppi).toFixed(1);
+  return `<image href="${L.M.base}${file}" x="${f(L.x)}" y="${f(L.y + dy / L.ky)}" width="${f(L.w)}" height="${f(L.h)}" preserveAspectRatio="none"${attrs}/>`;
+}
+/** A shading layer, on the back view with its front collar faded out and the chest's fabric moved up into the neck (backFill: frame px). */
+function genLayeredShadeLayer(L, ppi, file) {
+  if (!L.back) return genLayeredImg(L, ppi, file);
+  return `<g mask="url(#gen-layered-back)">${genLayeredImg(L, ppi, file)}</g><g mask="url(#gen-layered-shirt)"><g mask="url(#gen-layered-neckfill)">${genLayeredImg(L, ppi, file, '', -L.M.backFill)}</g></g>`;
+}
+/** Under the art: defs (the art's shirt mask, the back view's neck fade), color shape, backdrop, floor shadow, lighting. */
+function genLayeredUnderMarkup(o, ppi) {
+  const L = o.layered, M = L.M, xf = genLayeredXf(L, ppi);
+  return `<defs class="dz-guide">
+      <mask id="gen-layered-mask" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><g transform="${xf}"><image href="${M.base}mask.webp" width="${M.w}" height="${M.h}" preserveAspectRatio="none"/>${L.back ? '' : `<path d="${M.neck}" fill="#000"/>`}</g></mask>
+      <filter id="gen-layered-soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter>
+      <filter id="gen-layered-blur-s" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter>
+      <mask id="gen-layered-back" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><rect x="-100000" y="-100000" width="200000" height="200000" fill="#fff"/><g transform="${xf}"><path d="${M.backNeck}" fill="#000" filter="url(#gen-layered-soft)"/></g></mask>
+      <mask id="gen-layered-shirt" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><g transform="${xf}"><image href="${M.base}mask.webp" width="${M.w}" height="${M.h}" preserveAspectRatio="none"/></g></mask>
+      <mask id="gen-layered-neckfill" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><g transform="${xf}"><path d="${M.backNeck}" fill="#fff" filter="url(#gen-layered-soft)"/></g></mask>
+    </defs>
+    <g class="dz-guide" pointer-events="none">
+      <path d="${M.colorPath}" transform="${xf} ${M.colorTransform}" fill="${escapeHtml(L.hex)}"/>
+      ${genLayeredImg(L, ppi, 'backdrop.webp')}
+      ${genLayeredImg(L, ppi, 'floor.webp')}
+      <g opacity="${genLayeredLightingOpacity(L.hex).toFixed(2)}">${genLayeredShadeLayer(L, ppi, 'lighting.webp')}</g>
+    </g>`;
+}
+/** Over the art: shading and fabric texture (each blend on its own outermost element, so nothing isolates the art). */
+function genLayeredOverMarkup(o, ppi) {
+  const L = o.layered, M = L.M, xf = genLayeredXf(L, ppi);
+  // Each pass blends on its own outermost element: a blend inside a masked group would only see the group.
+  const pass = (blend, opacity, file) => L.back
+    ? `<g style="mix-blend-mode:${blend}" opacity="${opacity}"><g mask="url(#gen-layered-back)">${genLayeredImg(L, ppi, file)}</g></g><g style="mix-blend-mode:${blend}" opacity="${opacity}"><g mask="url(#gen-layered-shirt)"><g mask="url(#gen-layered-neckfill)">${genLayeredImg(L, ppi, file, '', -M.backFill)}</g></g></g>`
+    : `<g style="mix-blend-mode:${blend}" opacity="${opacity}">${genLayeredImg(L, ppi, file)}</g>`;
+  // Back: the collar's rib band just under the neckline, and its stitching.
+  const collar = L.back ? `<g style="mix-blend-mode:multiply"><g mask="url(#gen-layered-shirt)"><path d="${M.backCollar}" transform="${xf} translate(0 8)" fill="none" stroke="rgba(0,0,0,.32)" stroke-width="20" stroke-linecap="round" filter="url(#gen-layered-blur-s)"/></g></g><g style="mix-blend-mode:screen"><g mask="url(#gen-layered-shirt)"><path d="${M.backCollar}" transform="${xf} translate(0 2)" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="5" stroke-linecap="round" filter="url(#gen-layered-blur-s)"/></g></g><g style="mix-blend-mode:multiply"><g mask="url(#gen-layered-shirt)"><path d="${M.backCollar}" transform="${xf} translate(0 22)" fill="none" stroke="rgba(0,0,0,.3)" stroke-width="2.2" stroke-dasharray="6 4"/></g></g>` : '';
+  return `<g id="gen-layered-over" class="dz-guide" pointer-events="none" aria-hidden="true">${pass('multiply', 0.7, 'shade-mul.webp')}${pass('screen', 0.4, 'shade-scr.webp')}${pass('soft-light', 1, 'texture.webp')}${collar}</g>`;
 }
 // T-shirt print locations, in photo inches from the tee frame's print center
 // (x right, y down as seen on the front photo; back locations on the back of
@@ -8758,6 +8863,7 @@ const TEE_FULL_BOX = { short: [27, 27, 1171, 1345], long: [-32, 46, 1228, 1345] 
 function designerPrintCoverage() {
   if (currentProduct === 'bb') return bb.printCoverage === 'full' ? 'full' : 'standard';
   if (isGeneric(currentProduct) && genApparelKind() === 'garment') return genSurfaces().some(s => s.full) ? 'full' : 'standard';
+  if (isGeneric(currentProduct) && genApparelKind() === 'layered') return 'full';
   return null;
 }
 function genTeeAreaLabel(area) {
@@ -9370,6 +9476,7 @@ function genPreloadColorPhotos(style) {
 function genOutline(surface, w, h) {
   const kind = genApparelKind();
   if (!kind || !surface) return null;
+  if (kind === 'layered') return genLayeredOutline(surface, w, h);
   if (kind === 'garment' && surface.view) return genTeeOutline(surface, w, h);
   const key = surface.key;
   const cx = w / 2;
@@ -9491,11 +9598,14 @@ function genTeeOutline(surface, w, h) {
     .map(o => { const q = genTeePhotoRect(o); return { key: o.key, label: o.label, x: X(q.x0), y: Y(q.y0), w: (q.x1 - q.x0) / k, h: (q.y1 - q.y0) / k, art: o.view === view, full: !!o.full }; })
     .sort((a, b) => b.full - a.full);
   const photoHref = genColorImage(color, style);
-  const href = view === 'front' ? photoHref : null;
+  // The back shows the color's back photo when the style has one (Long Sleeve Tee), else the drawn back.
+  const backHref = view === 'back' && photoHref ? genColorBackImage(color, style) : null;
+  const href = view === 'front' ? photoHref : backHref;
   // The style's photo size (Long Sleeve Tee photos are taller); same print center and scale as the tee frame.
   const PF = genPhotoFrame('garment', style) || F;
-  // Where the color's (front) photo sits: the shading source for the art on the front and back.
-  const shade = photoHref && (view === 'front' || view === 'back') ? { href: photoHref, view, x: X(0), y: Y(0), w: PF.w / k, h: PF.h / k } : null;
+  // Where the color's photo sits: the shading source for the art on the front and back (the
+  // front photo, collar made neutral, under a drawn back; own: the back photo's own shading).
+  const shade = photoHref && (view === 'front' || view === 'back') ? { href: backHref || photoHref, view, own: !!backHref, x: X(0), y: Y(0), w: PF.w / k, h: PF.h / k } : null;
   let out;
   if (href) {
     genPreloadColorPhotos(style);
@@ -9571,13 +9681,14 @@ function genShadeSource() {
   const g = genGeometry();
   const sh = g.outline?.shade;
   if (!sh) return null;
-  return { href: sh.href, view: sh.view, full: !!g.outline.full, x: sh.x * g.ppi, y: sh.y * g.ppi, w: sh.w * g.ppi, h: sh.h * g.ppi };
+  return { href: sh.href, view: sh.view, own: !!sh.own, full: !!g.outline.full, x: sh.x * g.ppi, y: sh.y * g.ppi, w: sh.w * g.ppi, h: sh.h * g.ppi };
 }
 function genOutlineMarkup(outline, ppi) {
   const f = n => +(n * ppi).toFixed(1);
   const path = d => d.map(seg => seg[0] === 'A'
     ? `A${f(seg[1])} ${f(seg[2])} ${seg[3]} ${seg[4]} ${seg[5]} ${f(seg[6])} ${f(seg[7])}`
     : seg[0] + seg.slice(1).map(f).join(' ')).join(' ');
+  if (outline.layered) return genLayeredUnderMarkup(outline, ppi);
   const p = outline.photo;
   if (p) return `<image class="dz-guide" href="${escapeHtml(p.href)}" x="${f(p.x)}" y="${f(p.y)}" width="${f(p.w)}" height="${f(p.h)}" preserveAspectRatio="none"/>`;
   return outline.shapes.map(s => `<path class="dz-guide" d="${path(s.d)}" fill="${s.fill}" stroke="${s.stroke}" stroke-width="${s.width}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`).join('');
@@ -9860,6 +9971,7 @@ function buildGenericSVG(surface = genSurface()) {
       <text x="${cw / 2}" y="${ch / 2 + 12}" text-anchor="middle" font-family="Inter,sans-serif" font-size="${Math.max(8, Math.min(12, cw * .04))}" fill="${(ys || sv)?.dark ? '#6f6f6f' : '#c8c8c8'}">${escapeHtml(sub)}</text>
     </g>
     ${sv?.over || ''}
+    ${o?.layered ? genLayeredOverMarkup(o, g.ppi) : ''}
     ${o ? '' : `<path class="dz-guide" d="${d}" fill="none" stroke="${(ys || sv)?.dark ? '#0a0a0a' : sv?.edge || '#d0d0d0'}" stroke-width="1"/>`}`;
   updateSizeLabel();
   genAutoFit(`${rec?.id}:${surface?.key}:${vbW}x${vbH}`, vbW, vbH);

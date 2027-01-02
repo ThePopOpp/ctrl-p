@@ -6,7 +6,7 @@ import { ArrowLeft, ArrowRight, Check, Clock, ExternalLink, LayoutGrid, Minus, P
 import { useCart, type CartArtworkRef } from "@/lib/cart/cart-context";
 import { cleanSizeQty, garmentSizes, quoteProductPrice, type PriceConfig, type PriceQuote, type RetailMatrix } from "@/lib/pricing/product-price";
 import { APPAREL_PHOTO_FRAMES, styleFrontArea, teeAreaLabel, teeLocationCenter } from "@/lib/products/apparel-photos";
-import { colorImage, colorLabel, colorsForStyle, resolveColor, type GarmentColor } from "@/lib/products/garment-colors";
+import { colorBackImage, colorImage, colorLabel, colorsForStyle, resolveColor, type GarmentColor } from "@/lib/products/garment-colors";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -122,6 +122,8 @@ export type ApparelPreview = {
   /** The shirt color (hex) and long sleeves, for the drawn back view. */
   garmentHex?: string | null;
   longSleeve?: boolean;
+  /** The color's back-view photo for this style (same frame as the front photo), else the drawn back. */
+  backPhoto?: string | null;
 };
 
 /** Business-card style quantity packs (retail pack totals from /api/products/options). */
@@ -461,13 +463,14 @@ export function ProductConfigurator({ product, matrix, packs, onPreview }: {
   const zonePreviewKey = JSON.stringify(zonePreview);
   const garmentHex = garment?.hex ?? null;
   const longSleeve = /long sleeve/i.test(spec.resolved.stock ?? "");
+  const backPhoto = kind === "garment" ? colorBackImage(garment, spec.resolved.stock) : null;
   useEffect(() => {
     if (!onPreview) return;
     onPreview(kind ? {
       kind, style: previewStyle, photo: previewPhoto, artwork: frontArt, area: areaW && areaH ? { w: areaW, h: areaH } : null, offset: { x: offX, y: offY },
-      zones: JSON.parse(zonesKey) as NumberedZone[], zonePreview: JSON.parse(zonePreviewKey) as PrintZone | null, showZones, garmentHex, longSleeve,
+      zones: JSON.parse(zonesKey) as NumberedZone[], zonePreview: JSON.parse(zonePreviewKey) as PrintZone | null, showZones, garmentHex, longSleeve, backPhoto,
     } : null);
-  }, [onPreview, kind, previewStyle, previewPhoto, frontArt, areaW, areaH, offX, offY, zonesKey, zonePreviewKey, showZones, garmentHex, longSleeve]);
+  }, [onPreview, kind, previewStyle, previewPhoto, frontArt, areaW, areaH, offX, offY, zonesKey, zonePreviewKey, showZones, garmentHex, longSleeve, backPhoto]);
 
   async function handleFile(side: ArtworkSide, file: File) {
     const previewUrl = isPreviewable(file) ? URL.createObjectURL(file) : null;

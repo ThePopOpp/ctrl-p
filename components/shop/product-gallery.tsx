@@ -115,9 +115,9 @@ export function ProductGallery({ images, name, featured, preview }: {
             <img src={current} alt={name} className={cn("h-full w-full", isCutout(current) ? "object-contain" : "object-cover")} />
           )}
           {zoneFrame && hasBack && (
-            // No back photos: the back zones on a drawn back of the same shirt.
+            // The back zones on the color's back photo, else on a drawn back of the same shirt.
             <div className="pointer-events-none absolute bottom-2 right-2 w-[24%] rounded-lg border border-zinc-200 bg-white/90 p-1.5 shadow-sm dark:border-zinc-700 dark:bg-zinc-900/90">
-              <TeeZoneMap view="back" zones={zones} preview={zonePreview} color={preview?.garmentHex} long={preview?.longSleeve} label="Back of the shirt" />
+              <TeeZoneMap view="back" zones={zones} preview={zonePreview} color={preview?.garmentHex} long={preview?.longSleeve} photo={preview?.backPhoto} label="Back of the shirt" />
               <p className="text-center text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Back</p>
             </div>
           )}

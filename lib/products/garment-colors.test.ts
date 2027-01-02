@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { colorImage, colorLabel, colorsForStyle, garmentColors, photoUrl, resolveColor } from "./garment-colors";
+import { colorBackImage, colorImage, colorLabel, colorsForStyle, garmentColors, photoUrl, resolveColor } from "./garment-colors";
 
 const attrs = {
   garment_colors: [
@@ -68,8 +68,16 @@ describe("photos", () => {
     expect(colorImage(c[1], "Flat Bill Snapback")).toBeNull();
     expect(colorImage(null, "x")).toBeNull();
   });
+  it("picks the style's back photo, with no fallback to the front", () => {
+    const back = "https://example.com/long-sleeve-tee-back-black.webp";
+    const [k] = garmentColors({ garment_colors: [{ name: "Black", hex: "#111", image: tee, back_images: { "Long Sleeve Tee": back, "Rope Hat": "http://insecure.test/b.png" } }] });
+    expect(k.back_images).toEqual({ "Long Sleeve Tee": back });
+    expect(colorBackImage(k, "long sleeve tee")).toBe(back);
+    expect(colorBackImage(k, "Classic Cotton Tee")).toBeNull();
+    expect(colorBackImage(null, "Long Sleeve Tee")).toBeNull();
+  });
   it("colors without photos still validate", () => {
-    expect(garmentColors(attrs)[0]).toEqual({ name: "Black", hex: "#111111", hex2: null, styles: [], image: null, images: {} });
+    expect(garmentColors(attrs)[0]).toEqual({ name: "Black", hex: "#111111", hex2: null, styles: [], image: null, images: {}, back_images: {} });
   });
 });
 

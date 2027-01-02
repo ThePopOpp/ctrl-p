@@ -14,6 +14,8 @@
 // image / images are photos of the blank garment in this color (front view,
 // transparent background): images per style, image for any other style. A
 // style without a photo is drawn (the designer's outline) in hex.
+// back_images are back-view photos per style (same frame as the front photo,
+// so back prints line up); a style without one draws its back.
 
 export type GarmentColor = {
   name: string;
@@ -24,6 +26,8 @@ export type GarmentColor = {
   image: string | null;
   /** Photo per style (the price line's stock), https only. */
   images: Record<string, string>;
+  /** Back-view photo per style, https only (the front photo's frame). */
+  back_images?: Record<string, string>;
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -71,7 +75,7 @@ export function garmentColors(attributes: unknown): GarmentColor[] {
     const h = hex(o.hex);
     if (!name || !h || out.some((c) => c.name.toLowerCase() === name.toLowerCase())) continue;
     const styles = Array.isArray(o.styles) ? o.styles.filter((s): s is string => typeof s === "string" && !!s.trim()).map((s) => s.trim()) : [];
-    out.push({ name, hex: h, hex2: hex(o.hex2), styles, image: photoUrl(o.image), images: photoMap(o.images) });
+    out.push({ name, hex: h, hex2: hex(o.hex2), styles, image: photoUrl(o.image), images: photoMap(o.images), back_images: photoMap(o.back_images) });
   }
   return out;
 }
@@ -99,6 +103,15 @@ export function colorImage(color: Pick<GarmentColor, "image" | "images"> | null 
   const images = color.images ?? {};
   const own = s ? Object.keys(images).find((k) => k.toLowerCase() === s) : undefined;
   return (own ? images[own] : null) ?? color.image ?? null;
+}
+
+/** The back-view photo of this color in this style, or null (draw the back). public/designer.html genColorBackImage mirrors this. */
+export function colorBackImage(color: Pick<GarmentColor, "back_images"> | null | undefined, style: string | null | undefined): string | null {
+  if (!color) return null;
+  const s = (style ?? "").trim().toLowerCase();
+  const map = color.back_images ?? {};
+  const own = s ? Object.keys(map).find((k) => k.toLowerCase() === s) : undefined;
+  return own ? map[own] : null;
 }
 
 /** "Hat Color" / "Sign Color" / "Shirt Color" (public/designer.html genColorLabel mirrors this). */

@@ -233,6 +233,18 @@
     if (!isGeneric(currentProduct)) return;
     const kind = genApparelKind();
     if (!kind) return;
+    // Layered mockups (all-over print tee): the art trimmed to the shirt on screen; the
+    // shading and texture over it are part of the canvas (genLayeredOverMarkup).
+    if (kind === 'layered') {
+      if (svg.querySelector('#gen-layered-mask')) {
+        const wrap = document.createElementNS(SVGNS, 'g');
+        wrap.id = 'pp-garment-wrap';
+        wrap.setAttribute('mask', 'url(#gen-layered-mask)');
+        design.before(wrap);
+        wrap.appendChild(design);
+      }
+      return;
+    }
     const surface = genSurface();
     // Tees: where the color's photo sits on this view (front: the photo itself; back: under the drawn back).
     const src = kind === 'garment' && typeof genShadeSource === 'function' ? genShadeSource() : null;
@@ -240,7 +252,8 @@
     const photo = href ? [...svg.querySelectorAll('image.dz-guide')].find(el => el.getAttribute('href') === href) : null;
     const box = src ? [src.x, src.y, src.w, src.h] : photo ? ['x', 'y', 'width', 'height'].map(a => photo.getAttribute(a)) : null;
     const tee = kind === 'garment';
-    const back = !!src && src.view === 'back';
+    // A drawn back uses the front photo's shading with its collar made neutral; a back photo its own.
+    const back = !!src && src.view === 'back' && !src.own;
     // Full front / back: the art is clipped to the shirt (the photo's silhouette, else the drawn body).
     const full = tee && !!surface?.full;
     if (full) {
@@ -268,7 +281,8 @@
       if (token !== realismToken || !design.isConnected) return;
       // The computed silhouette: keyed backgrounds and the neck opening left out.
       const mimg = $('pp-garment-mask-img');
-      if (mimg && sh.maskUrl) mimg.setAttribute('href', sh.maskUrl);
+      // (Not on a back photo: the front's neck opening is fabric there; its own alpha is the shirt.)
+      if (mimg && sh.maskUrl && !(src && src.own)) mimg.setAttribute('href', sh.maskUrl);
       const shadowUrl = back ? sh.backShadowUrl : sh.shadowUrl;
       const lightUrl = back ? sh.backLightUrl : sh.lightUrl;
       if (!shadowUrl || !lightUrl) return;
@@ -438,8 +452,8 @@
   }
 
   // ── Which products, and what kind of mockup ───────────────
-  const KIND_ORDER = ['tee', 'hat', 'bottle', 'yard', 'banner', 'stand', 'poster', 'sticker', 'flag', 'aframe', 'card', 'canvas', 'board'];
-  const KIND_HEADING = { tee: 'Apparel & Drinkware', hat: 'Apparel & Drinkware', bottle: 'Apparel & Drinkware', yard: 'Yard Signs', banner: 'Banners', stand: 'Banner Stands', poster: 'Posters', sticker: 'Stickers & Decals', flag: 'Flags', aframe: 'A-Frame Signs', card: 'Business Cards', canvas: 'Wall Art', board: 'Signs', flat: 'More Products' };
+  const KIND_ORDER = ['tee', 'aop', 'hat', 'bottle', 'yard', 'banner', 'stand', 'poster', 'sticker', 'flag', 'aframe', 'card', 'canvas', 'board'];
+  const KIND_HEADING = { tee: 'Apparel & Drinkware', aop: 'Apparel & Drinkware', hat: 'Apparel & Drinkware', bottle: 'Apparel & Drinkware', yard: 'Yard Signs', banner: 'Banners', stand: 'Banner Stands', poster: 'Posters', sticker: 'Stickers & Decals', flag: 'Flags', aframe: 'A-Frame Signs', card: 'Business Cards', canvas: 'Wall Art', board: 'Signs', flat: 'More Products' };
   const PREFERRED = {
     tee: ['custom-t-shirts'], hat: ['custom-hats'], bottle: ['tundra-bike-bottle'], yard: ['yard-signs', 'bulk-yard-signs'],
     banner: ['vinyl-banners', 'mesh-banners', 'banners'], stand: ['retractable-banner-stands', 'x-stand-banner', 'deluxe-retractable-banner-stand'],
@@ -453,6 +467,7 @@
     if (key === 'bb' || /bottle|tumbler/i.test(words)) return 'bottle';
     const ak = genApparelKind(p);
     if (ak === 'garment') return 'tee';
+    if (ak === 'layered') return 'aop';
     if (ak === 'hat' || key === 'hat') return 'hat';
     if (key === 'af' || /\ba-?frame\b|sandwich|signicade/i.test(words)) return 'aframe';
     if (genIsYardSign(p)) return 'yard';
@@ -532,6 +547,33 @@
     });
   }
   const RECIPES = {
+    // Layered mockup (all-over print tee): the shirt in its color with its lighting, the art
+    // over the whole shirt trimmed to it and shaded, then the fabric texture over everything.
+    async aop(ctx, S, p) {
+      const M = typeof genLayeredMockup === 'function' ? genLayeredMockup(p) : null;
+      if (!M) return RECIPES.flat(ctx, S, p);
+      const colors = Array.isArray(p.garment_colors) ? p.garment_colors : [];
+      const color = (ppDesign?.light ? colors.find(c => /black|navy|charcoal/i.test(c.name)) : null) || colors[0] || { hex: '#ffffff' };
+      const [mask, floor, lighting, mul, scr, tex] = await Promise.all(['mask', 'floor', 'lighting', 'shade-mul', 'shade-scr', 'texture'].map(f => loadImage(M.base + f + '.webp')));
+      const P = place(M.w, M.h, S, 0.03);
+      const pr = mapRect(P, 0, 0, M.w, M.h);
+      const draw = (c, img) => c.drawImage(img, pr.x, pr.y, pr.w, pr.h);
+      draw(ctx, floor);
+      const T = makeCanvas(S, S), t = T.getContext('2d');
+      draw(t, mask);
+      t.globalCompositeOperation = 'source-in'; t.fillStyle = color.hex; t.fillRect(0, 0, S, S);
+      t.globalCompositeOperation = 'source-atop'; t.globalAlpha = genLayeredLightingOpacity(color.hex); draw(t, lighting);
+      ctx.drawImage(T, 0, 0);
+      const sh = M.shirt;
+      composeArt(ctx, S, mapRect(P, sh.x0, sh.y0, sh.x1 - sh.x0, sh.y1 - sh.y0), {
+        mask: a => draw(a, mask),
+        shade: a => {
+          a.globalCompositeOperation = 'multiply'; a.globalAlpha = 0.7; draw(a, mul);
+          a.globalCompositeOperation = 'screen'; a.globalAlpha = 0.4; draw(a, scr);
+        },
+      });
+      ctx.save(); ctx.globalCompositeOperation = 'soft-light'; draw(ctx, tex); ctx.restore();
+    },
     async tee(ctx, S, p) {
       const ph = garmentPhoto(p, ppDesign?.light);
       if (!ph) return RECIPES.flat(ctx, S, p);

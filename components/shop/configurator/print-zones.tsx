@@ -56,7 +56,7 @@ export type NumberedZone = PrintZone & { n?: number };
  * One view of the shirt with its zones. `mini` draws a small glyph for an
  * option card (no numbers, bolder lines).
  */
-export function TeeZoneMap({ view, zones, preview, color, long = false, mini = false, className, label }: {
+export function TeeZoneMap({ view, zones, preview, color, long = false, mini = false, className, label, photo }: {
   view: ZoneView;
   zones: NumberedZone[];
   preview?: PrintZone | null;
@@ -66,6 +66,8 @@ export function TeeZoneMap({ view, zones, preview, color, long = false, mini = f
   className?: string;
   /** Accessible name; defaults to the view and its zones. */
   label?: string;
+  /** A photo of this view in the tee photo frame (APPAREL_PHOTO_FRAMES: Long Sleeve Tee photos are 1442 px tall), drawn instead of the outline. */
+  photo?: string | null;
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const fill = color || "#ffffff";
@@ -101,7 +103,7 @@ export function TeeZoneMap({ view, zones, preview, color, long = false, mini = f
   };
 
   return (
-    <svg viewBox="-40 0 1280 1373" role="img" aria-label={name} className={cn("h-full w-full", className)}>
+    <svg viewBox={`-40 0 1280 ${photo && long ? 1442 : 1373}`} role="img" aria-label={name} className={cn("h-full w-full", className)}>
       <defs>
         <clipPath id={`${uid}-clip`}><path d={path} /></clipPath>
         {(["b", "a"] as const).map((k) => (
@@ -111,12 +113,16 @@ export function TeeZoneMap({ view, zones, preview, color, long = false, mini = f
           </pattern>
         ))}
       </defs>
-      <path d={path} fill={fill} stroke={edge} strokeWidth={mini ? 18 : 5} strokeLinejoin="round" />
-      {view === "front" && (
+      {photo ? (
+        <image href={photo} x={0} y={0} width={1200} height={long ? 1442 : 1373} preserveAspectRatio="none" />
+      ) : (
+        <path d={path} fill={fill} stroke={edge} strokeWidth={mini ? 18 : 5} strokeLinejoin="round" />
+      )}
+      {view === "front" && !photo && (
         // The inside back of the collar, seen through the neck opening.
         <path d={`M 438 46 Q ${CX} 95 758 46 Q ${CX} 345 438 46 Z`} fill={light ? "rgba(0,0,0,.09)" : "rgba(0,0,0,.35)"} stroke={edge} strokeWidth={mini ? 10 : 3} />
       )}
-      {!mini && (
+      {!mini && !photo && (
         <g fill="none" stroke={seam} strokeWidth={4}>
           <path d={`M 425 ${view === "front" ? 52 : 56} Q ${CX} ${view === "front" ? 390 : 128} 771 ${view === "front" ? 52 : 56}`} />
           <path d="M 1022 160 Q 965 380 935 600" />
