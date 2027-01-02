@@ -12,7 +12,7 @@ const whiteBtn =
  */
 export function ShopClosingCta() {
   return (
-    <section className="border-y-2 border-zinc-900 bg-[#aeff00] text-zinc-900">
+    <section className="bg-[#aeff00] text-zinc-900">
       <div className="mx-auto grid w-full max-w-7xl items-end gap-x-16 gap-y-8 px-4 py-[clamp(44px,5vw,72px)] lg:grid-cols-2">
         <div>
           <h2 className="m-0 text-[clamp(40px,6vw,80px)] font-extrabold leading-[0.92] tracking-[-0.045em]">

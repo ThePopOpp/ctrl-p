@@ -1,8 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Download, FileText, Palette, Truck, Wrench, BookOpen, Video } from "lucide-react";
+import { ArrowDown, Download, FileText, Palette, Truck, Wrench, BookOpen, Video } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { RotatingWords } from "@/components/marketing/animated";
+import { PreflightHero } from "@/components/marketing/heroes/preflight-hero";
+import { PageHero } from "@/components/marketing/page-hero";
 
 const CATEGORIES = ["All resources", "File prep", "Design guides", "Materials", "Vehicle wraps", "Downloads"];
 
@@ -162,15 +165,27 @@ export default function ResourcesPage() {
   return (
     <div className="min-h-screen bg-white dark:bg-zinc-950">
 
-      {/* Hero */}
-      <section className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 px-4 py-14">
-        <div className="mx-auto max-w-3xl">
-          <h1 className="mb-3 text-4xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">Resources & guides</h1>
-          <p className="text-lg text-zinc-500 dark:text-zinc-400">
+      <PageHero
+        eyebrow="Resources & guides"
+        eyebrowIcon={BookOpen}
+        title="Print-perfect"
+        accent={<RotatingWords words={["files", "color", "banners", "wraps"]} interval={2800} />}
+        // On its own line so the rotating word's slot (sized to the longest
+        // word) never leaves a gap before it.
+        titleAfter={<span className="block">every time.</span>}
+        description={
+          <p>
             File prep guides, material comparisons, design templates, and everything else you need to get perfect results.
           </p>
-        </div>
-      </section>
+        }
+        actions={[
+          { label: "Browse the guides", href: "#guides", variant: "lime", icon: ArrowDown, iconAfter: true },
+          { label: "Ask a question", href: "/contact", variant: "outline" },
+        ]}
+        layout="balanced"
+        asideOnMobile
+        aside={<PreflightHero />}
+      />
 
       {/* Filter bar */}
       <div className="sticky top-16 z-20 border-b border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-sm px-4 py-3">
@@ -190,7 +205,7 @@ export default function ResourcesPage() {
       </div>
 
       {/* Grid */}
-      <main className="mx-auto max-w-5xl px-4 py-10">
+      <main id="guides" className="mx-auto max-w-5xl scroll-mt-32 px-4 py-10">
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((r) => (
             <div key={r.id} className="group flex flex-col rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 hover:shadow-md transition-shadow cursor-pointer">

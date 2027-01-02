@@ -10,8 +10,9 @@
 <link rel="icon" type="image/png" href="/logos/favicon.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&family=Playfair+Display:wght@400;600;700&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="/vision-art-chart/builder.css?v=20270101" />
+<!-- The chart typefaces (public/vision-art-chart/layout.js FONTS); font files download only when used. -->
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800;900&family=Montserrat:wght@400;500;600;700;800;900&family=Poppins:wght@400;500;600;700;800&family=Work+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&family=Josefin+Sans:wght@400;600;700&family=Oswald:wght@400;500;600;700&family=Barlow+Condensed:wght@400;500;600;700;800&family=Bebas+Neue&family=Anton&family=DM+Serif+Display&family=Playfair+Display:wght@400;600;700;800;900&family=Libre+Baskerville:wght@400;700&family=Cormorant+Garamond:wght@500;600;700&family=Abril+Fatface&family=Roboto+Mono:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/vision-art-chart/builder.css?v=20270102" />
 </head>
 <body>
 
@@ -32,8 +33,14 @@
 <script crossorigin src="https://unpkg.com/htm@3.1.1/dist/htm.umd.js"></script>
 
 <!-- Sizes, materials, frames and prices: browser copy of lib/products/vision-art-chart.ts -->
-<script src="/vision-art-chart/rules.js?v=20270101"></script>
+<script src="/vision-art-chart/rules.js?v=20270102"></script>
+<!-- The 50 state silhouettes and starter rows -->
+<script src="/vision-art-chart/states.js?v=20270102" defer></script>
+<!-- The layout engine (row positions, justify, print check) -->
+<script src="/vision-art-chart/layout.js?v=20270102" defer></script>
+<!-- Brand select, menus, sliders, tour -->
+<script src="/vision-art-chart/ui.js?v=20270102" defer></script>
 <!-- The builder -->
-<script src="/vision-art-chart/vision-chart.js?v=20270101" defer></script>
+<script src="/vision-art-chart/vision-chart.js?v=20270102" defer></script>
 </body>
 </html>

@@ -17,6 +17,9 @@ export type PhotoFrame = { w: number; h: number; ppi: number; cx: number; cy: nu
 
 export const APPAREL_PHOTO_FRAMES = {
   tee: { w: 1200, h: 1373, ppi: 30.5, cx: 598, cy: 494 },
+  // Long Sleeve Tee photos share the tee's collar, hem, scale and print center;
+  // the canvas is taller so the cuffs (which hang below the hem) aren't cut off.
+  "long-sleeve-tee": { w: 1200, h: 1442, ppi: 30.5, cx: 598, cy: 494 },
   "flat-bill": { w: 1000, h: 850, ppi: 113, cx: 500, cy: 455 },
   "dad-hat": { w: 1000, h: 966, ppi: 118, cx: 500, cy: 478 },
   trucker: { w: 1000, h: 959, ppi: 113, cx: 500, cy: 470 },
@@ -28,7 +31,7 @@ export type ApparelKind = "hat" | "garment";
 /** The photo frame for a garment / hat style (hats default to the flat bill framing). */
 export function photoFrame(kind: ApparelKind | null | undefined, style: string | null | undefined): PhotoFrame | null {
   if (!kind) return null;
-  if (kind === "garment") return APPAREL_PHOTO_FRAMES.tee;
+  if (kind === "garment") return /long sleeve/i.test(String(style ?? "")) ? APPAREL_PHOTO_FRAMES["long-sleeve-tee"] : APPAREL_PHOTO_FRAMES.tee;
   const s = String(style ?? "");
   if (/beanie/i.test(s)) return APPAREL_PHOTO_FRAMES.beanie;
   if (/dad|unstructured/i.test(s)) return APPAREL_PHOTO_FRAMES["dad-hat"];

@@ -32,7 +32,7 @@ export function DesignLibrary({ library }: { library: LibraryPicks }) {
             aria-label={`${card.name}: open this ${card.kind === "templates" ? "template" : "style"} in the designer`}
             className="group block w-[min(300px,74vw)] md:w-auto"
           >
-            <div className="relative aspect-[4/3] overflow-hidden rounded-[14px] bg-[#e7eadf] dark:bg-zinc-800">
+            <div className="relative aspect-[4/3] overflow-hidden rounded-[14px] bg-[#ecedef] dark:bg-zinc-800">
               <DesignPreview card={card} inset="inset-[9%]" />
             </div>
             <div className="mb-0.5 mt-3 truncate text-base font-semibold md:text-lg">{card.name}</div>

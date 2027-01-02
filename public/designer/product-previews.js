@@ -9,6 +9,11 @@
  *    aspect ratio into each product's print area and drawn onto the product's
  *    photo / drawing; cards draw lazily as they scroll into view. Clicking a
  *    card switches the designer to that product and keeps the design.
+ *    Hovering a card (or focusing it with the keyboard) shows it larger in a
+ *    floating preview left of the column (#pp-hover; no motion with
+ *    prefers-reduced-motion). The column is resizable from its left edge
+ *    (designer/js/panels.js; localStorage "pp-col-width"): the grid gets more,
+ *    bigger cards as it widens and they redraw at the new size.
  * 2. Realistic garments and bottles on the canvas: the shirt / hat photo's
  *    folds, shadows and highlights are drawn again over the customer's art
  *    (shading maps derived from the photo at runtime: multiply for shadows,
@@ -30,6 +35,8 @@
   const RENDER_DEBOUNCE_MS = 450;
   const MAX_CARDS = 20;
   const COLUMN_KEY = 'pp-column';  // localStorage: 'open' | 'closed'
+  const COLUMN_WIDTH = { key: 'pp-col-width', min: 220, max: 640, def: 264 };  // px (localStorage: the width)
+  const HOVER_DELAY_MS = 110;
   const $ = id => document.getElementById(id);
 
   // ── Small helpers ─────────────────────────────────────────
@@ -466,7 +473,15 @@
     const w = Number(s?.width), h = Number(s?.height);
     return w > 0 && h > 0 ? { w, h, shape: s.shape || 'rect' } : { w: 24, h: 18, shape: 'rect' };
   }
-  function pickProducts() {
+  /** Cards per row in the column's grid now (.pp-grid: minmax(112px, 1fr), gap 8; the list has 10px padding). */
+  function gridColumns() {
+    const list = $('pp-list');
+    const w = list && list.clientWidth ? list.clientWidth - 20 : 244;
+    return Math.max(2, Math.floor((w + 8) / 120));
+  }
+  // cols: cards per row. A wider column shows more of each kind, so its rows fill up.
+  function pickProducts(cols = 2) {
+    const max = Math.max(MAX_CARDS, cols * 10);
     const all = (Array.isArray(designerProducts) ? designerProducts : []).filter(usable);
     const cur = typeof designerCurrentRecord === 'function' ? designerCurrentRecord() : null;
     const curKind = cur ? kindOf(cur) : currentProduct === 'hat' ? 'hat' : null;
@@ -476,17 +491,17 @@
     // Same category first, then one of each other kind.
     if (cur?.category) {
       const heading = designerTitle(cur.category);
-      all.filter(p => p.category === cur.category && !seen.has(p.id)).sort((a, b) => rank(a) - rank(b)).slice(0, 4).forEach(p => add(p, heading));
+      all.filter(p => p.category === cur.category && !seen.has(p.id)).sort((a, b) => rank(a) - rank(b)).slice(0, cols * 2).forEach(p => add(p, heading));
     }
-    // Two of each kind where there are two (the grid is two columns): the preferred ones, then the best-ranked.
+    // A row of each kind where there are that many (two on the default column): the preferred ones, then the best-ranked.
     for (const k of KIND_ORDER) {
-      if (out.length >= MAX_CARDS) break;
+      if (out.length >= max) break;
       if (k === curKind || out.some(x => x.kind === k)) continue;
       const pref = (PREFERRED[k] || []).map(slug => all.find(p => p.slug === slug)).filter(Boolean);
       const rest = all.filter(p => kindOf(p) === k && !pref.includes(p)).sort((a, b) => rank(a) - rank(b));
-      [...pref, ...rest].filter(p => !seen.has(p.id)).slice(0, 2).forEach(p => add(p, KIND_HEADING[k]));
+      [...pref, ...rest].filter(p => !seen.has(p.id)).slice(0, cols).forEach(p => add(p, KIND_HEADING[k]));
     }
-    return out.slice(0, MAX_CARDS);
+    return out.slice(0, max);
   }
 
   // ── Mockup recipes: draw product + art into an S × S canvas ──
@@ -520,7 +535,8 @@
     async tee(ctx, S, p) {
       const ph = garmentPhoto(p, ppDesign?.light);
       if (!ph) return RECIPES.flat(ctx, S, p);
-      const F = APPAREL_PHOTO_FRAMES['tee'];
+      // The style's photo frame (Long Sleeve Tee photos are taller; same print center and scale).
+      const F = (typeof genPhotoFrame === 'function' && genPhotoFrame('garment', ph.style)) || APPAREL_PHOTO_FRAMES['tee'];
       let box;
       const cur = isGeneric(currentProduct) && genApparelKind() === 'garment' ? genSurface() : null;
       if (cur?.full && typeof genTeePhotoRect === 'function') {
@@ -747,16 +763,8 @@
     return observer;
   }
   function cardStamp() { return `${ppDesign ? ppDesign.ver : 'none'}|${isDark() ? 'd' : 'l'}|${coverage() || ''}|${isGeneric(currentProduct) && genApparelKind() === 'garment' && genSurface()?.full ? 'F' : ''}`; }
-  async function drawCard(card) {
-    if (!card.isConnected) { cards.delete(card); return; }
-    const stamp = cardStamp();
-    if (card._ppStamp === stamp || card._ppDrawing === stamp) return;
-    card._ppDrawing = stamp;
-    const p = (designerProducts || []).find(x => x.id === card.dataset.id);
-    const canvas = card.querySelector('canvas');
-    if (!p || !canvas) return;
-    const css = Math.max(80, canvas.clientWidth || 110);
-    const S = Math.round(css * Math.min(2, Math.max(1, window.devicePixelRatio || 1)));
+  /** The product with the design on it, as an S × S canvas. */
+  async function paintProduct(p, S) {
     const off = makeCanvas(S, S), ctx = off.getContext('2d');
     try {
       sceneBackground(ctx, S);
@@ -765,6 +773,21 @@
       // A photo that won't load: the flat piece instead.
       try { const c2 = off.getContext('2d'); c2.globalCompositeOperation = 'source-over'; sceneBackground(c2, S); flatPiece(c2, S, p, { pad: 0.1 }); } catch { /* leave the background */ }
     }
+    return off;
+  }
+  const cardProduct = card => (designerProducts || []).find(x => x.id === card.dataset.id);
+  async function drawCard(card) {
+    if (!card.isConnected) { cards.delete(card); return; }
+    const p = cardProduct(card);
+    const canvas = card.querySelector('canvas');
+    if (!p || !canvas) return;
+    // Drawn at the card's size (the column is resizable): a wider column redraws sharper.
+    const css = Math.max(80, canvas.clientWidth || 110);
+    const S = Math.round(css * Math.min(2, Math.max(1, window.devicePixelRatio || 1)) / 16) * 16;
+    const stamp = `${cardStamp()}|${S}`;
+    if (card._ppStamp === stamp || card._ppDrawing === stamp) return;
+    card._ppDrawing = stamp;
+    const off = await paintProduct(p, S);
     if (card._ppDrawing !== stamp) return; // superseded by a newer design
     canvas.width = S; canvas.height = S;
     canvas.getContext('2d').drawImage(off, 0, 0);
@@ -782,14 +805,88 @@
       if (!card.isConnected) { cards.delete(card); return; }
       if (card._ppVisible || !observer) drawCard(card);
     });
+    if (hoverCard && $('pp-hover')?.classList.contains('pp-on')) showHover(hoverCard);
+  }
+
+  // ── Hover / focus preview: the card's product, bigger, left of the column ──
+  let hoverCard = null, hoverTimer = 0, hoverToken = 0;
+  function hoverBox() {
+    let el = $('pp-hover');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'pp-hover';
+      el.setAttribute('aria-hidden', 'true'); // the card's own label says it all
+      el.innerHTML = '<canvas width="8" height="8"></canvas><div class="pp-hover-name"></div><div class="pp-hover-price"></div>';
+      document.body.appendChild(el);
+    }
+    el.classList.toggle('pp-dark', isDark());
+    return el;
+  }
+  function queueHover(card) {
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => showHover(card), HOVER_DELAY_MS);
+  }
+  function showHover(card) {
+    const col = $('pp-col');
+    if (!card?.isConnected || !col || col.hidden || !col.contains(card) || window.innerWidth < 1024 || document.body.classList.contains('dn-resizing')) return;
+    const p = cardProduct(card);
+    if (!p) return;
+    const cr = col.getBoundingClientRect(), r = card.getBoundingClientRect();
+    if (r.bottom < cr.top || r.top > cr.bottom) return;
+    const PAD = 8, INFO = 46;
+    // Left of the column, over the canvas; as big as fits (and clearly bigger than the card).
+    const size = Math.round(Math.min(360, cr.left - 56 - 32, window.innerHeight - 96 - INFO - 24));
+    if (size < Math.max(170, r.width * 1.3)) return; // no room: the card's own zoom has to do
+    const el = hoverBox();
+    const H = size + INFO;
+    const left = cr.left - size - 14;
+    const top = Math.max(100, Math.min(window.innerHeight - H - 10, r.top + r.height / 2 - H / 2));
+    el.style.width = `${size}px`;
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(top)}px`;
+    el.style.transformOrigin = `100% ${Math.round(Math.max(0, Math.min(H, r.top + r.height / 2 - top)))}px`; // grows out of the card
+    el.querySelector('.pp-hover-name').textContent = p.name || '';
+    el.querySelector('.pp-hover-price').textContent = p.from_price != null ? `From ${designerMoney(p.from_price)}` : 'Custom quote';
+    const cv = el.querySelector('canvas');
+    const S = Math.round((size - 2 * PAD) * Math.min(2, Math.max(1, window.devicePixelRatio || 1)));
+    if (cv.width !== S) { cv.width = S; cv.height = S; }
+    const ctx = cv.getContext('2d');
+    const token = ++hoverToken;
+    const stamp = `${cardStamp()}|${S}`;
+    const big = card._ppBig;
+    if (big && big.stamp === stamp) ctx.drawImage(big.canvas, 0, 0);
+    else {
+      // The card's picture at once, then a sharp one at this size.
+      const small = card.querySelector('canvas');
+      ctx.imageSmoothingQuality = 'high';
+      if (small && small.width > 8) ctx.drawImage(small, 0, 0, S, S);
+      paintProduct(p, S).then(off => {
+        card._ppBig = { stamp, canvas: off };
+        if (token === hoverToken) ctx.drawImage(off, 0, 0);
+      });
+    }
+    hoverCard?.classList.remove('pp-hovered');
+    hoverCard = card;
+    card.classList.add('pp-hovered');
+    el.classList.add('pp-on');
+  }
+  function hideHover() {
+    clearTimeout(hoverTimer);
+    hoverToken++;
+    hoverCard?.classList.remove('pp-hovered');
+    hoverCard = null;
+    $('pp-hover')?.classList.remove('pp-on');
   }
   function buildList(container) {
+    hideHover();
     cards.forEach(c => { if (container.contains(c)) { observer?.unobserve(c); cards.delete(c); } });
     container.innerHTML = '';
     const note = text => { const d = document.createElement('div'); d.className = 'pp-note'; d.textContent = text; container.appendChild(d); };
     if (!currentProduct) { note('Choose a product to see your design on others.'); return; }
     if (!designerProducts?.length) { note(designerCatalogStatus === 'loading' ? 'Loading products…' : 'Products are unavailable right now.'); return; }
-    const picks = pickProducts();
+    const cols = container.id === 'pp-list' ? gridColumns() : 2;
+    container._ppCols = cols;
+    const picks = pickProducts(cols);
     if (!picks.length) { note('No other products to show.'); return; }
     note('Add text, a logo or an image and it shows up on each product.');
     container.lastChild.classList.add('pp-empty-note');
@@ -814,6 +911,10 @@
         card.querySelector('.pp-name').textContent = p.name;
         card.querySelector('.pp-price').textContent = p.from_price != null ? `From ${designerMoney(p.from_price)}` : 'Custom quote';
         card.addEventListener('click', () => switchTo(p.id));
+        card.addEventListener('pointerenter', e => { if (e.pointerType !== 'touch') queueHover(card); });
+        card.addEventListener('pointerleave', hideHover);
+        card.addEventListener('focus', () => { if (card.matches(':focus-visible')) queueHover(card); });
+        card.addEventListener('blur', hideHover);
         grid.appendChild(card);
         cards.add(card);
         if (obs) obs.observe(card);
@@ -826,6 +927,7 @@
 
   // ── Switching product, keeping the design ─────────────────
   function switchTo(id) {
+    hideHover();
     const rec = (designerProducts || []).find(p => p.id === id);
     if (!rec || typeof selectDesignerProduct !== 'function') return;
     const from = getPrintAreaBounds();
@@ -858,7 +960,7 @@
     const st = document.createElement('style');
     st.id = 'pp-style';
     st.textContent = `
-      #pp-col { width: 264px; flex-shrink: 0; background: #fff; border-left: 1px solid #e4e4e7; display: flex; flex-direction: column; min-height: 0; }
+      #pp-col { width: 264px; flex-shrink: 0; background: #fff; border-left: 1px solid #e4e4e7; display: flex; flex-direction: column; min-height: 0; position: relative; }
       #pp-col[hidden], #pp-tab[hidden] { display: none !important; }
       .pp-head { display: flex; align-items: flex-start; gap: 8px; padding: 12px 12px 10px; border-bottom: 1px solid #f0f0f0; flex-shrink: 0; }
       .pp-title { font-size: 13px; font-weight: 700; color: #18181b; line-height: 1.3; }
@@ -867,11 +969,27 @@
       .pp-hide:hover { background: #f4f4f5; color: #18181b; }
       .pp-list { flex: 1; overflow-y: auto; padding: 0 10px 16px; }
       .pp-h { font-size: 10px; font-weight: 700; color: #a1a1aa; text-transform: uppercase; letter-spacing: .05em; margin: 12px 2px 6px; }
-      .pp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      /* Two columns at the default width; more (and bigger cards) as the column widens. */
+      .pp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
       .pp-card { display: flex; flex-direction: column; border: 1.5px solid #e4e4e7; border-radius: 9px; background: #fff; cursor: pointer; overflow: hidden; text-align: left; padding: 0; font: inherit; transition: border-color .12s, box-shadow .12s; min-width: 0; }
-      .pp-card:hover { border-color: #93c5fd; box-shadow: 0 2px 10px rgba(0,0,0,.07); }
+      .pp-card:hover, .pp-card.pp-hovered { border-color: #93c5fd; box-shadow: 0 2px 10px rgba(0,0,0,.07); }
       .pp-card:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
-      .pp-thumb { display: block; width: 100%; aspect-ratio: 1 / 1; height: auto; background: #f1f1f3; }
+      .pp-thumb { display: block; width: 100%; aspect-ratio: 1 / 1; height: auto; background: #f1f1f3; transition: transform .28s cubic-bezier(.2,.8,.2,1); }
+      .pp-card:hover .pp-thumb, .pp-card:focus-visible .pp-thumb, .pp-card.pp-hovered .pp-thumb { transform: scale(1.07); }
+      #pp-hover { position: fixed; z-index: 35; pointer-events: none; padding: 8px; border-radius: 14px; background: #fff; border: 1px solid #e4e4e7; box-shadow: 0 18px 50px rgba(0,0,0,.22); opacity: 0; visibility: hidden; transform: scale(.88); transition: opacity .16s ease, transform .22s cubic-bezier(.2,.8,.2,1), visibility 0s linear .22s; }
+      #pp-hover.pp-on { opacity: 1; visibility: visible; transform: none; transition: opacity .16s ease, transform .22s cubic-bezier(.2,.8,.2,1), visibility 0s; }
+      #pp-hover canvas { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; border-radius: 9px; background: #f1f1f3; }
+      .pp-hover-name { font-size: 13px; font-weight: 700; color: #18181b; line-height: 1.3; padding: 8px 4px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .pp-hover-price { font-size: 11.5px; color: #71717a; padding: 2px 4px 2px; }
+      #pp-hover.pp-dark { background: #232327; border-color: #3f3f46; }
+      #pp-hover.pp-dark canvas { background: #2c2c31; }
+      #pp-hover.pp-dark .pp-hover-name { color: #f4f4f5; }
+      #pp-hover.pp-dark .pp-hover-price { color: #a1a1aa; }
+      @media (prefers-reduced-motion: reduce) {
+        .pp-thumb, #pp-hover, #pp-hover.pp-on { transition: none; }
+        .pp-card:hover .pp-thumb, .pp-card:focus-visible .pp-thumb, .pp-card.pp-hovered .pp-thumb { transform: none; }
+        #pp-hover { transform: none; }
+      }
       .pp-loading .pp-thumb { animation: pp-pulse 1.2s ease-in-out infinite; }
       @keyframes pp-pulse { 50% { opacity: .55; } }
       .pp-name { display: block; font-size: 11.5px; font-weight: 600; color: #18181b; line-height: 1.25; padding: 7px 8px 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -885,7 +1003,7 @@
       .pp-mob-panel .pp-head { border-bottom: none; padding-bottom: 2px; }
       .pp-mob-panel .pp-list { padding: 0 12px 20px; }
       .pp-mob-panel .pp-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
-      @media (max-width: 1023px) { #pp-col, #pp-tab { display: none !important; } #pp-mob-btn { display: flex; } }
+      @media (max-width: 1023px) { #pp-col, #pp-tab, #pp-hover { display: none !important; } #pp-mob-btn { display: flex; } }
       #pp-col.pp-dark, #pp-tab.pp-dark { background: #18181b; border-left-color: #27272a; }
       .pp-dark .pp-head { border-bottom-color: #27272a; }
       .pp-dark .pp-title, .pp-dark .pp-name { color: #f4f4f5; }
@@ -918,7 +1036,8 @@
         <div><div class="pp-title">On other products</div><div class="pp-sub">Your design, fitted to each one. Click to switch.</div></div>
         <button type="button" class="pp-hide" title="Hide" aria-label="Hide other products"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></button>
       </div>
-      <div class="pp-list thin-scroll" id="pp-list"></div>`;
+      <div class="pp-list thin-scroll" id="pp-list"></div>
+      <div class="dn-resizer pp-resize" style="left:-6px;" tabindex="0" aria-label="Resize the other products column"><span class="dn-resizer-knob"></span></div>`;
     const tab = document.createElement('button');
     tab.type = 'button';
     tab.id = 'pp-tab';
@@ -927,6 +1046,18 @@
     canvasBg.after(col);
     col.after(tab);
     col.querySelector('.pp-hide').addEventListener('click', () => setColumn(false));
+    col.querySelector('.pp-list').addEventListener('scroll', hideHover, { passive: true });
+    col.addEventListener('keydown', e => { if (e.key === 'Escape') hideHover(); });
+    // Drag the left edge (or focus it and use the arrow keys) to resize: more and bigger cards.
+    if (typeof window.dnMakeResizable === 'function') {
+      window.dnMakeResizable({
+        target: col, handle: col.querySelector('.pp-resize'), edge: 'left',
+        key: COLUMN_WIDTH.key, min: COLUMN_WIDTH.min, max: COLUMN_WIDTH.max, def: COLUMN_WIDTH.def,
+        onStart: hideHover,
+        // More cards per row: pick more products of each kind; else redraw the cards at their new size.
+        onEnd: () => { const list = $('pp-list'); if (list && list._ppCols !== gridColumns()) refreshList(true); else redrawCards(); },
+      });
+    }
     tab.addEventListener('click', () => setColumn(true));
     const mob = document.createElement('button');
     mob.type = 'button';
@@ -941,6 +1072,8 @@
     if (!col || !tab) return;
     col.hidden = !open;
     tab.hidden = open;
+    if (!open) hideHover();
+    if (open && typeof window.dnReclampPanels === 'function') window.dnReclampPanels();
     if (open) refreshList(true);
     if (refit) refitCanvas();
   }
@@ -950,6 +1083,7 @@
   }
   /** The canvas area changed width: zoom the generic canvas to fit again (as genAutoFit does on load). */
   function refitCanvas() {
+    if (typeof window.dnRefitCanvas === 'function') { window.dnRefitCanvas(); return; }
     const svg = $('card-svg');
     if (!svg || !isGeneric(currentProduct) || typeof genAutoFit !== 'function') return;
     const w = Number(svg.getAttribute('width')), h = Number(svg.getAttribute('height'));
@@ -977,7 +1111,7 @@
   }
   function syncTheme() {
     const dark = isDark();
-    ['pp-col', 'pp-tab'].forEach(id => $(id)?.classList.toggle('pp-dark', dark));
+    ['pp-col', 'pp-tab', 'pp-hover'].forEach(id => $(id)?.classList.toggle('pp-dark', dark));
     redrawCards();
   }
 

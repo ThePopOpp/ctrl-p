@@ -26,6 +26,11 @@ export type PageHeroProps = {
   asideOnMobile?: boolean;
   /** compact: less vertical padding and a smaller headline (FAQ, blog). */
   size?: "default" | "compact";
+  /**
+   * default: copy plus a 460px visual. balanced: two equal columns on large
+   * screens (for the animated diagrams), stacked on small ones.
+   */
+  layout?: "default" | "balanced";
   className?: string;
 };
 
@@ -48,9 +53,11 @@ export function PageHero({
   aside,
   asideOnMobile = false,
   size = "default",
+  layout = "default",
   className,
 }: PageHeroProps) {
   const compact = size === "compact";
+  const balanced = layout === "balanced" && !!aside;
   let i = 0;
   return (
     <section
@@ -73,7 +80,8 @@ export function PageHero({
           CONTAINER,
           "grid items-center gap-12",
           compact ? "pb-12 pt-12 lg:pb-16 lg:pt-16" : "pb-16 pt-14 lg:pb-24 lg:pt-20",
-          aside && "lg:grid-cols-[minmax(0,1fr)_minmax(0,460px)] lg:gap-16",
+          aside && !balanced && "lg:grid-cols-[minmax(0,1fr)_minmax(0,460px)] lg:gap-16",
+          balanced && "lg:grid-cols-2 lg:gap-14",
         )}
       >
         <div className="min-w-0">
@@ -99,7 +107,9 @@ export function PageHero({
               "mk-rise max-w-[20ch] font-bold tracking-[-0.035em] text-zinc-900 [text-wrap:balance] dark:text-zinc-50",
               compact
                 ? "text-[38px] leading-[1.05] sm:text-[48px] lg:text-[56px]"
-                : "text-[42px] leading-[1.02] sm:text-[56px] lg:text-[68px]",
+                : balanced
+                  ? "text-[42px] leading-[1.03] sm:text-[54px] lg:text-[60px]"
+                  : "text-[42px] leading-[1.02] sm:text-[56px] lg:text-[68px]",
             )}
             style={step(i++)}
           >

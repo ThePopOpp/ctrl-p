@@ -15,7 +15,7 @@
 // twelve of one kind. Pure and deterministic: the same catalog always gives
 // the same pages.
 
-import { DEPARTMENTS } from "@/components/shop/shop-categories";
+import { DEPARTMENTS, shopCategory } from "@/components/shop/shop-categories";
 
 export type RankableProduct = {
   id: string;
@@ -91,7 +91,8 @@ function withinCategory(a: RankableProduct, b: RankableProduct) {
 function interleave(list: RankableProduct[]): RankableProduct[] {
   const byCategory = new Map<string, RankableProduct[]>();
   for (const p of list) {
-    const key = p.category ?? "";
+    // Merged categories ("yard-signs" → "rigid-signs") take turns as one.
+    const key = shopCategory(p.category);
     byCategory.set(key, [...(byCategory.get(key) ?? []), p]);
   }
   const queues = [...byCategory.entries()]

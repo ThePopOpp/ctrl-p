@@ -24,7 +24,8 @@ import {
 import { CardSlider } from "@/components/marketing/card-slider";
 import { CtaSection } from "@/components/marketing/cta-section";
 import { CONTAINER, EYEBROW, H2, PHONE, SECTION_Y } from "@/components/marketing/brand";
-import { HeroChipCloud, PageHero } from "@/components/marketing/page-hero";
+import { ToolsHubHero } from "@/components/marketing/heroes/tools-hub-hero";
+import { PageHero } from "@/components/marketing/page-hero";
 
 export const metadata: Metadata = {
   title: "Mission — controlp.io",
@@ -139,6 +140,7 @@ export default function MissionPage() {
     <div className="min-h-screen bg-white dark:bg-zinc-950">
       <PageHero
         eyebrow="Our mission"
+        eyebrowIcon={Target}
         title="Professional print and custom products,"
         accent="for everyone."
         description={
@@ -152,21 +154,9 @@ export default function MissionPage() {
           { label: "Start designing", href: "/designer.html", variant: "lime", icon: ArrowRight, iconAfter: true },
           { label: "Explore Wall Studio", href: "/studio", variant: "outline" },
         ]}
-        aside={
-          <HeroChipCloud
-            centerIcon={Target}
-            centerLabel="Customize anything"
-            centerCaption="Self-serve tools, real people"
-            chips={[
-              { icon: PenTool, label: "Online designer" },
-              { icon: Sparkles, label: "AI Design" },
-              { icon: Calculator, label: "Live pricing" },
-              { icon: PanelsTopLeft, label: "Wall Studio" },
-              { icon: ScanSearch, label: "File review" },
-              { icon: MapPin, label: "Made in Chandler" },
-            ]}
-          />
-        }
+        layout="balanced"
+        asideOnMobile
+        aside={<ToolsHubHero />}
       />
 
       {/* Mission statement + objectives */}

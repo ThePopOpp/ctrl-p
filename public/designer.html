@@ -432,6 +432,36 @@
   .dh-label { font-size:12.5px; font-weight:600; color:#18181b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dh-meta { font-size:11px; color:#a1a1aa; }
   .dh-row.cur .dh-meta { color:#4d7c0f; font-weight:600; }
+
+  /* ─── Resizable side panels (designer/js/panels.js): a handle on the tool panel's right edge and on "On other products"' left edge ─── */
+  .dn-resizer { position:absolute; top:0; bottom:0; width:10px; z-index:15; cursor:col-resize; touch-action:none; outline:none; }
+  .dn-resizer::after { content:''; position:absolute; top:0; bottom:0; left:4px; width:2px; background:transparent; transition:background .12s; }
+  .dn-resizer:hover::after, .dn-resizer.dn-drag::after { background:#93c5fd; }
+  .dn-resizer:focus-visible::after { background:#2563eb; }
+  .dn-resizer-knob { position:absolute; top:50%; left:0; width:10px; height:40px; margin-top:-20px; border-radius:5px; background:#fff repeating-linear-gradient(0deg,#a1a1aa 0 1.5px,transparent 1.5px 4px) center/2px 14px no-repeat; border:1px solid #d4d4d8; box-shadow:0 1px 4px rgba(0,0,0,.1); opacity:0; transition:opacity .12s; pointer-events:none; }
+  .dn-resizer:hover .dn-resizer-knob, .dn-resizer:focus-visible .dn-resizer-knob, .dn-resizer.dn-drag .dn-resizer-knob { opacity:1; }
+  .dn-resizer:focus-visible .dn-resizer-knob { border-color:#2563eb; box-shadow:0 0 0 2px rgba(37,99,235,.25); }
+  body.dn-resizing, body.dn-resizing * { cursor:col-resize !important; user-select:none !important; }
+  #dn-panel-edge { position:relative; width:0; flex-shrink:0; z-index:15; }
+  @media (max-width: 1023px) { #dn-panel-edge, .dn-resizer { display:none !important; } }
+  @media (prefers-reduced-motion: reduce) { .dn-resizer::after, .dn-resizer-knob { transition:none; } }
+  /* Galleries in a widened tool panel get more columns (inline grids keep their default below WIDE_AT). */
+  #tool-panel[data-wide] .dn-tiles { grid-template-columns:repeat(auto-fill, minmax(var(--dn-tile, 150px), 1fr)) !important; }
+  .dn-tiles.dn-t3 { --dn-tile:104px; }
+
+  /* ─── Copy to the other side (designer/js/sides.js) ─── */
+  #dn-side-copy { position:absolute; z-index:11; display:flex; align-items:center; gap:6px; padding:6px 11px; border-radius:999px; border:1px solid #e4e4e7; background:rgba(255,255,255,.96); color:#18181b; font:600 11.5px/1 Inter,system-ui,sans-serif; cursor:pointer; white-space:nowrap; box-shadow:0 1px 4px rgba(0,0,0,.12); }
+  #dn-side-copy:hover { border-color:#93c5fd; background:#eff6ff; color:#1d4ed8; }
+  #dn-side-copy:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+  #dn-side-copy[hidden] { display:none !important; }
+  #dn-side-copy-menu { position:absolute; z-index:14; display:flex; flex-direction:column; min-width:170px; padding:4px; border-radius:9px; border:1px solid #e4e4e7; background:#fff; box-shadow:0 8px 24px rgba(0,0,0,.14); }
+  #dn-side-copy-menu button { border:none; background:none; text-align:left; padding:8px 10px; border-radius:6px; font:500 12.5px/1.2 Inter,system-ui,sans-serif; color:#18181b; cursor:pointer; }
+  #dn-side-copy-menu button:hover, #dn-side-copy-menu button:focus-visible { background:#f4f4f5; outline:none; }
+  .ds-block { padding:10px 12px; border-bottom:1px solid #f0f0f0; }
+  .ds-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:7px; }
+  .ds-sub { font-size:11px; color:#a1a1aa; font-weight:600; }
+  .ds-note { font-size:11px; color:#71717a; line-height:1.45; margin-top:6px; }
+  .ds-hint { background:#fafafa; }
 </style>
 </head>
 <body>
@@ -589,6 +619,8 @@
 
   <!-- CONTEXT PANEL -->
   <div id="tool-panel" style="width:400px;background:white;border-right:1px solid #e4e4e7;overflow-y:auto;flex-shrink:0;display:flex;flex-direction:column;" class="thin-scroll"></div>
+  <!-- Drag (or focus + arrow keys) to resize the tool panel (designer/js/panels.js) -->
+  <div id="dn-panel-edge"><div id="dn-panel-resize" class="dn-resizer" style="left:-6px;" tabindex="0" aria-label="Resize the tools panel"><span class="dn-resizer-knob"></span></div></div>
 
   <!-- CANVAS AREA -->
   <div class="canvas-bg" style="flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;">
@@ -1963,6 +1995,7 @@ function buildCanvas() {
   dnMarkAreaGuides();
   dnSyncAreaGuides();
   dnUpdateInkChip();
+  if (typeof dnSidesSync === 'function') dnSidesSync(); // "Copy to back" (designer/js/sides.js)
 }
 
 function reattachPreservedLayers(preservedLayers = layers) {
@@ -2156,6 +2189,7 @@ function showProductPicker() {
   currentProduct = null;
   document.getElementById('side-switcher').style.display = 'none';
   document.getElementById('canvas-labels').style.display = 'none';
+  if (typeof dnSidesSync === 'function') dnSidesSync();
   setTool('swap');
 }
 
@@ -3407,6 +3441,7 @@ function renderLayers() {
         </div>
       </div>
       ${dnInkStatusHtml()}
+      ${typeof dnSidesLayersHtml === 'function' ? dnSidesLayersHtml() : ''}
       <div class="dl-list thin-scroll" role="listbox" aria-label="Layers, top first" aria-multiselectable="true">
         ${layers.length ? rows : `<div style="padding:20px 16px;text-align:center;font-size:12px;color:#a1a1aa;">No layers yet.<br>Add text or designs to start.</div>`}
         ${baseRow}
@@ -3631,7 +3666,7 @@ function renderMyAiDesigns() {
     <div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin:16px 0 4px;">AI designs</div>
     ${order.map(key => `
       <div style="font-size:11.5px;font-weight:700;color:#18181b;margin:10px 0 6px;">${escapeHtml(mdCategoryLabel(key))}${key && key === here ? ' <span style="font-weight:500;color:#71717a;">· this product</span>' : ''} <span style="font-weight:500;color:#a1a1aa;">(${groups.get(key).length})</span></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${groups.get(key).map(tile).join('')}</div>`).join('')}`;
+      <div class="dn-tiles" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${groups.get(key).map(tile).join('')}</div>`).join('')}`;
 }
 
 /** Put an earlier AI design on the canvas from Designs (it becomes a version in AI Design). */
@@ -4701,7 +4736,7 @@ function renderShapes() {
   return `
     <div style="padding:8px 12px 8px;border-bottom:1px solid #f0f0f0;flex-shrink:0;">
       <div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin-bottom:7px;">Shape</div>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px;">
+      <div class="dn-tiles dn-t3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px;">
         ${types.map(t => `
           <button class="shape-tile${shapeState.type===t.key?' active':''}" draggable="true"
             ondragstart="shapeState.type='${t.key}';event.dataTransfer.setData('application/x-ctrlp-shape','${t.key}');event.dataTransfer.effectAllowed='copy';"
@@ -4971,7 +5006,7 @@ function renderIcons() {
       </div>
     </div>
     <div style="padding:10px 12px;overflow-y:auto;flex:1;" class="thin-scroll">
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+      <div class="dn-tiles dn-t3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
         ${iconLibrary === 'custom' ? filteredCustom.map(([key,label])=> key === '__'
             ? `<div style="grid-column:1/-1;font-size:9px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.06em;padding:8px 0 2px;margin-top:2px;">${label}</div>`
             : `<button onclick="addCustomIcon('${key}','${label}')" style="height:62px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:1.5px solid #e4e4e7;border-radius:6px;background:white;cursor:pointer;">
@@ -5134,7 +5169,7 @@ function renderPatterns() {
       </div>
     </div>
     <div style="padding:10px 12px;overflow-y:auto;flex:1;" class="thin-scroll">
-      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;">
+      <div class="dn-tiles" style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;">
         ${filtered.map(pattern => {
           const id = `preview-${pattern.key}`;
           return `<button onclick="addPattern('${pattern.key}')" style="height:94px;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:5px;border:1.5px solid #e4e4e7;border-radius:6px;background:white;cursor:pointer;padding:6px;">
@@ -5396,6 +5431,7 @@ function dnHistoryChanged() {
   dnHistoryRaf = requestAnimationFrame(() => {
     dnHistoryRaf = 0;
     if (typeof dnUpdateInkChip === 'function') dnUpdateInkChip();
+    if (typeof dnSidesSync === 'function') dnSidesSync();
     if (currentTool !== 'history') return;
     if (window.innerWidth < 1024) {
       const fly = document.getElementById('mobile-flyout');
@@ -5872,7 +5908,7 @@ function renderText() {
       ${quick('subheading', 'Add a subheading', 15, 600)}
       ${quick('body', 'Add a little bit of body text', 12.5, 400)}
       ${lbl('Text styles')}
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">${styles.map(dnTextStyleCard).join('')}</div>
+      <div class="dn-tiles" style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">${styles.map(dnTextStyleCard).join('')}</div>
       ${lbl(`Fonts · ${dnAllFonts().length}`)}
       <div style="font-size:11px;color:#71717a;margin:-3px 0 8px;line-height:1.4;">${editing ? `Click a font to change <b>${escapeHtml(String(sel.text || '').slice(0, 24))}</b>.` : 'Click a font to add text in it, or select a text layer first to change its font.'}</div>
       <div style="display:flex;align-items:center;gap:6px;border:1px solid #e4e4e7;border-radius:6px;padding:6px 10px;margin-bottom:8px;">
@@ -6329,7 +6365,7 @@ function dnLibraryPanel(kind) {
       ${isTpl ? renderWallDesignsSection() : ''}
       ${dnLib.error[kind] ? `<div role="alert" style="padding:10px;border-radius:7px;background:#fef2f2;color:#b91c1c;font-size:12px;">${escapeHtml(dnLib.error[kind])} <button type="button" class="mk-small" onclick="dnLib.error['${kind}']=null;dnLoadLibrary('${kind}')">Retry</button></div>` : ''}
       ${!data && !dnLib.error[kind] ? `<div style="padding:24px;text-align:center;font-size:12px;color:#a1a1aa;">Loading ${title.toLowerCase()}…</div>` : ''}
-      ${data ? `<div id="dn-lib-grid-${kind}" style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">${dnLibraryGridHtml(kind)}</div>` : ''}
+      ${data ? `<div class="dn-tiles" id="dn-lib-grid-${kind}" style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">${dnLibraryGridHtml(kind)}</div>` : ''}
     </div>`;
 }
 
@@ -7227,7 +7263,7 @@ function renderColors() {
       : `<div style="font-size:12px;color:#a1a1aa;">Add text, shapes or a template to see its colours here.</div>`}
 
     ${lbl('Palettes')}
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">${DN_PALETTES.map(([name, cols], i) => `
+    <div class="dn-tiles" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">${DN_PALETTES.map(([name, cols], i) => `
       <button type="button" onclick="dnApplyPalette(DN_PALETTES[${i}][1])" title="Apply the ${escAttr(name)} palette" style="padding:5px;border:1px solid #e4e4e7;border-radius:7px;background:white;cursor:pointer;text-align:left;">
         <span style="display:flex;height:18px;border-radius:4px;overflow:hidden;">${cols.map(c => `<span style="flex:1;background:${c};"></span>`).join('')}</span>
         <span style="display:block;font-size:10.5px;color:#52525b;margin-top:4px;font-weight:600;">${escapeHtml(name)}</span>
@@ -8623,6 +8659,8 @@ function genColorImage(color = genColor(), style = gen.stock) {
 // lib/products/apparel-photos.ts (APPAREL_PHOTO_FRAMES, photoFrame, styleFrontArea).
 const APPAREL_PHOTO_FRAMES = {
   'tee': { w: 1200, h: 1373, ppi: 30.5, cx: 598, cy: 494 },
+  // Long Sleeve Tee photos: the tee's collar, hem, scale and print center on a taller canvas (the cuffs hang below the hem).
+  'long-sleeve-tee': { w: 1200, h: 1442, ppi: 30.5, cx: 598, cy: 494 },
   'flat-bill': { w: 1000, h: 850, ppi: 113, cx: 500, cy: 455 },
   'dad-hat': { w: 1000, h: 966, ppi: 118, cx: 500, cy: 478 },
   'trucker': { w: 1000, h: 959, ppi: 113, cx: 500, cy: 470 },
@@ -8630,7 +8668,7 @@ const APPAREL_PHOTO_FRAMES = {
 };
 function genPhotoFrame(kind, style) {
   if (!kind) return null;
-  if (kind === 'garment') return APPAREL_PHOTO_FRAMES['tee'];
+  if (kind === 'garment') return /long sleeve/i.test(String(style || '')) ? APPAREL_PHOTO_FRAMES['long-sleeve-tee'] : APPAREL_PHOTO_FRAMES['tee'];
   const s = String(style || '');
   if (/beanie/i.test(s)) return APPAREL_PHOTO_FRAMES['beanie'];
   if (/dad|unstructured/i.test(s)) return APPAREL_PHOTO_FRAMES['dad-hat'];
@@ -8711,7 +8749,8 @@ function genTeeLocationCenter(area, front = null) {
   return { x: loc.x, y: loc.y };
 }
 // The shirt's bounding box on the tee photo in photo px (x0, y0, x1, y1; measured
-// from the photos' alpha). The earlier "Print Coverage: full" option made the
+// from the photos' alpha; 'long' is the drawn long-sleeve silhouette the old
+// drafts were made on, kept so they open where they were). The earlier "Print Coverage: full" option made the
 // front print this box; drafts saved with it open on Full front
 // (genAdoptLegacyFullPrint).
 const TEE_FULL_BOX = { short: [27, 27, 1171, 1345], long: [-32, 46, 1228, 1345] };
@@ -9404,8 +9443,10 @@ function genOutline(surface, w, h) {
 const TEE_SILHOUETTE = {
   shoulder: [[850, 80], [940, 118], [1022, 160]],
   short: [[1040, 190], [1068, 240], [1098, 320], [1127, 400], [1156, 480], [1180, 528], [1150, 546], [1083, 562], [1033, 582], [975, 604], [935, 598]],
-  long: [[1062, 240], [1112, 420], [1160, 700], [1200, 960], [1228, 1150], [1190, 1185], [1112, 1178], [1075, 960], [1025, 780], [975, 640], [935, 600]],
+  // Long sleeves and body traced from the Long Sleeve Tee photos (APPAREL_PHOTO_FRAMES['long-sleeve-tee']: the cuffs hang below the hem).
+  long: [[1049, 240], [1089, 420], [1113, 600], [1140, 800], [1150, 1100], [1146, 1250], [1121, 1370], [1112, 1408], [1040, 1412], [1000, 1340], [994, 1200], [978, 1000], [960, 800], [937, 700], [918, 628]],
   body: [[922, 640], [917, 740], [924, 900], [935, 1120], [946, 1290]],
+  longBody: [[911, 660], [912, 800], [915, 960], [925, 1100], [937, 1290]],
 };
 function genTeeOutline(surface, w, h) {
   const style = String(gen.stock || '');
@@ -9451,21 +9492,24 @@ function genTeeOutline(surface, w, h) {
     .sort((a, b) => b.full - a.full);
   const photoHref = genColorImage(color, style);
   const href = view === 'front' ? photoHref : null;
+  // The style's photo size (Long Sleeve Tee photos are taller); same print center and scale as the tee frame.
+  const PF = genPhotoFrame('garment', style) || F;
   // Where the color's (front) photo sits: the shading source for the art on the front and back.
-  const shade = photoHref && (view === 'front' || view === 'back') ? { href: photoHref, view, x: X(0), y: Y(0), w: F.w / k, h: F.h / k } : null;
+  const shade = photoHref && (view === 'front' || view === 'back') ? { href: photoHref, view, x: X(0), y: Y(0), w: PF.w / k, h: PF.h / k } : null;
   let out;
   if (href) {
     genPreloadColorPhotos(style);
-    const x = X(0), y = Y(0), pw = F.w / k, ph = F.h / k;
+    const x = X(0), y = Y(0), pw = PF.w / k, ph = PF.h / k;
     out = { photo: { href, x, y, w: pw, h: ph }, shapes: [], minX: Math.min(0, x), maxX: Math.max(w, x + pw), minY: Math.min(0, y), maxY: Math.max(h, y + ph) };
   } else {
     const S = TEE_SILHOUETTE;
-    const right = [...S.shoulder, ...(/long sleeve/i.test(style) ? S.long : S.short), ...S.body];
+    const long = /long sleeve/i.test(style);
+    const right = [...S.shoulder, ...(long ? S.long : S.short), ...(long ? S.longBody : S.body)];
     const front = view === 'front';
     body([
       P('M', mirror([758, 46])), P('Q', [F.cx, front ? 345 : 95], [758, 46]),
       ...right.map(p => P('L', p)),
-      P('Q', [950, 1332], [890, 1338]), P('Q', [F.cx, 1356], mirror([890, 1338])), P('Q', mirror([950, 1332]), mirror([946, 1290])),
+      P('Q', [950, 1332], [890, 1338]), P('Q', [F.cx, 1356], mirror([890, 1338])), P('Q', mirror([950, 1332]), mirror(right[right.length - 1])),
       ...right.slice().reverse().slice(1).map(p => P('L', mirror(p))), ['Z'],
     ]);
     seam([P('M', [425, front ? 52 : 56]), P('Q', [F.cx, front ? 390 : 128], [771, front ? 52 : 56])]);
@@ -10238,9 +10282,9 @@ function renderWallDesignsSection() {
   const murals = WALL_MURALS.map(m => `<button type="button" onclick="addWallMural('${m.slug}')" title="Fill with ${escAttr(m.name)}" style="${wallCardStyle}"><img src="${WALL_SCENE_DIR}/designs/${m.slug}-thumb.webp" alt="" width="192" height="108" loading="lazy" style="display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:4px;"><span style="${wallCardLabel}">${escapeHtml(m.name)}</span></button>`).join('');
   return `<div style="margin-bottom:14px;">
       ${head('Wall murals')}
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">${murals}</div>
+      <div class="dn-tiles" style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">${murals}</div>
       ${head('Wallpaper patterns', 12)}
-      <div id="wall-papers-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">${wallPapersGrid()}</div>
+      <div class="dn-tiles" id="wall-papers-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">${wallPapersGrid()}</div>
       <div style="font-size:10.5px;color:#71717a;margin:8px 2px 0;line-height:1.45;">Each fills the whole piece edge to edge, behind your text and logos; picking another swaps it. <button type="button" onclick="openRoomPreview()" style="border:none;background:none;padding:0;color:#2563eb;font-weight:600;font-size:10.5px;cursor:pointer;">Preview it in a room</button></div>
       ${head('Layout templates', 14)}
     </div>`;
@@ -10401,7 +10445,7 @@ function designerPickerCards(query = designerPickerQuery) {
     </button>`;
   let html = '';
   for (const [cat, items] of groups) {
-    html += `<div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin:12px 2px 6px;">${escapeHtml(cat)}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${items.map(card).join('')}</div>`;
+    html += `<div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin:12px 2px 6px;">${escapeHtml(cat)}</div><div class="dn-tiles" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${items.map(card).join('')}</div>`;
   }
   if (showHat) {
     html += `<div style="font-size:10px;font-weight:700;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em;margin:12px 2px 6px;">Apparel</div>
@@ -11271,7 +11315,7 @@ function renderAiVersionsList(lbl) {
       </div>
     </div>`;
   let html = '';
-  if (mine.length) html += `${lbl('Your AI designs')}<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${mine.map(({ v, i }) => tile(v.kind === 'layout' ? v.thumb : v.url, `v${i + 1}`, `ai2Use(${i})`, v.kind !== 'layout' ? `<a href="${escapeHtml(v.url)}" target="_blank" rel="noopener" download class="mk-small" aria-label="Download">↓</a>` : '')).join('')}</div>`;
+  if (mine.length) html += `${lbl('Your AI designs')}<div class="dn-tiles" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${mine.map(({ v, i }) => tile(v.kind === 'layout' ? v.thumb : v.url, `v${i + 1}`, `ai2Use(${i})`, v.kind !== 'layout' ? `<a href="${escapeHtml(v.url)}" target="_blank" rel="noopener" download class="mk-small" aria-label="Download">↓</a>` : '')).join('')}</div>`;
   if (past.length) html += `<button type="button" onclick="setTool('saved')" style="margin-top:12px;width:100%;padding:9px 10px;border:1px solid #e4e4e7;border-radius:8px;background:white;cursor:pointer;font-size:12px;color:#18181b;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:8px;"><span>Your earlier AI designs (${(ai2.past || []).length}) are in <b>Designs</b></span><span aria-hidden="true">→</span></button>`;
   return html;
 }
@@ -11407,7 +11451,7 @@ function renderGeminiStyles() {
       </button>`;
     const fits = list.filter(s => s.fits);
     const rest = list.filter(s => !s.fits);
-    const grid = (items) => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${items.map(tile).join('')}</div>`;
+    const grid = (items) => `<div class="dn-tiles" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${items.map(tile).join('')}</div>`;
     return `
     <div style="padding:12px;">
       ${head}
@@ -12498,6 +12542,9 @@ function dnToast(msg, type = 'info', duration = 3200) {
   </button>
 </div>
 <!-- "Your design on other products" column + garment / bottle shading (needs the globals above) -->
+<!-- Resizable tool panel / "On other products" column, and "Copy to back" for double-sided items -->
+<script src="/designer/js/panels.js"></script>
+<script src="/designer/js/sides.js"></script>
 <script src="/designer/product-previews.js"></script>
 <!-- First-visit guided tour; "Take the tour" replays it -->
 <script src="/designer/js/tour.js"></script>

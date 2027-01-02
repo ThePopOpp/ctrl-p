@@ -55,4 +55,14 @@ describe("featuredOrder", () => {
     expect(new Set(order.map((x) => x.id)).size).toBe(catalog.length);
     expect(catalog).toEqual(copy);
   });
+  it("ranks Signs and Yard Signs products as Rigid Signs (one category taking turns)", () => {
+    const order = featuredOrder([
+      p("yard sign", "yard-signs", true),
+      p("a-frame", "signage", true),
+      p("banner", "banners", true),
+      p("coroplast", "rigid-signs", true),
+    ]).map((x) => x.id);
+    // All three are "rigid-signs": they lead (Signs first) but alternate with banners.
+    expect(order).toEqual(["a-frame", "banner", "coroplast", "yard sign"]);
+  });
 });

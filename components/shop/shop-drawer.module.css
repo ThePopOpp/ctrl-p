@@ -1,0 +1,32 @@
+/* Slide-in for the mobile "Filters" drawer (components/shop/shop-sidebar.tsx). */
+.panel[data-state="open"] {
+  animation: slideIn 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.panel[data-state="closed"] {
+  animation: slideOut 0.2s ease-in;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes slideOut {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel[data-state="open"],
+  .panel[data-state="closed"] {
+    animation: none;
+  }
+}

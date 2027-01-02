@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
-import { FileCheck2, Lightbulb, Newspaper, PanelsTopLeft, Shirt, SignpostBig, Sparkles, Store } from "lucide-react";
+import { Newspaper } from "lucide-react";
 
-import { HeroChipCloud, PageHero } from "@/components/marketing/page-hero";
+import { RotatingWords } from "@/components/marketing/animated";
+import { PostFeedHero } from "@/components/marketing/heroes/post-feed-hero";
+import { PageHero } from "@/components/marketing/page-hero";
 
 import { BlogIndex, type PostSummary } from "./_components/blog-index";
 import { formatPostDate, listPosts } from "./_lib/posts";
@@ -34,26 +36,26 @@ export default async function BlogPage() {
         eyebrow="The Ctrl+P blog"
         eyebrowIcon={Newspaper}
         title="Print, design and the business of"
-        accent="branding."
+        accent={<RotatingWords words={["branding.", "signage.", "standing out."]} interval={3000} />}
         description={
           <p>
             Practical guides on file prep, materials and design, plus what we&apos;re learning building tools that let you
             customize anything yourself.
           </p>
         }
+        layout="balanced"
+        asideOnMobile
         aside={
-          <HeroChipCloud
-            centerIcon={Lightbulb}
-            centerLabel="Tips from the shop floor"
-            centerCaption="Written by people who print"
-            chips={[
-              { icon: FileCheck2, label: "File prep" },
-              { icon: Sparkles, label: "Design tips" },
-              { icon: SignpostBig, label: "Signs & banners" },
-              { icon: PanelsTopLeft, label: "Wall Studio" },
-              { icon: Shirt, label: "Apparel" },
-              { icon: Store, label: "Small business" },
-            ]}
+          <PostFeedHero
+            total={summaries.length}
+            posts={summaries.slice(0, 6).map(({ slug, title, category, date, readMinutes, featuredImage }) => ({
+              slug,
+              title,
+              category,
+              date,
+              readMinutes,
+              featuredImage,
+            }))}
           />
         }
       >

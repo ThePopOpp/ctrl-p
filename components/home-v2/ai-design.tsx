@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { cx, ghostBtn, keyBtn, wrap } from "@/components/home-v2/ui";
 
-/** One sign, changed twice in plain words. Cut-outs with no background: they sit right on the dark band. */
+/** One sign, changed twice in plain words. Cut-outs with no background: they sit right on the band (light grey, dark in dark mode). */
 const STEPS = [
   { text: "Model home yard sign for The Lanterns, black and gold.", image: "/home-v2/ai-sign-black.webp", alt: "Black and gold Model Home Open yard sign" },
   { text: "Same sign, but on a white background.", image: "/home-v2/ai-sign-white.webp", alt: "The same yard sign on white" },
@@ -16,7 +16,7 @@ const STEPS = [
 export function AiDesign() {
   const [index, setIndex] = useState(0);
   return (
-    <section className="bg-[#0c100d] text-white">
+    <section className="bg-[#ecedef] text-zinc-900 dark:bg-[#0c100d] dark:text-white">
       <div className={cx(wrap, "grid items-center gap-[clamp(36px,5vw,80px)] py-[clamp(52px,5.6vw,80px)] lg:grid-cols-2")}>
         <div className="min-w-0">
           <h2 className="m-0 text-[clamp(34px,4.2vw,60px)] font-extrabold leading-[1.02] tracking-[-0.035em]">
@@ -24,7 +24,7 @@ export function AiDesign() {
             <br />
             Print it.
           </h2>
-          <p className="mb-7 mt-5 max-w-[30em] text-lg text-zinc-300">
+          <p className="mb-7 mt-5 max-w-[30em] text-lg text-zinc-600 dark:text-zinc-300">
             No designer? Describe what you need and our AI design tool draws it, ready for print. Then ask for changes in plain words.
           </p>
           <div className="flex flex-col gap-2.5" role="group" aria-label="Example prompts">
@@ -36,7 +36,9 @@ export function AiDesign() {
                 onClick={() => setIndex(i)}
                 className={cx(
                   "min-h-[58px] rounded-xl border-2 px-[18px] py-3.5 text-left text-base font-medium leading-snug transition-colors",
-                  i === index ? "border-[#a8ff00] bg-[#a8ff00] text-zinc-900" : "border-zinc-700 bg-transparent text-white hover:border-zinc-400",
+                  i === index
+                    ? "border-zinc-900 bg-[#a8ff00] text-zinc-900 dark:border-[#a8ff00]"
+                    : "border-zinc-300 bg-white text-zinc-900 hover:border-zinc-900 dark:border-zinc-700 dark:bg-transparent dark:text-white dark:hover:border-zinc-400",
                 )}
               >
                 “{s.text}”
@@ -44,8 +46,8 @@ export function AiDesign() {
             ))}
           </div>
           <div className="mt-[30px] flex flex-wrap gap-x-4 gap-y-3.5">
-            <a href="/designer.html?ai=1" className={keyBtn(true)}>Create my design</a>
-            <Link href="/contact" className={ghostBtn(true)}>Hire a designer</Link>
+            <a href="/designer.html?ai=1" className={keyBtn()}>Create my design</a>
+            <Link href="/contact" className={ghostBtn()}>Hire a designer</Link>
           </div>
         </div>
         {/* No panel, border or background here: the band itself is the backdrop. */}

@@ -17,7 +17,12 @@ import {
 
 describe("photoFrame", () => {
   it("picks the photo family by kind and style", () => {
-    expect(photoFrame("garment", "Long Sleeve Tee")).toBe(APPAREL_PHOTO_FRAMES.tee);
+    expect(photoFrame("garment", "Long Sleeve Tee")).toBe(APPAREL_PHOTO_FRAMES["long-sleeve-tee"]);
+    expect(photoFrame("garment", "Classic Cotton Tee")).toBe(APPAREL_PHOTO_FRAMES.tee);
+    // Same collar, scale and print center as the tee; only the canvas is taller.
+    const { h: _lh, ...longRest } = APPAREL_PHOTO_FRAMES["long-sleeve-tee"];
+    const { h: _th, ...teeRest } = APPAREL_PHOTO_FRAMES.tee;
+    expect(longRest).toEqual(teeRest);
     expect(photoFrame("hat", "Dad Hat (Unstructured)")).toBe(APPAREL_PHOTO_FRAMES["dad-hat"]);
     expect(photoFrame("hat", "Trucker (Mesh Back)")).toBe(APPAREL_PHOTO_FRAMES.trucker);
     expect(photoFrame("hat", "Beanie")).toBe(APPAREL_PHOTO_FRAMES.beanie);

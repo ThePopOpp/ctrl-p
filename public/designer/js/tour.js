@@ -74,9 +74,19 @@
       when: function () { return visible($('#loc-switcher')) || visible($('#side-switcher')); },
       target: function () { return first('#loc-switcher', '#side-switcher'); },
       title: function () { return tee() ? 'Front, back and sleeves' : 'Front and back'; },
-      text: function () { return tee()
-        ? 'Switch between print locations here. A “+” location, like + Back, adds a print there and its price.'
-        : 'Switch sides here to design the front and the back.'; }
+      text: function () {
+        var copy = visible($('#dn-side-copy')) ? ' “Copy to back” puts the same design on the other side (Undo takes it back).' : '';
+        return (tee()
+          ? 'Switch between print locations here. A “+” location, like + Back, adds a print there and its price.'
+          : 'Switch sides here to design the front and the back.') + copy;
+      }
+    },
+    {
+      id: 'others',
+      when: function () { return !phone() && visible($('#pp-col')); },
+      target: function () { return first('#pp-col'); },
+      title: 'Your design on other products',
+      text: 'Hover a product to see it bigger, or click it to switch and keep your design. Drag the column’s left edge to make the cards bigger. The tools panel on the left resizes the same way.'
     },
     {
       id: 'preview',

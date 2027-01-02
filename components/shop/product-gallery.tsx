@@ -48,14 +48,15 @@ export function ProductGallery({ images, name, featured, preview }: {
   const frame = preview && photo && current === photo ? photoFrame(preview.kind, preview.style) : null;
   const art = frame && preview?.artwork && preview.area ? printRectOnPhoto(frame, preview.area.w, preview.area.h, preview.offset?.x ?? 0, preview.offset?.y ?? 0) : null;
   const pct = (n: number) => `${(n * 100).toFixed(3)}%`;
-  // Tee print zones, when the configurator asks for them (tee photos share one frame).
-  const zoneFrame = frame && preview?.showZones && preview.kind === "garment" ? APPAREL_PHOTO_FRAMES.tee : null;
+  // Tee print zones, when the configurator asks for them. Zone rects are tee-photo px; every
+  // garment photo shares the tee's scale and print center (long sleeves: a taller canvas).
+  const zoneFrame = frame && preview?.showZones && preview.kind === "garment" ? frame : null;
   const zones: NumberedZone[] = zoneFrame ? preview?.zones ?? [] : [];
   const zonePreview = zoneFrame ? preview?.zonePreview ?? null : null;
   const frontZones = zones.filter((z) => z.view === "front");
   const hasBack = zones.some((z) => z.view === "back") || zonePreview?.view === "back";
   const zoneBox = (z: PrintZone, tone: string, n?: number) => {
-    const F = APPAREL_PHOTO_FRAMES.tee;
+    const F = zoneFrame ?? APPAREL_PHOTO_FRAMES.tee;
     return (
       <div key={`${tone}-${z.key}`} className="pointer-events-none absolute rounded-[2px]"
         style={{

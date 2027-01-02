@@ -12,7 +12,6 @@ import {
   Palette,
   PanelsTopLeft,
   PenTool,
-  PhoneCall,
   Presentation,
   ScanSearch,
   Shirt,
@@ -26,7 +25,8 @@ import {
 
 import { CtaSection } from "@/components/marketing/cta-section";
 import { CONTAINER, EYEBROW, H2, PHONE, SECTION_Y } from "@/components/marketing/brand";
-import { HeroChipCloud, PageHero } from "@/components/marketing/page-hero";
+import { OrderLoopHero } from "@/components/marketing/heroes/order-loop-hero";
+import { PageHero } from "@/components/marketing/page-hero";
 
 export const metadata: Metadata = {
   title: "About — controlp.io",
@@ -134,6 +134,7 @@ export default function AboutPage() {
     <div className="min-h-screen bg-white dark:bg-zinc-950">
       <PageHero
         eyebrow="About Ctrl+P"
+        eyebrowIcon={Store}
         title="A print shop that hands you"
         accent="the controls."
         description={
@@ -147,21 +148,9 @@ export default function AboutPage() {
           { label: "Shop products", href: "/shop", variant: "lime", icon: ArrowRight, iconAfter: true },
           { label: "Talk to us", href: "/contact", variant: "outline" },
         ]}
-        aside={
-          <HeroChipCloud
-            centerIcon={Store}
-            centerLabel="Print, design & install"
-            centerCaption="Chandler, Arizona"
-            chips={[
-              { icon: SignpostBig, label: "Signs & banners" },
-              { icon: Shirt, label: "Apparel" },
-              { icon: PanelsTopLeft, label: "Wall Studio" },
-              { icon: Sparkles, label: "AI Design" },
-              { icon: IdCard, label: "Business cards" },
-              { icon: PhoneCall, label: "Real people" },
-            ]}
-          />
-        }
+        layout="balanced"
+        asideOnMobile
+        aside={<OrderLoopHero />}
       />
 
       {/* What we do */}

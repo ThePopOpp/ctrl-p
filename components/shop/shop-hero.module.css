@@ -1,0 +1,139 @@
+/* Shop hero motion (components/shop/shop-hero.tsx). Colors come from Tailwind
+   classes on the elements; this file only holds the keyframes and the
+   decorative backgrounds, and turns all motion off for reduced-motion users. */
+
+/* Faint dot grid that fades out toward the edges. */
+.dots {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgb(24 24 27 / 0.09) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 80% at 70% 40%, #000 30%, transparent 75%);
+  mask-image: radial-gradient(ellipse 70% 80% at 70% 40%, #000 30%, transparent 75%);
+  pointer-events: none;
+}
+:global(.dark) .dots {
+  background-image: radial-gradient(rgb(255 255 255 / 0.08) 1px, transparent 1.2px);
+}
+
+/* Slow-drifting lime glow behind the tiles. */
+.glow {
+  position: absolute;
+  right: -6%;
+  top: -30%;
+  width: min(720px, 70vw);
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  background: radial-gradient(circle at center, rgb(174 255 0 / 0.38), rgb(174 255 0 / 0) 62%);
+  filter: blur(8px);
+  animation: drift 16s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+:global(.dark) .glow {
+  background: radial-gradient(circle at center, rgb(174 255 0 / 0.2), rgb(174 255 0 / 0) 62%);
+}
+
+/* Lime highlighter that draws in under the heading. */
+.mark {
+  position: absolute;
+  left: -0.08em;
+  right: -0.08em;
+  bottom: 0.06em;
+  height: 0.32em;
+  z-index: -1;
+  border-radius: 0.12em;
+  background: #aeff00;
+  transform-origin: left center;
+  animation: draw 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) 0.25s both;
+}
+
+.fadeUp {
+  animation: fadeUp 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: var(--delay, 0s);
+}
+
+/* Floating product tiles: rise in, then bob gently. --r is each tile's tilt. */
+.tile {
+  --r: 0deg;
+  transform: rotate(var(--r));
+  animation:
+    tileIn 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) var(--delay, 0s) both,
+    float var(--float, 7s) ease-in-out calc(var(--delay, 0s) + 0.8s) infinite;
+  will-change: transform;
+}
+
+.pulse {
+  animation: pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(-8%, 12%, 0) scale(1.08);
+  }
+}
+
+@keyframes draw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tileIn {
+  from {
+    opacity: 0;
+    transform: translateY(28px) rotate(0deg) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) rotate(var(--r)) scale(1);
+  }
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(var(--r));
+  }
+  50% {
+    transform: translateY(-10px) rotate(calc(var(--r) * 0.6));
+  }
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow,
+  .mark,
+  .fadeUp,
+  .tile,
+  .pulse {
+    animation: none;
+  }
+}

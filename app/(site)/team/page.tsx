@@ -1,3 +1,7 @@
+import { ArrowRight, UsersRound } from "lucide-react";
+
+import { CrewRelayHero, type CrewMember } from "@/components/marketing/heroes/crew-relay-hero";
+import { PageHero } from "@/components/marketing/page-hero";
 
 const TEAM = [
   {
@@ -41,6 +45,18 @@ const TEAM = [
   },
 ];
 
+// Who holds your order at each step, top to bottom in the hero.
+const RELAY: { name: string; task: string }[] = [
+  { name: "Sofia Mendes", task: "Sets up your artwork, print-ready" },
+  { name: "Jeremy Waters", task: "Reviews every large job before it ships" },
+  { name: "Marcus Rivera", task: "Prints, finishes and installs it" },
+];
+
+const CREW: CrewMember[] = RELAY.flatMap(({ name, task }) => {
+  const m = TEAM.find((t) => t.name === name);
+  return m ? [{ name: m.name, role: m.role, initials: m.initials, color: m.color, task }] : [];
+});
+
 export const metadata = {
   title: "Team — controlp.io",
   description: "Meet the team behind controlp.io — print professionals in Chandler, Arizona.",
@@ -50,15 +66,25 @@ export default function TeamPage() {
   return (
     <div className="min-h-screen bg-white dark:bg-zinc-950">
 
-      {/* Hero */}
-      <section className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 px-4 py-16 text-center">
-        <div className="mx-auto max-w-2xl">
-          <h1 className="mb-3 text-4xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">Meet the team</h1>
-          <p className="text-lg text-zinc-500 dark:text-zinc-400">
-            A small, focused team of print professionals based in Chandler, Arizona.
+      <PageHero
+        eyebrow="Meet the team"
+        eyebrowIcon={UsersRound}
+        title="The people behind"
+        accent="every print."
+        description={
+          <p>
+            A small, focused team of print professionals based in Chandler, Arizona. The same people design, check, print
+            and install your order, start to finish.
           </p>
-        </div>
-      </section>
+        }
+        actions={[
+          { label: "Work with us", href: "/contact", variant: "lime", icon: ArrowRight, iconAfter: true },
+          { label: "Email the team", href: "mailto:hello@controlp.io", variant: "outline" },
+        ]}
+        layout="balanced"
+        asideOnMobile
+        aside={<CrewRelayHero crew={CREW} />}
+      />
 
       {/* Team grid */}
       <section className="mx-auto max-w-4xl px-4 py-14">

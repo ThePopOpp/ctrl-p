@@ -112,7 +112,7 @@ export function WallPreview({ designs }: { designs: V2WallDesign[] }) {
   const kindLabel = design.kind === "wrap" ? "Wall wrap" : "Wallpaper";
 
   return (
-    <section className="bg-[#f1f3ec] dark:bg-zinc-900">
+    <section className="bg-[#f3f4f6] dark:bg-zinc-900">
       <div className={cx(wrap, sectionY)}>
         <div className="mb-[30px] grid items-end gap-x-[60px] gap-y-4 lg:grid-cols-2">
           <h2 className={h2}>See it on your wall before it ships.</h2>
@@ -122,7 +122,7 @@ export function WallPreview({ designs }: { designs: V2WallDesign[] }) {
         </div>
 
         <figure className="m-0">
-          <div className="relative h-[clamp(300px,46vw,600px)] overflow-hidden rounded-[18px] bg-[#e6e3dc] [container-type:size]">
+          <div className="relative h-[clamp(300px,46vw,600px)] overflow-hidden rounded-[18px] bg-[#ecedef] dark:bg-zinc-800 [container-type:size]">
             <div
               role="img"
               aria-label={`${room.alt}. Left: the bare wall. Right: the wall covered in ${design.name} (${kindLabel.toLowerCase()}).`}

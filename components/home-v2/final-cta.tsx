@@ -12,7 +12,7 @@ const whiteBtn =
  */
 export function FinalCta() {
   return (
-    <section className="border-y-2 border-zinc-900 bg-[#a8ff00] text-zinc-900">
+    <section className="bg-[#a8ff00] text-zinc-900">
       <div className={cx(wrap, "grid items-end gap-x-[72px] gap-y-10 py-[clamp(52px,6vw,84px)] lg:grid-cols-2")}>
         <div>
           <h2 className="m-0 text-[clamp(56px,8vw,112px)] font-extrabold leading-[0.9] tracking-[-0.05em]">
